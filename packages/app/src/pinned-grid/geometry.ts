@@ -95,9 +95,13 @@ export function distributeRowHeights(
   const stored = rowScales.length === rows ? rowScales : [];
   const weights = Array.from({ length: rows }, (_, row) => {
     const weight = stored[row];
-    return weight !== undefined && Number.isFinite(weight) && weight > 0 ? weight : 1;
+    // 0 is a row the user collapsed with a divider drag.
+    return weight !== undefined && Number.isFinite(weight) && weight >= 0 ? weight : 1;
   });
   const totalWeight = weights.reduce((total, weight) => total + weight, 0);
+  if (totalWeight <= 0) {
+    return weights.map(() => baseRowHeight);
+  }
   return weights.map((weight) => (baseRowHeight * rows * weight) / totalWeight);
 }
 

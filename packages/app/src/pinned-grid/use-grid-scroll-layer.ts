@@ -10,7 +10,8 @@ import type { GridScrollSignal } from "./grid-scroll-signal";
  * Scroll behavior of the grid container: it publishes scroll to fixed-position surfaces, resets to
  * the top while a cell is maximized and restores the offset after, and scrolls a cell into view
  * when focus arrives from outside the grid (a sidebar click). The scroll animates once when the
- * cell was marked with `markSmoothReveal` (a pin picked in the "+" picker).
+ * cell was marked with `markSmoothReveal` (a pin picked in the "+" picker). A cell in a row the
+ * user collapsed with a divider drag has no height, so revealing it reopens the rows instead.
  */
 export function useGridScrollLayer(input: {
   deckRef: RefObject<View | null>;
@@ -22,6 +23,7 @@ export function useGridScrollLayer(input: {
   cellRects: Map<string, GridCellRect>;
   viewportHeight: number;
   signal: GridScrollSignal;
+  resetRowScales: () => void;
 }) {
   const {
     deckRef,
@@ -32,6 +34,7 @@ export function useGridScrollLayer(input: {
     cellRects,
     viewportHeight,
     signal,
+    resetRowScales,
   } = input;
   const isMaximizedRef = useRef(false);
   isMaximizedRef.current = maximizedKey !== null;
@@ -39,6 +42,8 @@ export function useGridScrollLayer(input: {
   cellRectsRef.current = cellRects;
   const viewportHeightRef = useRef(viewportHeight);
   viewportHeightRef.current = viewportHeight;
+  const resetRowScalesRef = useRef(resetRowScales);
+  resetRowScalesRef.current = resetRowScales;
 
   useEffect(() => {
     const node: unknown = deckRef.current;
@@ -75,6 +80,10 @@ export function useGridScrollLayer(input: {
       if (!(node instanceof HTMLElement)) return;
       const rect = cellRectsRef.current.get(key);
       if (!rect) return;
+      if (rect.height <= 0) {
+        resetRowScalesRef.current();
+        return;
+      }
       // Spent before the target is known, so a mark for a cell already in view does not carry
       // over to a later scroll to the same cell.
       const smooth = consumeSmoothReveal(key) && !prefersReducedMotion();

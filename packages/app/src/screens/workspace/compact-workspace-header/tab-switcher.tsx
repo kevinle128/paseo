@@ -194,6 +194,8 @@ function MobileWorkspaceTabOption({
       rename: t("workspace.tabs.menu.rename"),
       splitPaneRight: t("workspace.tabs.menu.splitPaneRight"),
       splitPaneDown: t("workspace.tabs.menu.splitPaneDown"),
+      pin: t("sidebar.workspace.actions.pin"),
+      unpin: t("sidebar.workspace.actions.unpin"),
       closeAbove: t("workspace.tabs.menu.closeAbove"),
       closeBelow: t("workspace.tabs.menu.closeBelow"),
       closeLeft: t("workspace.tabs.menu.closeLeft"),

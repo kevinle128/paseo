@@ -257,6 +257,7 @@ export function WorkspaceDeck() {
     cellRects,
     viewportHeight: viewport.height,
     signal: gridScrollSignal,
+    resetRowScales: layoutPreview.resetRowScales,
   });
   useGridFixedSurfaces({ deckRef, isGrid, signal: gridScrollSignal });
 

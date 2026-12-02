@@ -197,7 +197,12 @@ describe("computeGridGeometry", () => {
 describe("distributeRowHeights", () => {
   it("treats missing and invalid weights as 1", () => {
     expect(distributeRowHeights(3, 100, [2, Number.NaN, 1])).toEqual([150, 75, 75]);
-    expect(distributeRowHeights(2, 100, [0, -1])).toEqual([100, 100]);
+    expect(distributeRowHeights(2, 100, [Number.POSITIVE_INFINITY, -1])).toEqual([100, 100]);
     expect(distributeRowHeights(2, 100, [3])).toEqual([100, 100]);
+  });
+
+  it("gives a collapsed row no height and the rest of the rows its share", () => {
+    expect(distributeRowHeights(2, 100, [0, 2])).toEqual([0, 200]);
+    expect(distributeRowHeights(2, 100, [0, 0])).toEqual([100, 100]);
   });
 });

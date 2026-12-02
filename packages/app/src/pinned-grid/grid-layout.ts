@@ -1,6 +1,6 @@
 import type { WorkspacePresence } from "@/screens/workspace/workspace-presence";
 
-/** A row never shrinks below this height when the user drags a row divider. */
+/** A row dragged below this height collapses to 0, so the row next to it fills the space. */
 export const MIN_GRID_ROW_HEIGHT = 48;
 
 /**

@@ -17,20 +17,41 @@ describe("resizeRowPair", () => {
     expect(rowHeights).toEqual([300, 450, 150]);
   });
 
-  it("clamps each row of the pair at the minimum height", () => {
+  it("collapses a row dragged below the minimum height so the other row fills the pair", () => {
     expect(resizeRowPair({ ...base, rowHeights: [300, 300], index: 0, nextHeight: 10 })).toEqual([
-      120 / 300,
-      480 / 300,
+      0,
+      600 / 300,
     ]);
     expect(resizeRowPair({ ...base, rowHeights: [300, 300], index: 0, nextHeight: 590 })).toEqual([
+      600 / 300,
+      0,
+    ]);
+    expect(resizeRowPair({ ...base, rowHeights: [300, 300], index: 0, nextHeight: 480 })).toEqual([
       480 / 300,
       120 / 300,
     ]);
   });
 
-  it("splits a pair smaller than two minimums evenly at most", () => {
-    const next = resizeRowPair({ ...base, rowHeights: [100, 100], index: 0, nextHeight: 0 });
-    expect(next).toEqual([100 / 300, 100 / 300]);
+  it("reopens a collapsed row once the drag passes the minimum height", () => {
+    expect(resizeRowPair({ ...base, rowHeights: [600, 0], index: 0, nextHeight: 500 })).toEqual([
+      600 / 300,
+      0,
+    ]);
+    expect(resizeRowPair({ ...base, rowHeights: [600, 0], index: 0, nextHeight: 450 })).toEqual([
+      450 / 300,
+      150 / 300,
+    ]);
+  });
+
+  it("uses half a pair smaller than two minimums as the collapse threshold", () => {
+    expect(resizeRowPair({ ...base, rowHeights: [100, 100], index: 0, nextHeight: 90 })).toEqual([
+      0,
+      200 / 300,
+    ]);
+    expect(resizeRowPair({ ...base, rowHeights: [100, 100], index: 0, nextHeight: 100 })).toEqual([
+      100 / 300,
+      100 / 300,
+    ]);
   });
 
   it("returns the current weights for a divider without a row below it", () => {

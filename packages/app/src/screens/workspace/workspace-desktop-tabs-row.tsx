@@ -23,6 +23,8 @@ import {
   RotateCw,
   Columns2,
   Rows2,
+  Pin,
+  PinOff,
   Ellipsis,
   Maximize,
   Minimize,
@@ -79,6 +81,8 @@ import type { Theme } from "@/styles/theme";
 import { RenderProfile } from "@/utils/render-profiler";
 import { TrailingActionScrim } from "@/components/ui/trailing-action-scrim";
 import { useKeyboardActionHandler } from "@/hooks/use-keyboard-action-handler";
+import { useWorkspacePinToggle, type WorkspacePinToggle } from "@/hooks/use-workspace-pin-toggle";
+import { useHeaderMaximizeDoubleClick } from "@/pinned-grid/use-header-maximize-double-click";
 import { useCompactTimeAgo } from "@/hooks/use-time-ago";
 import { formatCompactTimeAgoAsProse } from "@/utils/time";
 import { buildWorkspaceKeyboardHandlerId } from "@/keyboard/handler-id";
@@ -139,6 +143,11 @@ const ThemedPencil = withUnistyles(Pencil);
 const ThemedPlus = withUnistyles(Plus);
 const ThemedColumns2 = withUnistyles(Columns2);
 const ThemedRows2 = withUnistyles(Rows2);
+const ThemedPin = withUnistyles(Pin);
+// The tab chip itself, but not its close button or tooltip, maximizes the grid cell on double-click.
+const TAB_CHIP_SELECTOR =
+  '[data-testid^="workspace-tab-"]:not([data-testid^="workspace-tab-tooltip-"]):not([data-testid^="workspace-tab-context-"])';
+const ThemedPinOff = withUnistyles(PinOff);
 const ThemedEllipsis = withUnistyles(Ellipsis);
 const ThemedMaximize = withUnistyles(Maximize);
 const ThemedMinimize = withUnistyles(Minimize);
@@ -444,6 +453,10 @@ function TabContextMenuItem({
         return <ThemedColumns2 size={16} uniProps={mutedColorMapping} />;
       case "rows-2":
         return <ThemedRows2 size={16} uniProps={mutedColorMapping} />;
+      case "pin":
+        return <ThemedPin size={16} uniProps={mutedColorMapping} />;
+      case "pin-off":
+        return <ThemedPinOff size={16} uniProps={mutedColorMapping} />;
       case "x":
         return <ThemedX size={16} uniProps={mutedColorMapping} />;
       default:
@@ -1173,6 +1186,9 @@ function ResolvedWorkspaceDesktopTabsRow({
     }),
     [t],
   );
+  const workspacePin = useWorkspacePinToggle(normalizedServerId, normalizedWorkspaceId);
+  const tabsRowRef = useRef<View | null>(null);
+  useHeaderMaximizeDoubleClick(tabsRowRef, TAB_CHIP_SELECTOR);
   const tabMenuLabels = useMemo<WorkspaceTabMenuLabels>(
     () => ({
       copyResumeCommand: t("workspace.tabs.menu.copyResumeCommand"),
@@ -1182,6 +1198,8 @@ function ResolvedWorkspaceDesktopTabsRow({
       rename: t("workspace.tabs.menu.rename"),
       splitPaneRight: t("workspace.tabs.menu.splitPaneRight"),
       splitPaneDown: t("workspace.tabs.menu.splitPaneDown"),
+      pin: t("sidebar.workspace.actions.pin"),
+      unpin: t("sidebar.workspace.actions.unpin"),
       closeAbove: t("workspace.tabs.menu.closeAbove"),
       closeBelow: t("workspace.tabs.menu.closeBelow"),
       closeLeft: t("workspace.tabs.menu.closeLeft"),
@@ -1361,6 +1379,7 @@ function ResolvedWorkspaceDesktopTabsRow({
           onCloseTabsToRight={onCloseTabsToRight}
           onCloseOtherTabs={onCloseOtherTabs}
           paneSplit={tabPaneSplit}
+          workspacePin={workspacePin}
           resolvedTabWidth={resolvedTabWidth}
           showLabel={showLabel}
           showCloseButton={shouldShowCloseButton}
@@ -1398,6 +1417,7 @@ function ResolvedWorkspaceDesktopTabsRow({
       tabMenuLabels,
       tabPaneSplit,
       tabDropPreviewIndex,
+      workspacePin,
       displayedTabs.length,
     ],
   );
@@ -1414,6 +1434,7 @@ function ResolvedWorkspaceDesktopTabsRow({
 
   const row = (
     <View
+      ref={tabsRowRef}
       style={[styles.tabsContainer, onSidebar && styles.tabsContainerSidebar]}
       testID="workspace-tabs-row"
       onLayout={handleTabsContainerLayout}
@@ -1521,6 +1542,7 @@ function ResolvedDesktopTabChip({
   onCloseTabsToRight,
   onCloseOtherTabs,
   paneSplit,
+  workspacePin,
   resolvedTabWidth,
   showLabel,
   showCloseButton,
@@ -1550,6 +1572,7 @@ function ResolvedDesktopTabChip({
   onCloseTabsToRight: (tabId: string) => Promise<void> | void;
   onCloseOtherTabs: (tabId: string) => Promise<void> | void;
   paneSplit: WorkspaceTabMenuPaneSplit | undefined;
+  workspacePin: WorkspacePinToggle | null;
   resolvedTabWidth: number;
   showLabel: boolean;
   showCloseButton: boolean;
@@ -1581,6 +1604,7 @@ function ResolvedDesktopTabChip({
         onCloseTabsToRight,
         onCloseOtherTabs,
         paneSplit,
+        workspacePin,
         labels,
       }),
     [
@@ -1599,6 +1623,7 @@ function ResolvedDesktopTabChip({
       onReloadAgent,
       onRenameTab,
       tabCount,
+      workspacePin,
     ],
   );
 

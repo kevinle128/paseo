@@ -279,6 +279,7 @@ describe("buildWorkspaceTabMenuEntries", () => {
     function buildDesktopEntries(input: {
       tabCount: number;
       paneSplit?: Parameters<typeof buildWorkspaceTabMenuEntries>[0]["paneSplit"];
+      workspacePin?: Parameters<typeof buildWorkspaceTabMenuEntries>[0]["workspacePin"];
       surface?: "desktop" | "mobile";
       tab?: WorkspaceTabDescriptor;
     }) {
@@ -299,6 +300,7 @@ describe("buildWorkspaceTabMenuEntries", () => {
         onCloseTabsAfter: vi.fn(),
         onCloseOtherTabs: vi.fn(),
         paneSplit: input.paneSplit,
+        workspacePin: input.workspacePin,
       });
     }
 
@@ -432,6 +434,46 @@ describe("buildWorkspaceTabMenuEntries", () => {
 
       expect(entries[0]?.key).toBe("split-pane-right");
       expect(entries[2]?.key).toBe("split-separator");
+    });
+
+    it("puts Pin after the split group and toggles the workspace pin", () => {
+      const toggle = vi.fn();
+      const entries = buildDesktopEntries({
+        tabCount: 2,
+        paneSplit: { canSplitRight: true, canSplitDown: true, onSplit: vi.fn() },
+        workspacePin: { isPinned: false, toggle },
+      });
+
+      expect(keysOf(entries).slice(4, 9)).toEqual([
+        "split-pane-right",
+        "split-pane-down",
+        "split-separator",
+        "workspace-pin",
+        "pin-separator",
+      ]);
+      expect(findItem(entries, "workspace-pin")).toMatchObject({
+        label: "Pin to top",
+        icon: "pin",
+        testID: "workspace-tab-context-agent_123-pin",
+      });
+      findItem(entries, "workspace-pin").onSelect();
+      expect(toggle).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows Unpin for a pinned workspace and no pin item without pin support", () => {
+      const pinned = buildDesktopEntries({
+        tabCount: 2,
+        workspacePin: { isPinned: true, toggle: vi.fn() },
+      });
+      expect(findItem(pinned, "workspace-pin")).toMatchObject({
+        label: "Unpin",
+        icon: "pin-off",
+        testID: "workspace-tab-context-agent_123-unpin",
+      });
+
+      expect(keysOf(buildDesktopEntries({ tabCount: 2, workspacePin: null }))).not.toContain(
+        "workspace-pin",
+      );
     });
   });
 

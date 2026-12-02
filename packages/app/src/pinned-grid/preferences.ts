@@ -6,8 +6,9 @@ export type PinnedGridColumnMode = Exclude<PinnedGridMode, "normal">;
 
 // Row scales are relative weights that share the rows' total height (see
 // `distributeRowHeights`). A divider drag clamps rows in pixels, so the stored bounds only
-// reject absurd values and must be wide enough for a clamped drag to survive a reload.
-export const MIN_ROW_SCALE = 0.05;
+// reject absurd values and must be wide enough for a clamped drag to survive a reload. 0 keeps a
+// row the user collapsed by dragging a divider to the edge.
+export const MIN_ROW_SCALE = 0;
 export const MAX_ROW_SCALE = 20;
 
 /** Device-local. Ratios and scales are kept per column count so each mode remembers its sizes. */
