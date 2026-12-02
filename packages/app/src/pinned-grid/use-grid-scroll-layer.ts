@@ -44,6 +44,7 @@ export function useGridScrollLayer(input: {
   viewportHeightRef.current = viewportHeight;
   const resetRowScalesRef = useRef(resetRowScales);
   resetRowScalesRef.current = resetRowScales;
+  const pendingRevealKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     const node: unknown = deckRef.current;
@@ -81,9 +82,11 @@ export function useGridScrollLayer(input: {
       const rect = cellRectsRef.current.get(key);
       if (!rect) return;
       if (rect.height <= 0) {
+        pendingRevealKeyRef.current = key;
         resetRowScalesRef.current();
         return;
       }
+      pendingRevealKeyRef.current = null;
       // Spent before the target is known, so a mark for a cell already in view does not carry
       // over to a later scroll to the same cell.
       const smooth = consumeSmoothReveal(key) && !prefersReducedMotion();
@@ -102,6 +105,24 @@ export function useGridScrollLayer(input: {
     },
     [deckRef],
   );
+
+  useEffect(() => {
+    const pendingKey = pendingRevealKeyRef.current;
+    if (!pendingKey) return;
+    if (!isGrid || maximizedKey !== null) {
+      pendingRevealKeyRef.current = null;
+      return;
+    }
+    const rect = cellRects.get(pendingKey);
+    if (!rect) {
+      pendingRevealKeyRef.current = null;
+      return;
+    }
+    if (rect.height > 0) {
+      pendingRevealKeyRef.current = null;
+      scrollCellIntoView(pendingKey);
+    }
+  }, [cellRects, isGrid, maximizedKey, scrollCellIntoView]);
 
   useEffect(() => {
     if (!isGrid) return undefined;

@@ -319,6 +319,7 @@ export function WorkspaceDeck() {
                         index: slotIndexByKey.get(key) ?? cellIndex,
                         columns: grid.columns,
                         isMaximized: maximizedKey === key,
+                        rowHeights: geometry?.rowHeight,
                       })
                     : "both"
                 }
@@ -386,6 +387,7 @@ function GridDeckTail({
           index: grid.cells.length,
           columns: grid.columns,
           isMaximized: false,
+          rowHeights: geometry.rowHeight,
         })}
       >
         <AddPinCell

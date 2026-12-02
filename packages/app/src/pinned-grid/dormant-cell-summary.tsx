@@ -92,6 +92,10 @@ export const DormantCellSummary = memo(function DormantCellSummary({
     [needsInput, rect.height, rect.width, rect.x, rect.y],
   );
 
+  if (rect.height <= 0) {
+    return null;
+  }
+
   return (
     <PressHighlight
       accessibilityRole="button"

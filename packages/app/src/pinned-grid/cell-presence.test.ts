@@ -53,6 +53,20 @@ describe("resolveCellPresences", () => {
     expect(presences[3]).toBe("hidden");
   });
 
+  it("treats zero-height collapsed rows as not near the viewport even with overscan", () => {
+    const collapsedRects: GridCellRect[] = [
+      { x: 0, y: 0, width: 400, height: 616 },
+      { x: 0, y: 624, width: 400, height: 0 },
+    ];
+    const presences = resolveCellPresences({
+      ...base,
+      rects: collapsedRects,
+      overscanPx: 200,
+      lastOnScreenAt: [10_000, NEVER],
+    });
+    expect(presences).toEqual(["focused", "hidden"]);
+  });
+
   it("makes the other cells hidden while a cell is maximized", () => {
     const presences = resolveCellPresences({
       ...base,
