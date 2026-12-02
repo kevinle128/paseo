@@ -7,6 +7,7 @@ import { DEFAULT_DESKTOP_SETTINGS } from "../settings/desktop-settings";
 import { ExternalCliCommandError } from "./cli/external";
 import {
   createDaemonCommandHandlers,
+  isSameDaemonBuild,
   keepsTerminalsOnStop,
   stopCapturedDaemon,
   type DesktopDaemonStopReason,
@@ -285,5 +286,19 @@ describe("desktop stops and terminals", () => {
       stopCapturedDaemon({ ...harness.input, reason: "app_update", keepTerminals: true }),
     ).rejects.toThrow("unreachable");
     expect(harness.stops).toEqual([{ keepTerminals: true }]);
+  });
+});
+
+describe("isSameDaemonBuild", () => {
+  it("treats a fork build suffix as the daemon version it bundles", () => {
+    expect(isSameDaemonBuild("0.16.0-mf.14", "0.16.0")).toBe(true);
+    expect(isSameDaemonBuild("v0.16.0-beta.1.mf.3", "0.16.0-beta.1")).toBe(true);
+    expect(isSameDaemonBuild("0.16.0", "0.16.0")).toBe(true);
+  });
+
+  it("still reports a different daemon version as a mismatch", () => {
+    expect(isSameDaemonBuild("0.16.0-mf.14", "0.15.2")).toBe(false);
+    expect(isSameDaemonBuild("0.16.1", "0.16.0")).toBe(false);
+    expect(isSameDaemonBuild("0.16.0-beta.2.mf.3", "0.16.0-beta.1")).toBe(false);
   });
 });
