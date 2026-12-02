@@ -268,14 +268,16 @@ function normalizeVersion(version: string | null): string | null {
   return trimmed.replace(/^v/i, "");
 }
 
-// A fork desktop build stamps a `-mf.N` or `.mf.N` suffix on the app version only; the daemon
-// it bundles keeps the upstream version. Without this, every renderer load restarts the daemon.
+// A fork desktop build stamps a `-mf.N`, `.mf.N`, or `-canary.N` suffix on the app version only;
+// the daemon it bundles keeps the upstream version. Without this, every renderer load restarts
+// the daemon.
 export function isSameDaemonBuild(
   appVersion: string | null,
   daemonVersion: string | null,
 ): boolean {
-  const upstream = normalizeVersion(appVersion)?.replace(/[-.]mf\.\d+$/, "");
-  return upstream === normalizeVersion(daemonVersion);
+  const normalizedDaemon = normalizeVersion(daemonVersion);
+  const upstream = normalizeVersion(appVersion)?.replace(/[-.](?:mf|canary)\.\d+$/, "");
+  return Boolean(upstream && normalizedDaemon && upstream === normalizedDaemon);
 }
 
 function shouldRestartForVersion(current: DesktopDaemonStatus): boolean {

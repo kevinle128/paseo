@@ -293,12 +293,21 @@ describe("isSameDaemonBuild", () => {
   it("treats a fork build suffix as the daemon version it bundles", () => {
     expect(isSameDaemonBuild("0.16.0-mf.14", "0.16.0")).toBe(true);
     expect(isSameDaemonBuild("v0.16.0-beta.1.mf.3", "0.16.0-beta.1")).toBe(true);
+    expect(isSameDaemonBuild("0.16.0-canary.42", "0.16.0")).toBe(true);
     expect(isSameDaemonBuild("0.16.0", "0.16.0")).toBe(true);
   });
 
   it("still reports a different daemon version as a mismatch", () => {
     expect(isSameDaemonBuild("0.16.0-mf.14", "0.15.2")).toBe(false);
+    expect(isSameDaemonBuild("0.16.0-canary.42", "0.15.2")).toBe(false);
     expect(isSameDaemonBuild("0.16.1", "0.16.0")).toBe(false);
     expect(isSameDaemonBuild("0.16.0-beta.2.mf.3", "0.16.0-beta.1")).toBe(false);
+  });
+
+  it("returns false when either version is missing or empty", () => {
+    expect(isSameDaemonBuild(null, null)).toBe(false);
+    expect(isSameDaemonBuild("", "")).toBe(false);
+    expect(isSameDaemonBuild("0.16.0-canary.42", null)).toBe(false);
+    expect(isSameDaemonBuild(null, "0.16.0")).toBe(false);
   });
 });
