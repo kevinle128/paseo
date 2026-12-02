@@ -1,6 +1,6 @@
 import type { WorkspacePresence } from "@/screens/workspace/workspace-presence";
 
-/** A row never shrinks below this height when the user drags a row divider. */
+/** A row dragged below this height collapses to 0, so the row next to it fills the space. */
 export const MIN_GRID_ROW_HEIGHT = 48;
 
 /**
@@ -63,21 +63,28 @@ export function resolveScrollToCell(input: {
 export type GridChromeCorners = "both" | "top-left" | "top-right" | "none";
 
 /**
- * Which window corners a cell touches, so only the first row reserves room for the window
+ * Which window corners a cell touches, so only the first visible row reserves room for the window
  * controls. A maximized cell covers the whole area and owns both corners.
  */
 export function resolveCellChromeCorners(input: {
   index: number;
   columns: number;
   isMaximized: boolean;
+  rowHeights?: readonly number[];
 }): GridChromeCorners {
   if (input.isMaximized) {
     return "both";
   }
+  const topRow = input.rowHeights
+    ? Math.max(
+        0,
+        input.rowHeights.findIndex((height) => height > 0),
+      )
+    : 0;
   const row = Math.floor(input.index / input.columns);
   const column = input.index % input.columns;
-  const topLeft = row === 0 && column === 0;
-  const topRight = row === 0 && column === input.columns - 1;
+  const topLeft = row === topRow && column === 0;
+  const topRight = row === topRow && column === input.columns - 1;
   if (topLeft && topRight) {
     return "both";
   }

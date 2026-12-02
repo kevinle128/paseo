@@ -50,18 +50,20 @@ export const AddPinCell = memo(function AddPinCell({
     });
   }, [open, scrollSignal]);
 
+  const isHidden = hidden || rect.height <= 0;
+
   useEffect(() => {
-    if (hidden) {
+    if (isHidden) {
       setOpen(false);
     }
-  }, [hidden]);
+  }, [isHidden]);
 
   const handleOpen = useCallback(() => setOpen(true), []);
   const handleClose = useCallback(() => setOpen(false), []);
   const handlePointerEnter = useCallback(() => setHovered(true), []);
   const handlePointerLeave = useCallback(() => setHovered(false), []);
 
-  if (isNative) return null;
+  if (isNative || rect.height <= 0) return null;
 
   const label = t("workspace.gridCell.addPin.label");
   const rectStyle = { left: rect.x, top: rect.y, width: rect.width, height: rect.height };

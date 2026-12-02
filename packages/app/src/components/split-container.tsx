@@ -40,6 +40,7 @@ import {
   type WindowChromeCorners,
 } from "@/utils/desktop-window";
 import { TitlebarDragRegion } from "@/components/desktop/titlebar-drag-region";
+import { useWorkspaceGridCell } from "@/pinned-grid/grid-cell-context";
 import { type TabDropPreview } from "@/components/split-container-tab-drop-preview";
 import { SplitDropZone, type SplitDropZoneHover } from "@/components/split-drop-zone";
 import { deriveWorkspacePaneState } from "@/screens/workspace/workspace-pane-state";
@@ -282,16 +283,17 @@ export function SplitContainer({
       : inheritedWindowChromeCorners;
   const mainColumnStyle = styles.mainColumn;
   const renderRoot = useMemo(() => wrapRootPaneForStableMount(splitRoot.root), [splitRoot.root]);
+  const gridCell = useWorkspaceGridCell();
   const panesShareWorkspaceHeader = hasMultipleVisiblePanes(splitRoot.root);
   const sharedCompactHeader = useMemo(
     () =>
       panesShareWorkspaceHeader ? (
         <WindowChromeSafeArea placement="inline">
-          <TitlebarDragRegion />
+          {gridCell ? null : <TitlebarDragRegion />}
           {renderCompactHeader(null)}
         </WindowChromeSafeArea>
       ) : null,
-    [panesShareWorkspaceHeader, renderCompactHeader],
+    [gridCell, panesShareWorkspaceHeader, renderCompactHeader],
   );
   return (
     <RenderProfile id="SplitContainer">
@@ -848,11 +850,12 @@ const SplitPaneView = memo(function SplitPaneView({
     paneId,
     createNewTab,
   });
+  const gridCell = useWorkspaceGridCell();
   const compactHeader = useMemo(
     () =>
       ownsWorkspaceHeader ? (
         <WindowChromeSafeArea placement="inline">
-          <TitlebarDragRegion />
+          {gridCell ? null : <TitlebarDragRegion />}
           {renderCompactHeader({
             tabs: paneTabs,
             activeTabKey: activeTabDescriptor?.key ?? "",
@@ -861,6 +864,7 @@ const SplitPaneView = memo(function SplitPaneView({
         </WindowChromeSafeArea>
       ) : null,
     [
+      gridCell,
       ownsWorkspaceHeader,
       renderCompactHeader,
       paneTabs,
@@ -880,7 +884,7 @@ const SplitPaneView = memo(function SplitPaneView({
           {ownsWorkspaceHeader ? renderMainHeader?.() : null}
           <WindowChromeRegion corners={focusModeEnabled ? "both" : "none"}>
             <WindowChromeSafeArea placement="inline" style={styles.paneTabs}>
-              <TitlebarDragRegion />
+              {gridCell ? null : <TitlebarDragRegion />}
               <WorkspaceDesktopTabsRow
                 paneId={pane.id}
                 isFocused={isFocused && isWorkspaceFocused}

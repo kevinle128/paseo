@@ -31,11 +31,9 @@ describe("row divider model", () => {
     ]);
   });
 
-  it("clamps the dragged rows at the minimum height", () => {
-    expect(dragRow({ rowHeights: [300, 300], index: 0, deltaPx: -1000 })).toEqual([
-      120 / 300,
-      480 / 300,
-    ]);
+  it("collapses a row dragged past the minimum height so the other row fills both", () => {
+    expect(dragRow({ rowHeights: [300, 300], index: 0, deltaPx: -1000 })).toEqual([0, 2]);
+    expect(dragRow({ rowHeights: [300, 300], index: 0, deltaPx: 1000 })).toEqual([2, 0]);
   });
 
   it("produces weights that lay the rows out at the dragged heights", () => {

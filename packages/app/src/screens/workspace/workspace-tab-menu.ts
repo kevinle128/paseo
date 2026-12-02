@@ -1,4 +1,5 @@
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
+import type { WorkspacePinToggle } from "@/hooks/use-workspace-pin-toggle";
 import { i18n } from "@/i18n/i18next";
 import { encodeFilePathForPathSegment, encodeWorkspaceIdForPathSegment } from "@/utils/host-routes";
 import { buildDeterministicWorkspaceTabId } from "@/workspace-tabs/identity";
@@ -13,6 +14,8 @@ export interface WorkspaceTabMenuLabels {
   rename: string;
   splitPaneRight: string;
   splitPaneDown: string;
+  pin: string;
+  unpin: string;
   closeAbove: string;
   closeBelow: string;
   closeLeft: string;
@@ -31,6 +34,8 @@ export const DEFAULT_WORKSPACE_TAB_MENU_LABELS: WorkspaceTabMenuLabels = {
   rename: i18n.t("workspace.tabs.menu.rename"),
   splitPaneRight: i18n.t("workspace.tabs.menu.splitPaneRight"),
   splitPaneDown: i18n.t("workspace.tabs.menu.splitPaneDown"),
+  pin: i18n.t("sidebar.workspace.actions.pin"),
+  unpin: i18n.t("sidebar.workspace.actions.unpin"),
   closeAbove: i18n.t("workspace.tabs.menu.closeAbove"),
   closeBelow: i18n.t("workspace.tabs.menu.closeBelow"),
   closeLeft: i18n.t("workspace.tabs.menu.closeLeft"),
@@ -55,6 +60,8 @@ export type WorkspaceTabMenuEntry =
         | "pencil"
         | "columns-2"
         | "rows-2"
+        | "pin"
+        | "pin-off"
         | "x";
       hint?: string;
       tooltip?: string;
@@ -102,6 +109,8 @@ interface BuildWorkspaceTabMenuEntriesInput {
   onCloseTabsAfter: (tabId: string) => Promise<void> | void;
   onCloseOtherTabs: (tabId: string) => Promise<void> | void;
   paneSplit?: WorkspaceTabMenuPaneSplit;
+  /** Pins or unpins the workspace that owns the tab. Without it the menu has no pin item. */
+  workspacePin?: WorkspacePinToggle | null;
   labels?: WorkspaceTabMenuLabels;
 }
 
@@ -120,6 +129,8 @@ interface BuildWorkspaceDesktopTabActionsInput {
   onCloseTabsToRight: (tabId: string) => Promise<void> | void;
   onCloseOtherTabs: (tabId: string) => Promise<void> | void;
   paneSplit?: WorkspaceTabMenuPaneSplit;
+  /** Pins or unpins the workspace that owns the tab. Without it the menu has no pin item. */
+  workspacePin?: WorkspacePinToggle | null;
   labels?: WorkspaceTabMenuLabels;
 }
 
@@ -188,6 +199,27 @@ function getCloseButtonTestId(tab: WorkspaceTabDescriptor): string {
   return `workspace-file-close-${encodeFilePathForPathSegment(tab.target.path)}`;
 }
 
+function appendWorkspacePinItem(
+  entries: WorkspaceTabMenuEntry[],
+  workspacePin: WorkspacePinToggle,
+  labels: WorkspaceTabMenuLabels,
+  menuTestIDBase: string,
+): void {
+  if (entries.length > 0 && entries[entries.length - 1]?.kind !== "separator") {
+    entries.push({ kind: "separator", key: "pin-leading-separator" });
+  }
+  const { isPinned } = workspacePin;
+  entries.push({
+    kind: "item",
+    key: "workspace-pin",
+    label: isPinned ? labels.unpin : labels.pin,
+    icon: isPinned ? "pin-off" : "pin",
+    testID: `${menuTestIDBase}-${isPinned ? "unpin" : "pin"}`,
+    onSelect: workspacePin.toggle,
+  });
+  entries.push({ kind: "separator", key: "pin-separator" });
+}
+
 export function buildWorkspaceTabMenuEntries(
   input: BuildWorkspaceTabMenuEntriesInput,
 ): WorkspaceTabMenuEntry[] {
@@ -208,6 +240,7 @@ export function buildWorkspaceTabMenuEntries(
     onCloseTabsAfter,
     onCloseOtherTabs,
     paneSplit,
+    workspacePin,
   } = input;
   const labels = input.labels ?? DEFAULT_WORKSPACE_TAB_MENU_LABELS;
   const isFirstTab = index === 0;
@@ -317,6 +350,10 @@ export function buildWorkspaceTabMenuEntries(
     entries.push({ kind: "separator", key: "split-separator" });
   }
 
+  if (workspacePin) {
+    appendWorkspacePinItem(entries, workspacePin, labels, menuTestIDBase);
+  }
+
   entries.push({
     kind: "item",
     key: "close-before",
@@ -401,6 +438,7 @@ export function buildWorkspaceDesktopTabActions(
       onCloseTabsAfter: input.onCloseTabsToRight,
       onCloseOtherTabs: input.onCloseOtherTabs,
       paneSplit: input.paneSplit,
+      workspacePin: input.workspacePin,
       labels: input.labels,
     }),
     closeButtonTestId: getCloseButtonTestId(input.tab),

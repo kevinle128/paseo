@@ -87,6 +87,22 @@ describe("resolveCellChromeCorners", () => {
   it("gives a maximized cell both corners", () => {
     expect(resolveCellChromeCorners({ index: 4, columns: 2, isMaximized: true })).toBe("both");
   });
+
+  it("gives the first row with positive height the top corners when upper rows are collapsed", () => {
+    const rowHeights = [0, 600];
+    expect(resolveCellChromeCorners({ index: 0, columns: 2, isMaximized: false, rowHeights })).toBe(
+      "none",
+    );
+    expect(resolveCellChromeCorners({ index: 1, columns: 2, isMaximized: false, rowHeights })).toBe(
+      "none",
+    );
+    expect(resolveCellChromeCorners({ index: 2, columns: 2, isMaximized: false, rowHeights })).toBe(
+      "top-left",
+    );
+    expect(resolveCellChromeCorners({ index: 3, columns: 2, isMaximized: false, rowHeights })).toBe(
+      "top-right",
+    );
+  });
 });
 
 describe("resolveGridSlots", () => {

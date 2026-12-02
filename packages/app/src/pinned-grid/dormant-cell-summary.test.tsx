@@ -60,4 +60,22 @@ describe("DormantCellSummary", () => {
 
     expect(calls).toEqual([`suspend ${SOURCE_ID} chat-1`]);
   });
+
+  it("renders nothing when the row is collapsed to zero height while keeping chats suspended", () => {
+    act(() => {
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <DormantCellSummary
+            serverId={SERVER_ID}
+            workspaceId={WORKSPACE_ID}
+            rect={{ ...RECT, height: 0 }}
+            onFocusCell={focusCell}
+          />
+        </QueryClientProvider>,
+      );
+    });
+
+    expect(container.innerHTML).toBe("");
+    expect(calls).toEqual([`suspend ${SOURCE_ID} chat-1`]);
+  });
 });

@@ -21,7 +21,7 @@ A second route or a second deck would mount a workspace twice. Floating panels, 
 
 - Columns fill the width by the stored column ratios.
 - One screen shows at most 2 rows (`MAX_VISIBLE_ROWS`), or 1 row when 2 rows of 300 px do not fit. A tall screen makes cells taller instead of adding rows. Rows after the first two scroll.
-- Stored row scales are relative weights. They share the rows' total height and never change it, so a drag cannot push the grid off screen. A row divider moves height between the two rows next to it. Weights stored for a different row count are ignored, as column ratios are. A double-click on a divider resets it.
+- Stored row scales are relative weights. They share the rows' total height and never change it, so a drag cannot push the grid off screen. A row divider moves height between the two rows next to it. A row dragged below `MIN_GRID_ROW_HEIGHT` collapses to weight 0, so the other row fills the space with no header strip left over; drag past the minimum again to reopen it. Weights stored for a different row count are ignored, as column ratios are. A double-click on a divider resets it.
 
 ## Workspace presence
 

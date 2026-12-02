@@ -14,6 +14,9 @@ interface CellViewport {
 
 /** Whether a cell's vertical extent meets the viewport grown by the overscan on both sides. */
 export function isCellNearViewport(rect: GridCellRect, view: CellViewport): boolean {
+  if (rect.height <= 0) {
+    return false;
+  }
   const top = view.scrollTop - view.overscanPx;
   const bottom = view.scrollTop + view.viewportHeight + view.overscanPx;
   return rect.y + rect.height > top && rect.y < bottom;
