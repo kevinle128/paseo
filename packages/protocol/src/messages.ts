@@ -3156,6 +3156,14 @@ export const FsPathInspectRequestSchema = z.object({
   requestId: z.string(),
 });
 
+// Read-only question: would reading in `cwd` make git run a program (pager, filter, fsmonitor,
+// hook, ...)? `cwd` must be inside a workspace the daemon knows.
+export const GitReadonlyCheckRequestSchema = z.object({
+  type: z.literal("git.readonly.check.request"),
+  cwd: z.string(),
+  requestId: z.string(),
+});
+
 export const ProjectIconRequestSchema = z.object({
   type: z.literal("project_icon_request"),
   cwd: z.string(),
@@ -3710,6 +3718,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   FileEntryDuplicateRequestSchema,
   FileEntryDeleteRequestSchema,
   FsPathInspectRequestSchema,
+  GitReadonlyCheckRequestSchema,
   ProjectIconRequestSchema,
   ProjectIconGetRequestSchema,
   FileDownloadTokenRequestSchema,
@@ -6625,6 +6634,16 @@ export const FsPathInspectResponseSchema = z.object({
   }),
 });
 
+export const GitReadonlyCheckResponseSchema = z.object({
+  type: z.literal("git.readonly.check.response"),
+  payload: z.object({
+    cwd: z.string(),
+    safe: z.boolean(),
+    reason: z.string().nullable(),
+    requestId: z.string(),
+  }),
+});
+
 export const FileUpdateSchema = z.object({
   type: z.literal("fs.file.update"),
   payload: z.object({
@@ -7644,6 +7663,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   FileEntryDuplicateResponseSchema,
   FileEntryDeleteResponseSchema,
   FsPathInspectResponseSchema,
+  GitReadonlyCheckResponseSchema,
   FileUpdateSchema,
   ProjectIconResponseSchema,
   ProjectIconGetResponseSchema,
@@ -8113,6 +8133,8 @@ export type FileEntryDeleteRequest = z.infer<typeof FileEntryDeleteRequestSchema
 export type FileEntryDeleteResponse = z.infer<typeof FileEntryDeleteResponseSchema>;
 export type FsPathInspectRequest = z.infer<typeof FsPathInspectRequestSchema>;
 export type FsPathInspectResponse = z.infer<typeof FsPathInspectResponseSchema>;
+export type GitReadonlyCheckRequest = z.infer<typeof GitReadonlyCheckRequestSchema>;
+export type GitReadonlyCheckResponse = z.infer<typeof GitReadonlyCheckResponseSchema>;
 export type FileWriteResult = z.infer<typeof FileWriteResultSchema>;
 export type FileUpdate = z.infer<typeof FileUpdateSchema>;
 export type ProjectIconRequest = z.infer<typeof ProjectIconRequestSchema>;

@@ -244,6 +244,7 @@ import {
   type AgentUpdatesService,
 } from "./session/agent-updates/agent-updates-service.js";
 import { expandTilde } from "../utils/path.js";
+import { checkReadonlyGit, resolveDirectoryWithinWorkspaces } from "./git-readonly-check.js";
 import {
   searchDirectoryEntries,
   WORKSPACE_SEARCH_HIDDEN_DIRECTORIES,
@@ -2387,6 +2388,40 @@ export class Session {
     return this.delivery.request(source, msg, () => this.handleRequest(msg, source));
   }
 
+  // A workspace is a cwd registered on this daemon: the answer is only given for a directory at or
+  // below one of them, so the daemon is not a way to probe arbitrary paths on the machine.
+  private async handleGitReadonlyCheckRequest(
+    msg: Extract<SessionInboundMessage, { type: "git.readonly.check.request" }>,
+  ): Promise<void> {
+    const { cwd, requestId } = msg;
+    const respond = (safe: boolean, reason: string | null) =>
+      this.emit({
+        type: "git.readonly.check.response",
+        payload: { cwd, safe, reason, requestId },
+      });
+    if (!cwd || !isAbsolute(cwd)) {
+      respond(false, "cwd must be an absolute path");
+      return;
+    }
+    try {
+      // Containment is decided before touching any path outside an active workspace, and git is given the canonical path,
+      // so neither a missing external path nor a symlink leaving a workspace can probe the host filesystem.
+      const workspaces = await this.workspaceRegistry.listActive();
+      const dir = await resolveDirectoryWithinWorkspaces(
+        cwd,
+        workspaces.map((workspace) => workspace.cwd),
+      );
+      if (dir === null) {
+        respond(false, "cwd is outside every workspace");
+        return;
+      }
+      const verdict = await checkReadonlyGit(dir);
+      respond(verdict.safe, verdict.reason);
+    } catch (error) {
+      respond(false, getErrorMessage(error));
+    }
+  }
+
   private async handleRequest(msg: SessionInboundMessage, source?: object): Promise<void> {
     this.inflightRequests++;
     if (this.inflightRequests > this.peakInflightRequests) {
@@ -3450,6 +3485,8 @@ export class Session {
         return this.workspaceFilesSession.handleFileEntryDeleteRequest(msg);
       case "fs.path.inspect.request":
         return this.workspaceFilesSession.handleFsPathInspectRequest(msg);
+      case "git.readonly.check.request":
+        return this.handleGitReadonlyCheckRequest(msg);
       case "project_icon_request":
         return this.workspaceFilesSession.handleProjectIconRequest(msg);
       case "project.icon.get.request":

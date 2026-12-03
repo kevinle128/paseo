@@ -328,7 +328,7 @@ interface SessionForTestOptions {
     getWorkspaceGitMetadata?: ReturnType<typeof vi.fn>;
     getProjectSlug?: ReturnType<typeof vi.fn>;
   };
-  workspaceRegistry?: { get: ReturnType<typeof vi.fn> };
+  workspaceRegistry?: { get: ReturnType<typeof vi.fn>; listActive?: ReturnType<typeof vi.fn> };
   projectRegistry?: Partial<SessionOptions["projectRegistry"]>;
   terminalManager?: SessionOptions["terminalManager"];
   serviceProxy?: SessionOptions["serviceProxy"];
@@ -1233,6 +1233,151 @@ describe("project command-center RPCs", () => {
       rmSync(parentDirectory, { recursive: true, force: true });
     }
   });
+});
+
+describe("git.readonly.check.request", () => {
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function makeDir(): string {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "git-readonly-session-test-")));
+    tempDirs.push(dir);
+    return dir;
+  }
+
+  async function check(input: { workspaceCwd: string; cwd: string }) {
+    const messages: unknown[] = [];
+    const session = createSessionForTest({
+      messages,
+      workspaceRegistry: {
+        get: vi.fn(),
+        listActive: vi.fn().mockResolvedValue([{ cwd: input.workspaceCwd }]),
+      },
+    });
+    await session.handleMessage({
+      type: "git.readonly.check.request",
+      cwd: input.cwd,
+      requestId: "req-gro",
+    });
+    expect(messages).toHaveLength(1);
+    return messages[0] as {
+      type: string;
+      payload: { cwd: string; safe: boolean; reason: string | null; requestId: string };
+    };
+  }
+
+  // Git for Windows system config sets a textconv program, so the probe reports not safe there.
+  test.skipIf(process.platform === "win32")(
+    "answers safe for a clean repository that is a workspace",
+    async () => {
+      const repo = makeDir();
+      execSync("git init -q", { cwd: repo });
+
+      const reply = await check({ workspaceCwd: repo, cwd: repo });
+
+      expect(reply).toEqual({
+        type: "git.readonly.check.response",
+        payload: { cwd: repo, safe: true, reason: null, requestId: "req-gro" },
+      });
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "answers safe for a directory below a workspace",
+    async () => {
+      const repo = makeDir();
+      execSync("git init -q", { cwd: repo });
+      mkdirSync(join(repo, "sub"));
+
+      const reply = await check({ workspaceCwd: repo, cwd: join(repo, "sub") });
+
+      expect(reply.payload).toMatchObject({ safe: true, reason: null });
+    },
+  );
+
+  test("answers unsafe for a repository outside every workspace", async () => {
+    const workspace = makeDir();
+    const other = makeDir();
+    execSync("git init -q", { cwd: other });
+
+    const reply = await check({ workspaceCwd: workspace, cwd: other });
+
+    expect(reply.payload).toMatchObject({ cwd: other, safe: false, requestId: "req-gro" });
+    expect(reply.payload.reason).toEqual(expect.any(String));
+  });
+
+  test("answers unsafe for a workspace that is not a repository", async () => {
+    const dir = makeDir();
+
+    const reply = await check({ workspaceCwd: dir, cwd: dir });
+
+    expect(reply.payload.safe).toBe(false);
+    expect(reply.payload.reason).toEqual(expect.any(String));
+  });
+
+  test("returns the same outside-workspace reason for existing and missing external paths", async () => {
+    const workspace = makeDir();
+    const other = makeDir();
+
+    const existing = await check({ workspaceCwd: workspace, cwd: other });
+    const missing = await check({ workspaceCwd: workspace, cwd: join(other, "does-not-exist") });
+
+    expect(existing.payload).toMatchObject({
+      safe: false,
+      reason: "cwd is outside every workspace",
+    });
+    expect(missing.payload).toMatchObject({
+      safe: false,
+      reason: "cwd is outside every workspace",
+    });
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "refuses a symlink inside a workspace pointing outside without leaking target existence",
+    async () => {
+      const workspace = makeDir();
+      const other = makeDir();
+      symlinkSync(other, join(workspace, "link-existing"));
+      symlinkSync(join(other, "missing"), join(workspace, "link-missing"));
+
+      const existing = await check({
+        workspaceCwd: workspace,
+        cwd: join(workspace, "link-existing"),
+      });
+      const missing = await check({
+        workspaceCwd: workspace,
+        cwd: join(workspace, "link-missing"),
+      });
+
+      expect(existing.payload).toMatchObject({
+        safe: false,
+        reason: "cwd is outside every workspace",
+      });
+      expect(missing.payload).toMatchObject({
+        safe: false,
+        reason: "cwd is outside every workspace",
+      });
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "allows a symlink inside a workspace that resolves within the workspace",
+    async () => {
+      const repo = makeDir();
+      execSync("git init -q", { cwd: repo });
+      mkdirSync(join(repo, "sub"));
+      symlinkSync(join(repo, "sub"), join(repo, "link-sub"));
+
+      const reply = await check({ workspaceCwd: repo, cwd: join(repo, "link-sub") });
+
+      expect(reply.payload).toMatchObject({ safe: true, reason: null });
+    },
+  );
 });
 
 describe("file explorer binary responses", () => {

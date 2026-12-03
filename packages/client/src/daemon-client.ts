@@ -16,10 +16,7 @@ import {
 } from "@getpaseo/protocol/binary-frames/index";
 import { messageTooLargeError } from "./daemon-client-transport-utils.js";
 import type { HostAdd, HostUpdate, HostDirectory } from "@getpaseo/protocol/hosts";
-import {
-  FORK_SOURCE_PREFIX,
-  type PluginSourceKind,
-} from "@getpaseo/protocol/fork-plugin-source";
+import { FORK_SOURCE_PREFIX, type PluginSourceKind } from "@getpaseo/protocol/fork-plugin-source";
 import type { PluginListingDetail, PluginListingIndex } from "@getpaseo/protocol/plugin-registry";
 import { legacyUsageIcon } from "./legacy-usage-icons.js";
 import { subscribeTimeline, type TimelineMessage } from "./timeline-subscription/index.js";
@@ -5779,6 +5776,23 @@ export class DaemonClient {
     return this.sendNamespacedCorrelatedSessionRequest<"fs.path.inspect.response">({
       requestId: options.requestId,
       message: { type: "fs.path.inspect.request", cwd, path },
+      timeout: options.timeout,
+    });
+  }
+
+  /**
+   * Asks whether reading in `cwd` would make git run a program (a pager, a filter, a file monitor,
+   * an index hook, ...) in the repository or any checked-out submodule. Resolves with
+   * `safe: false` and a reason for an unsafe setting, an error, or a `cwd` outside every workspace.
+   * Rejects when the daemon does not answer within `timeout` ms (the session RPC default when omitted).
+   */
+  async checkReadonlyGit(
+    cwd: string,
+    options: { requestId?: string; timeout?: number } = {},
+  ): Promise<CorrelatedResponsePayload<"git.readonly.check.response">> {
+    return this.sendNamespacedCorrelatedSessionRequest<"git.readonly.check.response">({
+      requestId: options.requestId,
+      message: { type: "git.readonly.check.request", cwd },
       timeout: options.timeout,
     });
   }
