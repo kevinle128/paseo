@@ -243,7 +243,8 @@ import {
   matchesAgentUpdatesFilter,
   type AgentUpdatesService,
 } from "./session/agent-updates/agent-updates-service.js";
-import { expandTilde } from "../utils/path.js";
+import { expandTilde, isPathInsideRoot } from "../utils/path.js";
+import { checkReadonlyGit, exactRealpath } from "./git-readonly-check.js";
 import {
   searchDirectoryEntries,
   WORKSPACE_SEARCH_HIDDEN_DIRECTORIES,
@@ -2387,6 +2388,40 @@ export class Session {
     return this.delivery.request(source, msg, () => this.handleRequest(msg, source));
   }
 
+  // A workspace is a cwd registered on this daemon: the answer is only given for a directory at or
+  // below one of them, so the daemon is not a way to probe arbitrary paths on the machine.
+  private async handleGitReadonlyCheckRequest(
+    msg: Extract<SessionInboundMessage, { type: "git.readonly.check.request" }>,
+  ): Promise<void> {
+    const { cwd, requestId } = msg;
+    const respond = (safe: boolean, reason: string | null) =>
+      this.emit({
+        type: "git.readonly.check.response",
+        payload: { cwd, safe, reason, requestId },
+      });
+    if (!cwd || !isAbsolute(cwd)) {
+      respond(false, "cwd must be an absolute path");
+      return;
+    }
+    try {
+      // Containment is decided on canonical paths, and git is given the canonical path, so a symlink cannot lead out of a
+      // workspace and the path that was checked is the path that git reads.
+      const dir = await exactRealpath(cwd);
+      const workspaces = await this.workspaceRegistry.listActive();
+      const roots = await Promise.all(
+        workspaces.map((workspace) => exactRealpath(workspace.cwd).catch(() => null)),
+      );
+      if (!roots.some((root) => root !== null && isPathInsideRoot(root, dir))) {
+        respond(false, "cwd is outside every workspace");
+        return;
+      }
+      const verdict = await checkReadonlyGit(dir);
+      respond(verdict.safe, verdict.reason);
+    } catch (error) {
+      respond(false, getErrorMessage(error));
+    }
+  }
+
   private async handleRequest(msg: SessionInboundMessage, source?: object): Promise<void> {
     this.inflightRequests++;
     if (this.inflightRequests > this.peakInflightRequests) {
@@ -3450,6 +3485,8 @@ export class Session {
         return this.workspaceFilesSession.handleFileEntryDeleteRequest(msg);
       case "fs.path.inspect.request":
         return this.workspaceFilesSession.handleFsPathInspectRequest(msg);
+      case "git.readonly.check.request":
+        return this.handleGitReadonlyCheckRequest(msg);
       case "project_icon_request":
         return this.workspaceFilesSession.handleProjectIconRequest(msg);
       case "project.icon.get.request":

@@ -85,6 +85,16 @@ describe("SessionAuthorization", () => {
     expect(daemonReader.allowsOutbound(outboundMessage("fs.path.inspect.response"))).toBe(false);
   });
 
+  test("the git read-only check needs workspace.read", () => {
+    const reader = new SessionAuthorization(["workspace.read"]);
+    const daemonReader = new SessionAuthorization(["daemon.read"]);
+
+    expect(reader.allowsInbound(inboundMessage("git.readonly.check.request"))).toBe(true);
+    expect(reader.allowsOutbound(outboundMessage("git.readonly.check.response"))).toBe(true);
+    expect(daemonReader.allowsInbound(inboundMessage("git.readonly.check.request"))).toBe(false);
+    expect(daemonReader.allowsOutbound(outboundMessage("git.readonly.check.response"))).toBe(false);
+  });
+
   test("Hub can operate ordinary agents and recover workspaces without daemon administration", () => {
     const authorization = new SessionAuthorization(["hub.execute"]);
     for (const type of [
