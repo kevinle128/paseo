@@ -16,7 +16,7 @@ import { isPathInsideRoot } from "../utils/path.js";
  * fetches it from the promisor remote through a remote helper). Keys are matched as git stores them (section and variable in
  * lower case). */
 const RUNNING_SETTINGS =
-  "^(core\\.fsmonitor|core\\.usebuiltinfsmonitor|core\\.pager|diff\\.external|diff\\..+\\.(textconv|command)|filter\\..+\\.(clean|smudge|process)|lfs\\.extension\\..+|lfs\\.customtransfer\\..+|gpg\\.program|gpg\\..+\\.program|log\\.showsignature|format\\.pretty|pretty\\..+|pager\\..+|interactive\\.difffilter|sequence\\.editor|core\\.editor|extensions\\.partialclone|remote\\..+\\.(promisor|partialclonefilter))$";
+  "^(core\\.fsmonitor|core\\.usebuiltinfsmonitor|core\\.pager|diff\\.external|diff\\..+\\.(textconv|command)|filter\\..+\\.(clean|smudge|process)|lfs\\.[Ee][Xx][Tt][Ee][Nn][Ss][Ii][Oo][Nn]\\..+|lfs\\.[Cc][Uu][Ss][Tt][Oo][Mm][Tt][Rr][Aa][Nn][Ss][Ff][Ee][Rr]\\..+|gpg\\.program|gpg\\..+\\.program|log\\.showsignature|format\\.pretty|pretty\\..+|pager\\..+|interactive\\.difffilter|sequence\\.editor|core\\.editor|extensions\\.partialclone|remote\\..+\\.(promisor|partialclonefilter))$";
 /** The standard git-lfs filter settings, which only run `git-lfs`; any other value of these keys is refused. */
 const STANDARD_LFS = new Map([
   ["filter.lfs.clean", "git-lfs clean -- %f"],
@@ -252,9 +252,9 @@ function oneLine(bytes: Buffer): string {
   return text.endsWith("\n") ? text.slice(0, -1) : text;
 }
 
-/** `format.pretty` and `pretty.<name>` only verify signatures (spawning gpg/ssh-keygen) when they contain `%G`. */
+/** `format.pretty` and `pretty.<name>` only verify signatures (spawning gpg/ssh-keygen) when they contain `%G` (including `%+G`, `%-G`, `% G`). */
 function isSafePrettySetting(key: string, value: string): boolean {
-  return (key === "format.pretty" || key.startsWith("pretty.")) && !value.includes("%G");
+  return (key === "format.pretty" || key.startsWith("pretty.")) && !/%[+ -]?G/.test(value);
 }
 
 /** One repository (`gitDir` names its git directory when `dir` is not a work tree): no setting runs a program or reaches a

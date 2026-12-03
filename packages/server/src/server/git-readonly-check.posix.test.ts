@@ -111,7 +111,10 @@ describe.skipIf(isPlatform("win32"))("checkReadonlyGit", () => {
     ["lfs.customtransfer.x.path", "x"],
     ["log.showSignature", "true"],
     ["format.pretty", "%G?"],
+    ["format.pretty", "format:%h%+GG"],
+    ["format.pretty", "format:%-G?"],
     ["pretty.sig", "format:%GS %s"],
+    ["pretty.sig", "format:% G?"],
     ["extensions.partialclone", "origin"],
     ["remote.origin.promisor", "true"],
     ["remote.origin.partialclonefilter", "blob:none"],
@@ -121,6 +124,20 @@ describe.skipIf(isPlatform("win32"))("checkReadonlyGit", () => {
       const verdict = await fresh(repo);
       expect(verdict.safe).toBe(false);
       expect(verdict.reason).toContain(key.toLowerCase());
+    } finally {
+      sh(repo, "config", "--unset", key);
+    }
+  });
+
+  test.each([
+    ["lfs.Extension.x.clean", "x"],
+    ["lfs.CustomTransfer.x.path", "x"],
+  ])("mixed-case %s makes the repository unsafe", async (key, value) => {
+    sh(repo, "config", key, value);
+    try {
+      const verdict = await fresh(repo);
+      expect(verdict.safe).toBe(false);
+      expect(verdict.reason).toContain(key);
     } finally {
       sh(repo, "config", "--unset", key);
     }

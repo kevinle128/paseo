@@ -1337,41 +1337,47 @@ describe("git.readonly.check.request", () => {
     });
   });
 
-  test("refuses a symlink inside a workspace pointing outside without leaking target existence", async () => {
-    const workspace = makeDir();
-    const other = makeDir();
-    symlinkSync(other, join(workspace, "link-existing"));
-    symlinkSync(join(other, "missing"), join(workspace, "link-missing"));
+  test.skipIf(process.platform === "win32")(
+    "refuses a symlink inside a workspace pointing outside without leaking target existence",
+    async () => {
+      const workspace = makeDir();
+      const other = makeDir();
+      symlinkSync(other, join(workspace, "link-existing"));
+      symlinkSync(join(other, "missing"), join(workspace, "link-missing"));
 
-    const existing = await check({
-      workspaceCwd: workspace,
-      cwd: join(workspace, "link-existing"),
-    });
-    const missing = await check({
-      workspaceCwd: workspace,
-      cwd: join(workspace, "link-missing"),
-    });
+      const existing = await check({
+        workspaceCwd: workspace,
+        cwd: join(workspace, "link-existing"),
+      });
+      const missing = await check({
+        workspaceCwd: workspace,
+        cwd: join(workspace, "link-missing"),
+      });
 
-    expect(existing.payload).toMatchObject({
-      safe: false,
-      reason: "cwd is outside every workspace",
-    });
-    expect(missing.payload).toMatchObject({
-      safe: false,
-      reason: "cwd is outside every workspace",
-    });
-  });
+      expect(existing.payload).toMatchObject({
+        safe: false,
+        reason: "cwd is outside every workspace",
+      });
+      expect(missing.payload).toMatchObject({
+        safe: false,
+        reason: "cwd is outside every workspace",
+      });
+    },
+  );
 
-  test("allows a symlink inside a workspace that resolves within the workspace", async () => {
-    const repo = makeDir();
-    execSync("git init -q", { cwd: repo });
-    mkdirSync(join(repo, "sub"));
-    symlinkSync(join(repo, "sub"), join(repo, "link-sub"));
+  test.skipIf(process.platform === "win32")(
+    "allows a symlink inside a workspace that resolves within the workspace",
+    async () => {
+      const repo = makeDir();
+      execSync("git init -q", { cwd: repo });
+      mkdirSync(join(repo, "sub"));
+      symlinkSync(join(repo, "sub"), join(repo, "link-sub"));
 
-    const reply = await check({ workspaceCwd: repo, cwd: join(repo, "link-sub") });
+      const reply = await check({ workspaceCwd: repo, cwd: join(repo, "link-sub") });
 
-    expect(reply.payload).toMatchObject({ safe: true, reason: null });
-  });
+      expect(reply.payload).toMatchObject({ safe: true, reason: null });
+    },
+  );
 });
 
 describe("file explorer binary responses", () => {
