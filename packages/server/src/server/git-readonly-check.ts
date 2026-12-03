@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { access, lstat, opendir, realpath, stat } from "node:fs/promises";
-import { delimiter, isAbsolute, join } from "node:path";
+import { access, lstat, opendir, readlink, realpath, stat } from "node:fs/promises";
+import { delimiter, dirname, isAbsolute, join, sep } from "node:path";
 import { promisify } from "node:util";
 import { isPathInsideRoot } from "../utils/path.js";
 
@@ -9,19 +9,21 @@ import { isPathInsideRoot } from "../utils/path.js";
  * environment or pager of the git command that runs later, are outside it.
  *
  * The settings that make git run another program or reach a network during a read: a pager, a diff or text filter, a file
- * monitor, a signing or signature-verifying program, a signature display (`log.showSignature` makes `git log` verify
- * signatures), an editor, or a partial clone (`extensions.partialclone`, `remote.<name>.promisor` and
+ * monitor, a signing or signature-verifying program, a signature display (`log.showSignature`, or `format.pretty` /
+ * `pretty.<name>` with a `%G` signature placeholder, makes `git log`/`git show` verify signatures), an editor, git-lfs
+ * extensions or custom transfer agents, or a partial clone (`extensions.partialclone`, `remote.<name>.promisor` and
  * `remote.<name>.partialclonefilter`, see git-config(1) and gitrepository-layout(5): reading an object that is missing then
  * fetches it from the promisor remote through a remote helper). Keys are matched as git stores them (section and variable in
  * lower case). */
 const RUNNING_SETTINGS =
-  "^(core\\.fsmonitor|core\\.pager|diff\\.external|diff\\..+\\.(textconv|command)|filter\\..+\\.(clean|smudge|process)|gpg\\.program|gpg\\..+\\.program|log\\.showsignature|pager\\..+|interactive\\.difffilter|sequence\\.editor|core\\.editor|extensions\\.partialclone|remote\\..+\\.(promisor|partialclonefilter))$";
+  "^(core\\.fsmonitor|core\\.usebuiltinfsmonitor|core\\.pager|diff\\.external|diff\\..+\\.(textconv|command)|filter\\..+\\.(clean|smudge|process)|lfs\\.extension\\..+|lfs\\.customtransfer\\..+|gpg\\.program|gpg\\..+\\.program|log\\.showsignature|format\\.pretty|pretty\\..+|pager\\..+|interactive\\.difffilter|sequence\\.editor|core\\.editor|extensions\\.partialclone|remote\\..+\\.(promisor|partialclonefilter))$";
 /** The standard git-lfs filter settings, which only run `git-lfs`; any other value of these keys is refused. */
 const STANDARD_LFS = new Map([
   ["filter.lfs.clean", "git-lfs clean -- %f"],
   ["filter.lfs.smudge", "git-lfs smudge -- %f"],
   ["filter.lfs.process", "git-lfs filter-process"],
 ]);
+const MAX_SYMLINK_HOPS = 40;
 const TIMEOUT_MS = 1_500;
 const MAX_SUBMODULES = 20;
 /** The walk of a `modules` folder reads at most this many directories (a real folder holds one per submodule, so tens) and
@@ -139,10 +141,120 @@ export async function exactRealpath(path: string): Promise<string> {
   return exactText(await realpath(path, { encoding: "buffer" }));
 }
 
+function normalizeSeparators(path: string): string {
+  if (sep === "\\") return path.replace(/[\\/]+/g, "\\");
+  return path.replace(/\/+/g, "/");
+}
+
+function stripTrailingSep(path: string): string {
+  const normalized = normalizeSeparators(path);
+  const isFsRoot = sep === "\\" ? /^[A-Za-z]:\\$/ : /^\/$/;
+  if (isFsRoot.test(normalized)) return normalized;
+  return normalized.endsWith(sep) ? normalized.slice(0, -1) : normalized;
+}
+
+function splitRelativeSuffix(root: string, candidate: string): string[] | null {
+  const cleanRoot = stripTrailingSep(root);
+  const cleanCandidate = stripTrailingSep(candidate);
+  const compareRoot = process.platform === "win32" ? cleanRoot.toLowerCase() : cleanRoot;
+  const compareCandidate =
+    process.platform === "win32" ? cleanCandidate.toLowerCase() : cleanCandidate;
+  if (compareCandidate === compareRoot) return [];
+  const prefix = compareRoot.endsWith(sep) ? compareRoot : `${compareRoot}${sep}`;
+  if (!compareCandidate.startsWith(prefix)) return null;
+  const rawPrefixLen = cleanRoot.endsWith(sep) ? cleanRoot.length : cleanRoot.length + sep.length;
+  return cleanCandidate.slice(rawPrefixLen).split(sep);
+}
+
+async function resolveWithinRoot(
+  canonicalRoot: string,
+  workspacePath: string,
+  segments: string[],
+): Promise<string | null> {
+  const pending = [...segments];
+  let current = canonicalRoot;
+  let hops = 0;
+  while (pending.length > 0) {
+    const segment = pending.shift()!;
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      const parent = dirname(current);
+      if (!isPathInsideRoot(canonicalRoot, parent)) return null;
+      current = parent;
+      continue;
+    }
+    const next = join(current, segment);
+    let stats;
+    try {
+      stats = await lstat(next);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") {
+        throw new Unsafe("cwd does not exist");
+      }
+      throw new Unsafe("cwd could not be inspected");
+    }
+    if (stats.isSymbolicLink()) {
+      hops += 1;
+      if (hops > MAX_SYMLINK_HOPS) throw new Unsafe("too many symbolic links");
+      const target = exactText(await readlink(next, { encoding: "buffer" }));
+      if (isAbsolute(target)) {
+        const rest =
+          splitRelativeSuffix(canonicalRoot, target) ?? splitRelativeSuffix(workspacePath, target);
+        if (rest === null) return null;
+        current = canonicalRoot;
+        pending.unshift(...rest);
+      } else {
+        pending.unshift(...target.split(sep === "\\" ? /[\\/]/ : "/"));
+      }
+      continue;
+    }
+    if (!stats.isDirectory()) {
+      throw new Unsafe("cwd is not a directory");
+    }
+    current = next;
+  }
+  const real = await exactRealpath(current);
+  return isPathInsideRoot(canonicalRoot, real) ? real : null;
+}
+
+/**
+ * Resolves `cwd` to a canonical directory path inside one of `workspaceCwds` without ever
+ * dereferencing or `stat`-ing paths outside an active workspace. Returns `null` when `cwd` is
+ * outside every workspace (including via `..` or symlinks pointing outside).
+ */
+export async function resolveDirectoryWithinWorkspaces(
+  cwd: string,
+  workspaceCwds: readonly string[],
+): Promise<string | null> {
+  if (!cwd || !isAbsolute(cwd)) return null;
+  const resolvedRoots = await Promise.all(
+    workspaceCwds.map(async (workspacePath) => {
+      const canonicalRoot = await exactRealpath(workspacePath).catch(() => null);
+      return canonicalRoot === null ? null : { workspacePath, canonicalRoot };
+    }),
+  );
+  for (const entry of resolvedRoots) {
+    if (entry === null) continue;
+    const segments =
+      splitRelativeSuffix(entry.canonicalRoot, cwd) ??
+      splitRelativeSuffix(entry.workspacePath, cwd);
+    if (segments === null) continue;
+    const resolved = await resolveWithinRoot(entry.canonicalRoot, entry.workspacePath, segments);
+    if (resolved !== null) return resolved;
+  }
+  return null;
+}
+
 /** A one-line answer without the single newline git ends it with and without any other trimming. */
 function oneLine(bytes: Buffer): string {
   const text = exactText(bytes);
   return text.endsWith("\n") ? text.slice(0, -1) : text;
+}
+
+/** `format.pretty` and `pretty.<name>` only verify signatures (spawning gpg/ssh-keygen) when they contain `%G`. */
+function isSafePrettySetting(key: string, value: string): boolean {
+  return (key === "format.pretty" || key.startsWith("pretty.")) && !value.includes("%G");
 }
 
 /** One repository (`gitDir` names its git directory when `dir` is not a work tree): no setting runs a program or reaches a
@@ -160,7 +272,8 @@ async function assertRepositoryQuiet(probe: Probe, dir: string, gitDir?: string)
   for (const entry of exactText(found).split("\0").filter(Boolean)) {
     const at = entry.indexOf("\n");
     const key = at > 0 ? entry.slice(0, at) : entry;
-    if (at <= 0 || STANDARD_LFS.get(key) !== entry.slice(at + 1)) {
+    const value = at > 0 ? entry.slice(at + 1) : "";
+    if (at <= 0 || (STANDARD_LFS.get(key) !== value && !isSafePrettySetting(key, value))) {
       throw new Unsafe(`git setting ${key} runs a program or reaches a network`);
     }
   }
@@ -244,6 +357,7 @@ async function hooksBase(probe: Probe, dir: string, gitDir?: string): Promise<st
  * unsafe. Each repository is checked once. */
 async function assertSubmodulesQuiet(probe: Probe, top: string): Promise<void> {
   const listed = await git(probe, top, [...NO_FSMONITOR, "ls-files", "-s", "-z"]);
+  const seenPaths = new Set<string>();
   let from = 0;
   while (from < listed.length) {
     let end = listed.indexOf(0, from);
@@ -253,10 +367,15 @@ async function assertSubmodulesQuiet(probe: Probe, top: string): Promise<void> {
     // `<mode> <object> <stage>` and a tab, then the path; only the gitlink entries are decoded.
     const tab = entry.indexOf(9);
     if (tab < 0 || !entry.subarray(0, 7).equals(Buffer.from("160000 "))) continue;
-    spend(probe);
     const path = exactText(entry.subarray(tab + 1));
     if (!path || path.startsWith("/") || path.split("/").includes("..")) {
       throw new Unsafe("submodule path is not inside the repository");
+    }
+    // Unmerged submodules appear up to three times (stages 1, 2 and 3) with the same path.
+    if (seenPaths.has(path)) continue;
+    seenPaths.add(path);
+    if (seenPaths.size > MAX_SUBMODULES) {
+      throw new Unsafe(`more than ${MAX_SUBMODULES} submodules`);
     }
     // A submodule that is not checked out has no repository there and runs nothing.
     let sub: string;
@@ -273,7 +392,10 @@ async function assertSubmodulesQuiet(probe: Probe, top: string): Promise<void> {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
       throw error;
     }
-    probe.seen.add(await exactRealpath(await gitDirOf(probe, sub)));
+    const subGitDir = await exactRealpath(await gitDirOf(probe, sub));
+    if (probe.seen.has(subGitDir)) continue;
+    probe.seen.add(subGitDir);
+    spend(probe);
     await assertRepositoryQuiet(probe, sub);
     await assertSubmodulesQuiet(probe, sub);
   }
@@ -289,12 +411,18 @@ async function gitDirOf(probe: Probe, dir: string): Promise<string> {
   return oneLine(await git(probe, dir, [...NO_FSMONITOR, "rev-parse", "--absolute-git-dir"]));
 }
 
-/** Every repository under `<git dir>/modules` (nested ones under each repository's own `modules`), also those no longer in
- * the index: a historical diff or log can enter a submodule that is checked out but absent from the current index. A name
- * can hold slashes, so a directory without `HEAD` and `objects` is searched further. Each one must resolve inside the
- * superproject's git directory. */
+async function gitCommonDirOf(probe: Probe, dir: string): Promise<string> {
+  const raw = oneLine(await git(probe, dir, [...NO_FSMONITOR, "rev-parse", "--git-common-dir"]));
+  return isAbsolute(raw) ? raw : join(dir, raw);
+}
+
+/** Every repository under `<git dir>/modules` (and `<common dir>/modules` in linked worktrees, plus nested ones under each
+ * repository's own `modules`), also those no longer in the index: a historical diff or log can enter a submodule that is
+ * checked out but absent from the current index. A name can hold slashes, so a directory without `HEAD` and `objects` is
+ * searched further. Each one must resolve inside its owning git directory. */
 async function assertModulesQuiet(probe: Probe, superproject: string): Promise<void> {
   const gitDir = await exactRealpath(await gitDirOf(probe, superproject));
+  const commonDir = await exactRealpath(await gitCommonDirOf(probe, superproject));
   const expired = () => {
     if (probe.now() > probe.deadline) {
       throw new Unsafe(`the modules folder took more than ${MODULES_WALK_MS} ms to read`);
@@ -309,7 +437,7 @@ async function assertModulesQuiet(probe: Probe, superproject: string): Promise<v
   };
   // A directory is read once per walk; reaching one again (a link back into the folder) is unsafe.
   const visited = new Set<string>();
-  const walk = async (dir: string): Promise<void> => {
+  const walk = async (dir: string, rootDir: string): Promise<void> => {
     expired();
     probe.dirsLeft -= 1;
     if (probe.dirsLeft < 0)
@@ -325,7 +453,7 @@ async function assertModulesQuiet(probe: Probe, superproject: string): Promise<v
       throw error;
     }
     const real = await exactRealpath(dir);
-    if (!isPathInsideRoot(gitDir, real)) {
+    if (!isPathInsideRoot(rootDir, real)) {
       throw new Unsafe("a module repository resolves outside the git directory");
     }
     if (visited.has(real))
@@ -337,7 +465,7 @@ async function assertModulesQuiet(probe: Probe, superproject: string): Promise<v
         spend(probe);
         await assertRepositoryQuiet(probe, real, real);
       }
-      await walk(join(dir, "modules"));
+      await walk(join(dir, "modules"), rootDir);
       return;
     }
     for (const name of names) {
@@ -350,10 +478,13 @@ async function assertModulesQuiet(probe: Probe, superproject: string): Promise<v
         if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
         throw error;
       }
-      await walk(child);
+      await walk(child, rootDir);
     }
   };
-  await walk(join(gitDir, "modules"));
+  await walk(join(gitDir, "modules"), gitDir);
+  if (commonDir !== gitDir) {
+    await walk(join(commonDir, "modules"), commonDir);
+  }
 }
 
 function describeFailure(error: unknown): string {

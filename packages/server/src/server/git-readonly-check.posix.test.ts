@@ -14,7 +14,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { isPlatform } from "../test-utils/platform.js";
-import { checkReadonlyGit, exactRealpath } from "./git-readonly-check.js";
+import {
+  checkReadonlyGit,
+  exactRealpath,
+  resolveDirectoryWithinWorkspaces,
+} from "./git-readonly-check.js";
 
 vi.mock("node:fs/promises", async (importActual) => {
   const actual = await importActual<typeof import("node:fs/promises")>();
@@ -102,7 +106,12 @@ describe.skipIf(isPlatform("win32"))("checkReadonlyGit", () => {
     ["diff.external", "x"],
     ["diff.pdf.textconv", "x"],
     ["core.fsmonitor", "x"],
+    ["core.useBuiltinFSMonitor", "true"],
+    ["lfs.extension.x.clean", "x"],
+    ["lfs.customtransfer.x.path", "x"],
     ["log.showSignature", "true"],
+    ["format.pretty", "%G?"],
+    ["pretty.sig", "format:%GS %s"],
     ["extensions.partialclone", "origin"],
     ["remote.origin.promisor", "true"],
     ["remote.origin.partialclonefilter", "blob:none"],
@@ -114,6 +123,17 @@ describe.skipIf(isPlatform("win32"))("checkReadonlyGit", () => {
       expect(verdict.reason).toContain(key.toLowerCase());
     } finally {
       sh(repo, "config", "--unset", key);
+    }
+  });
+
+  test("format.pretty and pretty.<name> without %G are safe", async () => {
+    sh(repo, "config", "format.pretty", "oneline");
+    sh(repo, "config", "pretty.short", "format:%h %s");
+    try {
+      expect(await fresh(repo)).toEqual({ safe: true, reason: null });
+    } finally {
+      sh(repo, "config", "--unset", "format.pretty");
+      sh(repo, "config", "--unset", "pretty.short");
     }
   });
 
@@ -647,6 +667,99 @@ describe.skipIf(isPlatform("win32"))("checkReadonlyGit", () => {
       expect(verdict.reason).toContain("UTF-8");
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a linked worktree checks module repositories under the common git directory", async () => {
+    const { base, parent } = makeSubmodulePair("paseo-gitro-wt-");
+    try {
+      sh(
+        parent,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "-m",
+        "add submodule",
+      );
+      const wt = join(base, "wt");
+      sh(parent, "worktree", "add", "-q", "-b", "wt-branch", wt);
+      // Remove the submodule from the worktree's index so it is only reachable via <commondir>/modules.
+      sh(wt, "rm", "-q", "--cached", "sub");
+      expect(await fresh(wt)).toEqual({ safe: true, reason: null });
+
+      const sharedModule = join(parent, GITDIR, "modules", "sub");
+      sh(sharedModule, "config", "core.pager", "x");
+      const badConfig = await fresh(wt);
+      expect(badConfig.safe).toBe(false);
+      expect(badConfig.reason).toContain("core.pager");
+      sh(sharedModule, "config", "--unset", "core.pager");
+      expect(await fresh(wt)).toEqual({ safe: true, reason: null });
+
+      mkdirSync(join(sharedModule, "hooks"), { recursive: true });
+      writeFileSync(join(sharedModule, "hooks", "post-index-change"), "#!/bin/sh\n");
+      const badHook = await fresh(wt);
+      expect(badHook.safe).toBe(false);
+      expect(badHook.reason).toContain("post-index-change");
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  test("unmerged submodule index stages count once toward the submodule limit", async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "paseo-gitro-stages-")));
+    try {
+      sh(base, "init", "-q");
+      const lines: string[] = [];
+      for (let i = 0; i < 7; i++) {
+        mkdirSync(join(base, `s${i}`));
+        sh(join(base, `s${i}`), "init", "-q");
+        for (const stage of [1, 2, 3]) {
+          lines.push(`160000 ${String(stage).repeat(40)} ${stage}\ts${i}\0`);
+        }
+      }
+      execFileSync("git", ["update-index", "-z", "--index-info"], {
+        cwd: base,
+        input: Buffer.from(lines.join("")),
+        stdio: ["pipe", "ignore", "ignore"],
+      });
+      expect(await fresh(base)).toEqual({ safe: true, reason: null });
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  test("resolveDirectoryWithinWorkspaces rejects external paths and escaping symlinks without touching targets", async () => {
+    const workspace = realpathSync(mkdtempSync(join(tmpdir(), "paseo-gitro-ws-")));
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "paseo-gitro-ext-")));
+    try {
+      mkdirSync(join(workspace, "inner"));
+      symlinkSync(join(workspace, "inner"), join(workspace, "in-link"));
+      symlinkSync(outside, join(workspace, "out-existing"));
+      symlinkSync(join(outside, "missing"), join(workspace, "out-missing"));
+      symlinkSync("../../nonexistent", join(workspace, "out-relative"));
+
+      expect(await resolveDirectoryWithinWorkspaces(outside, [workspace])).toBeNull();
+      expect(
+        await resolveDirectoryWithinWorkspaces(join(outside, "missing"), [workspace]),
+      ).toBeNull();
+      expect(
+        await resolveDirectoryWithinWorkspaces(join(workspace, "out-existing"), [workspace]),
+      ).toBeNull();
+      expect(
+        await resolveDirectoryWithinWorkspaces(join(workspace, "out-missing"), [workspace]),
+      ).toBeNull();
+      expect(
+        await resolveDirectoryWithinWorkspaces(join(workspace, "out-relative"), [workspace]),
+      ).toBeNull();
+      expect(
+        await resolveDirectoryWithinWorkspaces(join(workspace, "in-link"), [workspace]),
+      ).toBe(join(workspace, "inner"));
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
     }
   });
 });

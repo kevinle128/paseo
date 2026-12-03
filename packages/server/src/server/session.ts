@@ -243,8 +243,8 @@ import {
   matchesAgentUpdatesFilter,
   type AgentUpdatesService,
 } from "./session/agent-updates/agent-updates-service.js";
-import { expandTilde, isPathInsideRoot } from "../utils/path.js";
-import { checkReadonlyGit, exactRealpath } from "./git-readonly-check.js";
+import { expandTilde } from "../utils/path.js";
+import { checkReadonlyGit, resolveDirectoryWithinWorkspaces } from "./git-readonly-check.js";
 import {
   searchDirectoryEntries,
   WORKSPACE_SEARCH_HIDDEN_DIRECTORIES,
@@ -2404,14 +2404,14 @@ export class Session {
       return;
     }
     try {
-      // Containment is decided on canonical paths, and git is given the canonical path, so a symlink cannot lead out of a
-      // workspace and the path that was checked is the path that git reads.
-      const dir = await exactRealpath(cwd);
+      // Containment is decided before touching any path outside an active workspace, and git is given the canonical path,
+      // so neither a missing external path nor a symlink leaving a workspace can probe the host filesystem.
       const workspaces = await this.workspaceRegistry.listActive();
-      const roots = await Promise.all(
-        workspaces.map((workspace) => exactRealpath(workspace.cwd).catch(() => null)),
+      const dir = await resolveDirectoryWithinWorkspaces(
+        cwd,
+        workspaces.map((workspace) => workspace.cwd),
       );
-      if (!roots.some((root) => root !== null && isPathInsideRoot(root, dir))) {
+      if (dir === null) {
         respond(false, "cwd is outside every workspace");
         return;
       }
