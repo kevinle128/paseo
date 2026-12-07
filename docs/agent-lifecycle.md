@@ -330,7 +330,7 @@ The asymmetry is intentional: a subagent's persistent relationship lives in the 
 
 ## Workspace activity
 
-Agent lifecycle status stays literal: a parent agent is `idle` when its own turn is idle, even if a child is running.
+Agent lifecycle status stays literal: a parent agent is `idle` when its own turn is idle, even if a child is running. Every status mark in the app (workspace tab, parent pill, subagents track, sidebar workspace row) shows that parent as running while any of its descendants is running or has background work, the same way it shows a parent with background work of its own; the mark never changes the lifecycle status.
 
 Workspace status is an aggregate activity signal computed **per `workspaceId`**. Ownership is never derived from `cwd` — many workspaces may share one directory, and same-`cwd` siblings do not clump under one status. Root agents and cross-workspace subagents contribute their normal state bucket to their own workspace. Same-workspace descendants contribute `running` to the nearest ancestor in that workspace; their non-running attention, permission, and error states stay in the parent's subagents track. This makes a cross-workspace subagent behave like a detached agent for workspace visibility and status without removing its parent relationship.
 
@@ -394,7 +394,7 @@ Claude Code announces subagent lifecycle on the SDK stream (`task_started` / `ta
 
 Archived Paseo subagents disappear from the track, by design. To remove one from the track without closing its tab, use the **archive button** on the row — it opens a confirm dialog and archives the subagent on confirm. Provider-owned rows have no individual Paseo lifecycle controls.
 
-The **Archive finished** row at the foot of the panel covers every finished row. It archives idle or errored managed Paseo subagents one at a time, and hides completed, failed, or canceled provider-owned rows in the current app session. Native sessions and timelines are untouched. Running and initializing children remain in the track. If a hidden provider child starts running again, the app brings it back to the track.
+The **Archive finished** row at the foot of the panel covers every finished row. A managed Paseo row also counts as working, and is not finished, while any of its descendants is running or has background work, so a Lead whose own turn ended does not read as idle above a child that is still going; a failed descendant does not change the Lead's mark. It archives idle or errored managed Paseo subagents one at a time, and hides completed, failed, or canceled provider-owned rows in the current app session. Native sessions and timelines are untouched. Running and initializing children remain in the track. If a hidden provider child starts running again, the app brings it back to the track.
 
 To keep the agent alive but remove it from the parent's track, use **detach**. The daemon clears the relationship lifecycle labels, emits the normal agent update, and every client reclassifies the agent from subagent to root/sibling from that updated snapshot.
 

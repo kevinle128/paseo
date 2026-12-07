@@ -1,6 +1,6 @@
 import { getParentAddressFromLabels } from "@getpaseo/protocol/agent-labels";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { useArchiveAgent } from "@/hooks/use-archive-agent";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useArchiveAgent, usePendingArchiveAgentKeys } from "@/hooks/use-archive-agent";
 import { useSessionStore } from "@/stores/session-store";
 import {
   createArchiveFinishedSubagents,
@@ -9,7 +9,7 @@ import {
   type ArchiveFinishedSubagents,
 } from "./archive-finished";
 import { useProviderSubagentStore } from "./provider-store";
-import type { SubagentRow } from "./select";
+import { selectHasWorkingDescendant, type SubagentRow } from "./select";
 
 export type { ArchiveFinishedStatus } from "./archive-finished";
 
@@ -29,6 +29,10 @@ export function useArchiveFinishedSubagents({
   rows,
 }: UseArchiveFinishedSubagentsInput): ArchiveFinishedSubagentsCapability {
   const { archiveAgent } = useArchiveAgent();
+  // A ref keeps the controller, and its in-flight progress, alive while archives start and finish.
+  const pendingArchiveKeys = usePendingArchiveAgentKeys();
+  const pendingArchiveIds = useRef(pendingArchiveKeys);
+  pendingArchiveIds.current = pendingArchiveKeys;
   const archiveFinished = useMemo<ArchiveFinishedSubagents>(
     () =>
       createArchiveFinishedSubagents([], {
@@ -40,7 +44,15 @@ export function useArchiveFinishedSubagents({
           if (!agent) return undefined;
           const parent = getParentAddressFromLabels(agent.labels, address.serverId);
           if (parent?.serverId !== serverId || parent.agentId !== parentAgentId) return undefined;
-          return { ...agent, parentAgentId: parent.agentId };
+          return {
+            ...agent,
+            parentAgentId: parent.agentId,
+            hasWorkingDescendant: selectHasWorkingDescendant(
+              useSessionStore.getState(),
+              address,
+              pendingArchiveIds.current,
+            ),
+          };
         },
         archiveManagedSubagent: archiveAgent,
         dismissProviderSubagents: (ids) => {

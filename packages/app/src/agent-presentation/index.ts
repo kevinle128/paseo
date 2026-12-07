@@ -4,6 +4,10 @@ import { i18n } from "@/i18n/i18next";
 import { useProviderIcon } from "@/components/provider-icons";
 import type { PanelDescriptor } from "@/panels/panel-registry";
 import { useSessionStore, selectAgentTurnPresentation, type Agent } from "@/stores/session-store";
+import {
+  backgroundWorkWithDescendants,
+  selectHasWorkingDescendantCached,
+} from "@/subagents/working-descendants";
 import { deriveSidebarStateBucket } from "@/utils/sidebar-agent-state";
 
 function formatProviderLabel(provider: Agent["provider"]): string {
@@ -46,6 +50,10 @@ export function useAgentDescriptor(
         title: agent?.title ?? null,
         status: agent?.status ?? null,
         backgroundWork: agent?.backgroundWork,
+        hasWorkingDescendant: selectHasWorkingDescendantCached(state.sessions, {
+          serverId: context.serverId,
+          agentId: target.agentId,
+        }),
         pendingPermissionCount: agent?.pendingPermissions.length ?? 0,
         requiresAttention: agent?.requiresAttention ?? false,
         attentionReason: agent?.attentionReason ?? null,
@@ -62,6 +70,7 @@ export function buildAgentDescriptor(input: {
   title: string | null;
   status: Agent["status"] | null;
   backgroundWork?: Agent["backgroundWork"];
+  hasWorkingDescendant?: boolean;
   pendingPermissionCount: number;
   requiresAttention: boolean;
   attentionReason: Agent["attentionReason"];
@@ -73,7 +82,10 @@ export function buildAgentDescriptor(input: {
   const statusBucket = input.status
     ? deriveSidebarStateBucket({
         status: input.isTurnActive ? "running" : input.status,
-        backgroundWork: input.backgroundWork,
+        backgroundWork: backgroundWorkWithDescendants(
+          input.backgroundWork,
+          input.hasWorkingDescendant,
+        ),
         pendingPermissionCount: input.pendingPermissionCount,
         requiresAttention: input.requiresAttention,
         attentionReason: input.attentionReason,

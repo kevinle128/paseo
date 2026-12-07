@@ -27,6 +27,7 @@ function row(
         : { phase: "idle", cancellationRequestId: null }),
     requiresAttention: overrides.requiresAttention ?? false,
     backgroundWork: overrides.backgroundWork,
+    hasWorkingDescendant: overrides.hasWorkingDescendant,
     createdAt: overrides.createdAt ?? new Date("2026-04-20T00:00:00.000Z"),
   };
 }
@@ -44,6 +45,13 @@ describe("buildSubagentPillPresentation", () => {
 
   it("counts the children that are working, not the fan-out", () => {
     expect(pill([row({ id: "a" }), row({ id: "b", status: "running" })])).toEqual({
+      segments: [{ bucket: "running", text: "1 working" }],
+      accessibilityLabel: "1 working",
+    });
+  });
+
+  it("counts an idle lead as working while one of its descendants is working", () => {
+    expect(pill([row({ id: "lead", hasWorkingDescendant: true })])).toEqual({
       segments: [{ bucket: "running", text: "1 working" }],
       accessibilityLabel: "1 working",
     });
@@ -138,6 +146,15 @@ describe("countFinishedSubagents", () => {
     ).toBe(2);
   });
 
+  it("excludes an idle lead with a working descendant", () => {
+    expect(
+      countFinishedSubagents([
+        row({ id: "lead", status: "idle", hasWorkingDescendant: true }),
+        row({ id: "done", status: "idle" }),
+      ]),
+    ).toBe(1);
+  });
+
   it("excludes running and initializing managed children", () => {
     expect(
       countFinishedSubagents([
@@ -200,6 +217,26 @@ describe("buildSubagentRowPresentationData", () => {
         row({ id: "a", status: "idle", backgroundWork: { count: 1 } }),
       ).statusBucket,
     ).toBe("running");
+  });
+
+  it("shows an idle lead as running while a descendant is working", () => {
+    expect(
+      buildSubagentRowPresentationData(row({ id: "a", hasWorkingDescendant: true })).statusBucket,
+    ).toBe("running");
+  });
+
+  it("keeps a failed lead marked failed while a descendant is working", () => {
+    expect(
+      buildSubagentRowPresentationData(
+        row({ id: "a", status: "error", hasWorkingDescendant: true }),
+      ).statusBucket,
+    ).toBe("failed");
+  });
+
+  it("leaves an idle lead done when no descendant is working", () => {
+    expect(
+      buildSubagentRowPresentationData(row({ id: "a", hasWorkingDescendant: false })).statusBucket,
+    ).toBe("done");
   });
 
   it("keeps a failed child marked failed while it has background work", () => {

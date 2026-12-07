@@ -2,6 +2,7 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createSubagentsForParentSelector,
+  selectHasWorkingDescendant,
   selectProviderSubagentsForParent,
   selectSubagentsForParent,
 } from "./select";
@@ -245,6 +246,102 @@ describe("selectSubagentsForParent", () => {
     expect(rows.map((row) => row.id)).toEqual(["child-a"]);
   });
 
+  describe("working descendants", () => {
+    const leadRow = () =>
+      selectSubagentsForParent(
+        useSessionStore.getState(),
+        { serverId: SERVER_ID, parentAgentId: "parent-a" },
+        EMPTY_PENDING_ARCHIVE_IDS,
+      ).find((row) => row.id === "lead");
+    const running = { status: "running" as const, turn: openTurn() };
+
+    function openTurn(): Agent["turn"] {
+      return { phase: "open", turnId: null, startedAt: null, cancellationRequestId: null };
+    }
+
+    it("flags an idle child whose grandchild is still running", () => {
+      const agents = [
+        makeAgent({ id: "parent-a" }),
+        makeAgent({ id: "lead", parentAgentId: "parent-a" }),
+        makeAgent({ id: "mid", parentAgentId: "lead" }),
+        makeAgent({ id: "worker", parentAgentId: "mid", ...running }),
+      ];
+      setAgents(agents);
+
+      expect(leadRow()).toMatchObject({ status: "idle", hasWorkingDescendant: true });
+    });
+
+    it("flags a descendant that only has background work", () => {
+      const agents = [
+        makeAgent({ id: "parent-a" }),
+        makeAgent({ id: "lead", parentAgentId: "parent-a" }),
+        makeAgent({ id: "worker", parentAgentId: "lead", backgroundWork: { count: 1 } }),
+      ];
+      setAgents(agents);
+
+      expect(leadRow()).toMatchObject({ hasWorkingDescendant: true });
+    });
+
+    it("does not flag a child whose descendants are idle or failed", () => {
+      const agents = [
+        makeAgent({ id: "parent-a" }),
+        makeAgent({ id: "lead", parentAgentId: "parent-a" }),
+        makeAgent({ id: "idle-child", parentAgentId: "lead" }),
+        makeAgent({ id: "failed-child", parentAgentId: "lead", status: "error" }),
+      ];
+      setAgents(agents);
+
+      expect(leadRow()).toMatchObject({ hasWorkingDescendant: false });
+    });
+
+    it("ignores a running descendant that is archived", () => {
+      const agents = [
+        makeAgent({ id: "parent-a" }),
+        makeAgent({ id: "lead", parentAgentId: "parent-a" }),
+        makeAgent({
+          id: "worker",
+          parentAgentId: "lead",
+          archivedAt: new Date("2026-03-08T12:00:00.000Z"),
+          ...running,
+        }),
+      ];
+      setAgents(agents);
+
+      expect(leadRow()).toMatchObject({ hasWorkingDescendant: false });
+    });
+
+    it("ignores a running descendant whose archive is pending", () => {
+      setAgents([
+        makeAgent({ id: "parent-a" }),
+        makeAgent({ id: "lead", parentAgentId: "parent-a" }),
+        makeAgent({ id: "worker", parentAgentId: "lead", ...running }),
+      ]);
+
+      const rows = selectSubagentsForParent(
+        useSessionStore.getState(),
+        { serverId: SERVER_ID, parentAgentId: "parent-a" },
+        new Set([`${SERVER_ID}:worker`]),
+      );
+
+      expect(rows[0]).toMatchObject({ id: "lead", hasWorkingDescendant: false });
+    });
+
+    it("terminates on a parent label cycle", () => {
+      setAgents([
+        makeAgent({ id: "a", parentAgentId: "b" }),
+        makeAgent({ id: "b", parentAgentId: "a" }),
+      ]);
+
+      expect(
+        selectHasWorkingDescendant(
+          useSessionStore.getState(),
+          { serverId: SERVER_ID, agentId: "a" },
+          EMPTY_PENDING_ARCHIVE_IDS,
+        ),
+      ).toBe(false);
+    });
+  });
+
   it("excludes background children from the track", () => {
     setAgents([
       makeAgent({ id: "parent-a" }),
@@ -381,6 +478,7 @@ describe("selectSubagentsForParent", () => {
         subtitle: null,
         status: "running",
         backgroundWork: { count: 1 },
+        hasWorkingDescendant: false,
         turn: { phase: "idle", cancellationRequestId: null },
         requiresAttention: true,
         createdAt,
@@ -391,6 +489,7 @@ describe("selectSubagentsForParent", () => {
       "backgroundWork",
       "createdAt",
       "description",
+      "hasWorkingDescendant",
       "id",
       "kind",
       "provider",

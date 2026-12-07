@@ -22,7 +22,7 @@ export interface ArchiveFinishedOutcome {
 export type ManagedSubagentSnapshot = Pick<
   Agent,
   "id" | "status" | "parentAgentId" | "archivedAt" | "backgroundWork"
->;
+> & { hasWorkingDescendant?: boolean };
 
 export interface ArchiveFinishedSubagentsDeps {
   parentAgentId: string;
@@ -41,7 +41,9 @@ export interface ArchiveFinishedSubagents {
 export function isFinishedSubagent(row: SubagentRow): boolean {
   if (row.kind === "paseo")
     return (
-      (row.status === "idle" || row.status === "error") && (row.backgroundWork?.count ?? 0) === 0
+      (row.status === "idle" || row.status === "error") &&
+      (row.backgroundWork?.count ?? 0) === 0 &&
+      !row.hasWorkingDescendant
     );
   return row.status === "completed" || row.status === "failed" || row.status === "canceled";
 }
@@ -55,6 +57,7 @@ function canArchiveManagedSubagent(
     !agent.archivedAt &&
     agent.parentAgentId === parentAgentId &&
     (agent.backgroundWork?.count ?? 0) === 0 &&
+    !agent.hasWorkingDescendant &&
     (agent.status === "idle" || agent.status === "error"),
   );
 }

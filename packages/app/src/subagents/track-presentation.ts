@@ -6,6 +6,7 @@ import { STATUS_BUCKET_ORDER } from "@/utils/sidebar-agent-state";
 import type { SubagentRow } from "./select";
 import { isFinishedSubagent } from "./archive-finished";
 import { providerSubagentLifecycleStatus } from "./provider-store";
+import { backgroundWorkWithDescendants } from "./working-descendants";
 
 function presentationStatus(row: SubagentRow) {
   if (row.kind === "paseo") {
@@ -54,7 +55,9 @@ export function buildSubagentRowPresentationData(row: SubagentRow): SubagentRowP
     titleState: label ? "ready" : "loading",
     statusBucket: deriveSubagentStatusBucket(
       status,
-      row.kind === "paseo" ? row.backgroundWork : undefined,
+      row.kind === "paseo"
+        ? backgroundWorkWithDescendants(row.backgroundWork, row.hasWorkingDescendant)
+        : undefined,
     ),
   };
 }
