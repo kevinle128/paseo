@@ -189,6 +189,109 @@ describe("workspace agent activity index", () => {
     });
   });
 
+  it("shows a root agent as running while a same-workspace grandchild is working", () => {
+    const index = buildWorkspaceAgentActivityIndex(
+      new Map([
+        [
+          "root",
+          agent({ id: "root", workspaceId: "workspace-a", updatedAt: "2026-06-01T10:00:00.000Z" }),
+        ],
+        [
+          "lead",
+          agent({
+            id: "lead",
+            workspaceId: "workspace-a",
+            updatedAt: "2026-06-01T10:01:00.000Z",
+            parentAgentId: "root",
+          }),
+        ],
+        [
+          "worker",
+          agent({
+            id: "worker",
+            workspaceId: "workspace-a",
+            status: "running",
+            updatedAt: "2026-06-01T10:02:00.000Z",
+            parentAgentId: "lead",
+          }),
+        ],
+      ]),
+    );
+
+    expect(index.get("workspace-a")).toMatchObject({ agentId: "root", status: "running" });
+  });
+
+  it.each([
+    ["a background agent", { status: "running" as const, background: true }, "done"],
+    [
+      "an open turn with idle status",
+      {
+        turn: {
+          phase: "open" as const,
+          turnId: "turn-1",
+          startedAt: null,
+          cancellationRequestId: null,
+        },
+      },
+      "done",
+    ],
+    ["a running non-background agent", { status: "running" as const }, "running"],
+  ])("treats %s in the same workspace as the server does", (_name, childState, expected) => {
+    const index = buildWorkspaceAgentActivityIndex(
+      new Map([
+        [
+          "root",
+          agent({ id: "root", workspaceId: "workspace-a", updatedAt: "2026-06-01T10:00:00.000Z" }),
+        ],
+        [
+          "child",
+          agent({
+            id: "child",
+            workspaceId: "workspace-a",
+            updatedAt: "2026-06-01T10:02:00.000Z",
+            parentAgentId: "root",
+            ...childState,
+          }),
+        ],
+      ]),
+    );
+
+    expect(index.get("workspace-a")).toMatchObject({ agentId: "root", status: expected });
+  });
+
+  it("ignores an archived or idle descendant when computing root activity", () => {
+    const index = buildWorkspaceAgentActivityIndex(
+      new Map([
+        [
+          "root",
+          agent({ id: "root", workspaceId: "workspace-a", updatedAt: "2026-06-01T10:00:00.000Z" }),
+        ],
+        [
+          "archived",
+          agent({
+            id: "archived",
+            workspaceId: "workspace-a",
+            status: "running",
+            updatedAt: "2026-06-01T10:02:00.000Z",
+            parentAgentId: "root",
+            archivedAt: "2026-06-01T10:03:00.000Z",
+          }),
+        ],
+        [
+          "idle",
+          agent({
+            id: "idle",
+            workspaceId: "workspace-a",
+            updatedAt: "2026-06-01T10:02:00.000Z",
+            parentAgentId: "root",
+          }),
+        ],
+      ]),
+    );
+
+    expect(index.get("workspace-a")).toMatchObject({ agentId: "root", status: "done" });
+  });
+
   it("does not let archived or child agents change root workspace activity", () => {
     const index = buildWorkspaceAgentActivityIndex(
       new Map([

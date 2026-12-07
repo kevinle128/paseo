@@ -404,6 +404,42 @@ describe("createArchiveFinishedSubagents", () => {
     expect(archive.getState()).toEqual({ eligibleCount: 7, status: { kind: "idle" } });
   });
 
+  it("skips an idle lead whose descendant started working after the row was built", async () => {
+    const current = new Map([
+      ["lead", managed("lead", "idle", { hasWorkingDescendant: true })],
+      ["done", managed("done")],
+    ]);
+    const archived: string[] = [];
+    const archive = createArchiveFinishedSubagents([paseo("lead"), paseo("done")], {
+      parentAgentId: "parent",
+      getManagedSubagent: ({ agentId: id }) => current.get(id),
+      archiveManagedSubagent: async ({ agentId: id }) => {
+        archived.push(id);
+      },
+      dismissProviderSubagents: () => undefined,
+    });
+
+    await expect(archive.archiveFinished()).resolves.toMatchObject({
+      archivedPaseoIds: ["done"],
+      skippedPaseoIds: ["lead"],
+    });
+    expect(archived).toEqual(["done"]);
+  });
+
+  it("does not count an idle lead with a working descendant as eligible", () => {
+    const archive = createArchiveFinishedSubagents(
+      [{ ...paseo("lead"), hasWorkingDescendant: true }, paseo("done")],
+      {
+        parentAgentId: "parent",
+        getManagedSubagent: () => undefined,
+        archiveManagedSubagent: async () => undefined,
+        dismissProviderSubagents: () => undefined,
+      },
+    );
+
+    expect(archive.getState().eligibleCount).toBe(1);
+  });
+
   it("dismisses finished provider rows locally without removing their descriptors", async () => {
     const finished = provider("finished");
     const running = provider("running", "running");

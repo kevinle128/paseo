@@ -122,6 +122,22 @@ describe("shared agent descriptor", () => {
     );
   });
 
+  it("shows an idle agent as running while a descendant is working", () => {
+    expect(describeAgent({ hasWorkingDescendant: true })).toMatchObject({
+      statusBucket: "running",
+      subtitle: "Background work running",
+    });
+  });
+
+  it("keeps a failed agent failed and a pending permission urgent while a descendant works", () => {
+    expect(describeAgent({ hasWorkingDescendant: true, status: "error" }).statusBucket).toBe(
+      "running",
+    );
+    expect(
+      describeAgent({ hasWorkingDescendant: true, pendingPermissionCount: 1 }).statusBucket,
+    ).toBe("needs_input");
+  });
+
   it("localizes the background work detail", async () => {
     await i18n.changeLanguage("zh-CN");
     expect(describeAgent({ backgroundWork: { count: 1 } }).subtitle).toBe("后台任务运行中");

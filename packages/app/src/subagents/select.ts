@@ -5,6 +5,11 @@ import { usePendingArchiveAgentKeys } from "@/hooks/use-archive-agent";
 import equal from "fast-deep-equal";
 import { useStoreWithEqualityFn } from "zustand/traditional";
 import { useSessionStore, type Agent } from "@/stores/session-store";
+import {
+  hasWorkingDescendant,
+  indexChildrenBySessions,
+  type ChildrenByParent,
+} from "./working-descendants";
 import { refreshProviderSubagents, useProviderSubagentStore } from "./provider-store";
 import type { ProviderSubagentDescriptorPayload } from "@getpaseo/protocol/messages";
 
@@ -19,6 +24,8 @@ export interface PaseoSubagentRow {
   subtitle: null;
   status: Agent["status"];
   backgroundWork?: Agent["backgroundWork"];
+  /** A managed descendant at any depth is still working, though this agent's own turn is over. */
+  hasWorkingDescendant?: boolean;
   turn: Agent["turn"];
   requiresAttention: Agent["requiresAttention"];
   createdAt: Agent["createdAt"];
@@ -56,7 +63,7 @@ interface SelectSubagentsParams {
 const EMPTY_SUBAGENT_ROWS: SubagentRow[] = [];
 const EMPTY_PROVIDER_SUBAGENT_ROWS: ProviderSubagentRow[] = [];
 
-function toSubagentRow(agent: Agent): SubagentRow {
+function toSubagentRow(agent: Agent, descendantWorking: boolean): SubagentRow {
   return {
     kind: "paseo",
     address: { serverId: agent.serverId, agentId: agent.id },
@@ -67,10 +74,20 @@ function toSubagentRow(agent: Agent): SubagentRow {
     subtitle: null,
     status: agent.status,
     backgroundWork: agent.backgroundWork,
+    hasWorkingDescendant: descendantWorking,
     turn: agent.turn,
     requiresAttention: agent.requiresAttention,
     createdAt: agent.createdAt,
   };
+}
+
+/** Live re-check for callers that hold one agent, such as the archive gate. */
+export function selectHasWorkingDescendant(
+  state: SessionStoreSnapshot,
+  address: AgentAddress,
+  pendingArchiveIds: ReadonlySet<string>,
+): boolean {
+  return hasWorkingDescendant(indexChildrenBySessions(state.sessions, pendingArchiveIds), address);
 }
 
 export function selectSubagentsForParent(
@@ -79,6 +96,7 @@ export function selectSubagentsForParent(
   pendingArchiveIds: ReadonlySet<string>,
 ): SubagentRow[] {
   const rows: SubagentRow[] = [];
+  let childrenByParent: ChildrenByParent | null = null;
   for (const [serverId, session] of Object.entries(state.sessions)) {
     for (const agent of session.agents.values()) {
       const parent = getParentAddressFromLabels(agent.labels, serverId);
@@ -90,7 +108,13 @@ export function selectSubagentsForParent(
         parent.agentId !== params.parentAgentId
       )
         continue;
-      rows.push(toSubagentRow(agent));
+      childrenByParent ??= indexChildrenBySessions(state.sessions, pendingArchiveIds);
+      rows.push(
+        toSubagentRow(
+          agent,
+          hasWorkingDescendant(childrenByParent, { serverId, agentId: agent.id }),
+        ),
+      );
     }
   }
 

@@ -1,5 +1,10 @@
 import type { Agent, WorkspaceDescriptor } from "@/stores/session-store";
 import { isWorkspaceRootAgent } from "@/subagents/policies";
+import {
+  backgroundWorkWithDescendants,
+  hasWorkingDescendant,
+  indexChildrenByParent,
+} from "@/subagents/working-descendants";
 import { deriveSidebarStateBucket } from "./sidebar-agent-state";
 
 export interface WorkspaceAgentActivity {
@@ -19,6 +24,7 @@ export function buildWorkspaceAgentActivityIndex(
 ): Map<string, WorkspaceAgentActivity> {
   const activityByWorkspaceId = new Map<string, WorkspaceAgentActivity>();
   const latestActivityAtByWorkspaceId = new Map<string, Date>();
+  const childrenByParent = indexChildrenByParent(agents.values());
 
   for (const agent of agents.values()) {
     const parentAgent = agent.parentAgentId ? agents.get(agent.parentAgentId) : undefined;
@@ -40,7 +46,15 @@ export function buildWorkspaceAgentActivityIndex(
 
     const status = deriveSidebarStateBucket({
       status: workspaceAgentStatus(agent),
-      backgroundWork: agent.backgroundWork,
+      // Same-workspace only, matching the server: a cross-workspace subagent counts toward its own.
+      backgroundWork: backgroundWorkWithDescendants(
+        agent.backgroundWork,
+        hasWorkingDescendant(
+          childrenByParent,
+          { serverId: agent.serverId, agentId: agent.id },
+          agent.workspaceId,
+        ),
+      ),
       pendingPermissionCount: agent.pendingPermissions.length,
       requiresAttention: agent.requiresAttention,
       attentionReason: agent.attentionReason,
