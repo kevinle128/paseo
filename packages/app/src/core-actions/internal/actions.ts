@@ -38,6 +38,19 @@ export const CORE_ACTIONS: readonly CoreActionDefinition[] = [
   { id: "paseo/workspace.setup.show", title: "Show setup", context: "workspace" },
   { id: "paseo/workspace.focus.toggle", title: "Toggle focus mode", context: "workspace" },
 
+  // Pinned grid cells
+  {
+    id: "paseo/workspace.cell.maximize.toggle",
+    title: "Maximize or restore cell",
+    context: "workspace",
+  },
+  { id: "paseo/workspace.cell.maximize.set", title: "Maximize cell", context: "workspace" },
+  { id: "paseo/workspace.cell.maximize.restore", title: "Restore cell", context: "workspace" },
+  { id: "paseo/workspace.cell.focus.left", title: "Focus cell left", context: "workspace" },
+  { id: "paseo/workspace.cell.focus.right", title: "Focus cell right", context: "workspace" },
+  { id: "paseo/workspace.cell.focus.up", title: "Focus cell up", context: "workspace" },
+  { id: "paseo/workspace.cell.focus.down", title: "Focus cell down", context: "workspace" },
+
   // Tabs
   { id: "paseo/workspace.tab.menu.open", title: "New tab", context: "workspace" },
   { id: "paseo/workspace.tab.target.agent", title: "New agent", context: "workspace" },

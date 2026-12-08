@@ -171,19 +171,19 @@ describe("keyboard-shortcuts", () => {
       name: "matches Cmd+Shift+Enter to maximize a grid cell while typing in the composer",
       event: { key: "Enter", code: "Enter", metaKey: true, shiftKey: true },
       context: { isMac: true, focusScope: "message-input" },
-      action: "workspace.cell.maximize.toggle",
+      action: "paseo/workspace.cell.maximize.toggle",
     },
     {
       name: "matches Ctrl+Shift+Enter to maximize a grid cell outside the composer",
       event: { key: "Enter", code: "Enter", ctrlKey: true, shiftKey: true },
       context: { isMac: false, focusScope: "other" },
-      action: "workspace.cell.maximize.toggle",
+      action: "paseo/workspace.cell.maximize.toggle",
     },
     {
       name: "keeps Escape as interrupt agent so restoring a cell never cancels a run",
       event: { key: "Escape", code: "Escape" },
       context: { focusScope: "message-input" },
-      action: "agent.interrupt",
+      action: "paseo/agent.interrupt",
       preventDefault: false,
       stopPropagation: false,
     },
@@ -512,15 +512,21 @@ describe("keyboard-shortcuts", () => {
     const zoomKeyCases = [
       {
         name: "=",
-        action: "workspace.cell.maximize.set",
+        action: "paseo/workspace.cell.maximize.set",
         key: "=",
         code: "Equal",
         shiftKey: false,
       },
-      { name: "+", action: "workspace.cell.maximize.set", key: "+", code: "Equal", shiftKey: true },
+      {
+        name: "+",
+        action: "paseo/workspace.cell.maximize.set",
+        key: "+",
+        code: "Equal",
+        shiftKey: true,
+      },
       {
         name: "-",
-        action: "workspace.cell.maximize.restore",
+        action: "paseo/workspace.cell.maximize.restore",
         key: "-",
         code: "Minus",
         shiftKey: false,
@@ -563,10 +569,10 @@ describe("keyboard-shortcuts", () => {
 
   describe("grid cell focus with Cmd/Ctrl+Arrow", () => {
     const arrowCases = [
-      { key: "ArrowLeft", action: "workspace.cell.focus.left" },
-      { key: "ArrowRight", action: "workspace.cell.focus.right" },
-      { key: "ArrowUp", action: "workspace.cell.focus.up" },
-      { key: "ArrowDown", action: "workspace.cell.focus.down" },
+      { key: "ArrowLeft", action: "paseo/workspace.cell.focus.left" },
+      { key: "ArrowRight", action: "paseo/workspace.cell.focus.right" },
+      { key: "ArrowUp", action: "paseo/workspace.cell.focus.up" },
+      { key: "ArrowDown", action: "paseo/workspace.cell.focus.down" },
     ] as const;
 
     it.each(arrowCases)(
@@ -641,30 +647,11 @@ describe("keyboard-shortcuts", () => {
       });
     });
 
-    it("routes Enter to the cell composer only outside text and terminals", () => {
-      for (const isMac of [true, false]) {
-        expectShortcutResolution({
-          event: { key: "Enter", code: "Enter" },
-          context: { isMac, focusScope: "other" },
-          action: "workspace.cell.composer.focus",
-        });
-      }
-      for (const focusScope of ["editable", "terminal", "browser"] as const) {
-        expect(
-          resolveShortcut({
-            event: { key: "Enter", code: "Enter" },
-            context: { focusScope },
-          }).match?.action,
-        ).not.toBe("workspace.cell.composer.focus");
-      }
-    });
-
     it("keeps Enter as dictation confirm in the message input", () => {
       expectShortcutResolution({
         event: { key: "Enter", code: "Enter" },
         context: { focusScope: "message-input" },
-        action: "message-input.action",
-        payload: { kind: "dictation-confirm" },
+        action: "paseo/message-input.dictation-confirm",
       });
     });
   });

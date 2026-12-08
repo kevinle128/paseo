@@ -155,6 +155,34 @@ const SHORTCUT_SECTIONS: readonly ShortcutSectionDefinition[] = [
         actionId: "paseo/workspace.focus.toggle",
         labelKey: "settings.shortcuts.help.toggleFocusMode",
       },
+      {
+        actionId: "paseo/workspace.cell.maximize.toggle",
+        labelKey: "settings.shortcuts.help.toggleCellMaximize",
+      },
+      {
+        actionId: "paseo/workspace.cell.maximize.set",
+        labelKey: "settings.shortcuts.help.maximizeCell",
+      },
+      {
+        actionId: "paseo/workspace.cell.maximize.restore",
+        labelKey: "settings.shortcuts.help.restoreCell",
+      },
+      {
+        actionId: "paseo/workspace.cell.focus.left",
+        labelKey: "settings.shortcuts.help.focusCellLeft",
+      },
+      {
+        actionId: "paseo/workspace.cell.focus.right",
+        labelKey: "settings.shortcuts.help.focusCellRight",
+      },
+      {
+        actionId: "paseo/workspace.cell.focus.up",
+        labelKey: "settings.shortcuts.help.focusCellUp",
+      },
+      {
+        actionId: "paseo/workspace.cell.focus.down",
+        labelKey: "settings.shortcuts.help.focusCellDown",
+      },
     ],
   },
   {

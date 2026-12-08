@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { isWeb } from "@/constants/platform";
 import { getDesktopHost } from "@/desktop/host";
-import { useKeyboardActionHandler } from "@/hooks/use-keyboard-action-handler";
-import { useKeyboardActionDispatcher } from "@/keyboard/keyboard-action-dispatcher-context";
+import { type ActionDeclined, useActionHandler, useActionRegistry } from "@/actions";
 import { hasActiveOverlay } from "@/keyboard";
-import type { KeyboardActionId } from "@/keyboard/keyboard-action-dispatcher";
+import { resolveKeyboardFocusScope } from "@/keyboard/focus-scope";
 import {
   focusWorkspaceCell,
   type ActiveWorkspaceSelection,
@@ -18,11 +17,13 @@ import { resolveGridFocusedKey } from "./grid-layout";
 import { resolveGridNeighbor, type GridDirection } from "./grid-navigation";
 import { INITIAL_MAXIMIZE_STATE, reduceMaximize } from "./maximize-state";
 
-const FOCUS_ACTION_DIRECTIONS: Partial<Record<KeyboardActionId, GridDirection>> = {
-  "workspace.cell.focus.left": "left",
-  "workspace.cell.focus.right": "right",
-  "workspace.cell.focus.up": "up",
-  "workspace.cell.focus.down": "down",
+const DECLINED: ActionDeclined = { handled: false };
+
+const FOCUS_ACTION_DIRECTIONS: Record<string, GridDirection> = {
+  "paseo/workspace.cell.focus.left": "left",
+  "paseo/workspace.cell.focus.right": "right",
+  "paseo/workspace.cell.focus.up": "up",
+  "paseo/workspace.cell.focus.down": "down",
 };
 
 // Controls that use Enter themselves. A key pressed while one has DOM focus belongs to it, so the
@@ -96,7 +97,7 @@ export function useGridFocus(input: {
   const { activeKey, pinnedKeys, grid } = input;
   const cells = grid ? grid.cells : null;
   const columns = grid ? grid.columns : null;
-  const keyboardActionDispatcher = useKeyboardActionDispatcher();
+  const actionRegistry = useActionRegistry();
   const [focusState, dispatchFocus] = useReducer(reduceGridFocus, INITIAL_GRID_FOCUS);
   const [maximizeState, dispatchMaximize] = useReducer(reduceMaximize, INITIAL_MAXIMIZE_STATE);
   const cellKeys = useMemo(() => (cells ? cells.map(getWorkspaceSelectionKey) : []), [cells]);
@@ -159,40 +160,32 @@ export function useGridFocus(input: {
     [focusCell],
   );
 
-  useKeyboardActionHandler({
-    handlerId: "workspace-grid-cell-maximize",
-    actions: ["workspace.cell.maximize.toggle"] as const,
-    enabled: cells !== null,
-    priority: 100,
-    isActive: () => true,
-    handle: () => {
+  useActionHandler(
+    "paseo/workspace.cell.maximize.toggle",
+    () => {
       const key = focusedKeyRef.current;
       if (key === null) {
-        return false;
+        return DECLINED;
       }
       dispatchMaximize({ type: "toggle", key });
-      return true;
     },
-  });
+    { enabled: cells !== null },
+  );
 
   // Cmd/Ctrl +, = and - share keys with window zoom. The handler claims them for the whole time a
   // grid shows, even when there is nothing to do, so plain web never zooms the page under a grid.
-  useKeyboardActionHandler({
-    handlerId: "workspace-grid-cell-maximize-keys",
-    actions: ["workspace.cell.maximize.set", "workspace.cell.maximize.restore"] as const,
-    enabled: cells !== null,
-    priority: 100,
-    isActive: () => true,
-    handle: (action) => {
+  useActionHandler(
+    ["paseo/workspace.cell.maximize.set", "paseo/workspace.cell.maximize.restore"],
+    (invocation) => {
       const key = focusedKeyRef.current;
-      if (action.id === "workspace.cell.maximize.restore") {
+      if (invocation.actionId === "paseo/workspace.cell.maximize.restore") {
         dispatchMaximize({ type: "restore" });
       } else if (key !== null) {
         dispatchMaximize({ type: "maximize", key });
       }
-      return true;
     },
-  });
+    { enabled: cells !== null },
+  );
 
   const cellKeysRef = useRef(cellKeys);
   cellKeysRef.current = cellKeys;
@@ -201,24 +194,15 @@ export function useGridFocus(input: {
   const maximizedKeyRef = useRef(maximizedKey);
   maximizedKeyRef.current = maximizedKey;
 
-  useKeyboardActionHandler({
-    handlerId: "workspace-grid-cell-focus-move",
-    actions: [
-      "workspace.cell.focus.left",
-      "workspace.cell.focus.right",
-      "workspace.cell.focus.up",
-      "workspace.cell.focus.down",
-    ] as const,
-    enabled: cells !== null,
-    priority: 100,
-    isActive: () => true,
-    handle: (action) => {
-      const direction = FOCUS_ACTION_DIRECTIONS[action.id];
+  useActionHandler(
+    Object.keys(FOCUS_ACTION_DIRECTIONS),
+    (invocation) => {
+      const direction = FOCUS_ACTION_DIRECTIONS[invocation.actionId];
       const key = focusedKeyRef.current;
       const gridColumns = columnsRef.current;
       // A maximized cell has no neighbor on screen, and the keys then keep their normal meaning.
       if (!direction || key === null || gridColumns === null || maximizedKeyRef.current !== null) {
-        return false;
+        return DECLINED;
       }
       // The composer and terminals are the text surfaces where the keys act, so the user can
       // switch cells while typing. Any other control that moves with the arrows keeps them.
@@ -229,7 +213,7 @@ export function useGridFocus(input: {
         hasActiveOverlay() ||
         (!fromComposer && !fromTerminal && !isKeyFreeForGridNavigation("arrow"))
       ) {
-        return false;
+        return DECLINED;
       }
       const keys = cellKeysRef.current;
       const nextIndex = resolveGridNeighbor({
@@ -240,7 +224,7 @@ export function useGridFocus(input: {
       });
       const nextKey = nextIndex === null ? undefined : keys[nextIndex];
       if (nextKey === undefined) {
-        return false;
+        return DECLINED;
       }
       focusCell(nextKey);
       requestCellReveal(nextKey);
@@ -252,34 +236,27 @@ export function useGridFocus(input: {
       } else {
         cancelComposerFocusRequest();
       }
-      return true;
     },
-  });
+    { enabled: cells !== null },
+  );
 
-  // Enter shares its binding slot with dictation confirm, which comes later in the binding table.
-  // When the grid does not act, the key goes on to dictation confirm, so Normal mode is unchanged.
-  // An open overlay owns the key, so the grid does not act, but dictation confirm stays as before.
-  useKeyboardActionHandler({
-    handlerId: "workspace-grid-cell-composer-focus",
-    actions: ["workspace.cell.composer.focus"] as const,
-    enabled: true,
-    priority: 100,
-    isActive: () => true,
-    handle: () => {
-      if (
-        columnsRef.current !== null &&
-        focusedKeyRef.current !== null &&
-        !hasActiveOverlay() &&
-        isKeyFreeForGridNavigation("enter") &&
-        keyboardActionDispatcher.dispatch({ id: "message-input.focus", scope: "message-input" })
-      ) {
-        return true;
-      }
-      return keyboardActionDispatcher.dispatch({
-        id: "message-input.dictation-confirm",
-        scope: "message-input",
-      });
-    },
+  // Enter focuses the composer of the focused cell. It rides on the dictation confirm action: the
+  // composer's handler runs first and takes the key while dictation is on, and this unscoped
+  // handler gets what it declines. Only the plain cell frame owns the key, so text fields,
+  // terminals and browser panes keep Enter, and Normal mode is unchanged.
+  useActionHandler("paseo/message-input.dictation-confirm", () => {
+    if (
+      columnsRef.current !== null &&
+      focusedKeyRef.current !== null &&
+      !hasActiveOverlay() &&
+      resolveKeyboardFocusScope({ target: document.activeElement, commandCenterOpen: false }) ===
+        "other" &&
+      isKeyFreeForGridNavigation("enter") &&
+      actionRegistry.dispatch("paseo/message-input.focus")
+    ) {
+      return;
+    }
+    return DECLINED;
   });
 
   // While a grid shows, window zoom must not take Cmd/Ctrl +, = and -. Electron disables its zoom

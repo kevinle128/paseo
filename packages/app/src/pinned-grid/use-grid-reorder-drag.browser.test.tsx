@@ -2,11 +2,9 @@ import React from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useKeyboardActionHandler } from "@/hooks/use-keyboard-action-handler";
-import {
-  KeyboardActionDispatcherProvider,
-  useKeyboardActionDispatcher,
-} from "@/keyboard/keyboard-action-dispatcher-context";
+import { useActionHandler, useActionRegistry, useActionScope } from "@/actions";
+import { createCoreRegistries } from "@/core-actions";
+import { CoreRegistriesProvider } from "@/core-actions/testing";
 import type { GridCellRect } from "./geometry";
 import { useGridReorderDrag, type GridReorderDrag } from "./use-grid-reorder-drag";
 
@@ -31,7 +29,7 @@ interface Harness {
   dispatchInterrupt: () => boolean;
   rerender: (props: Partial<HarnessProps>) => void;
   calls: ReturnType<typeof makeCalls>;
-  composerInterrupt: ReturnType<typeof vi.fn<() => boolean>>;
+  composerInterrupt: ReturnType<typeof vi.fn<() => void>>;
 }
 
 interface HarnessProps {
@@ -63,21 +61,16 @@ function setup(initial: HarnessProps = { enabled: true, cellKeys: ["a", "b", "c"
 
   const calls = makeCalls();
   let latest: GridReorderDrag | null = null;
-  let dispatcher: ReturnType<typeof useKeyboardActionDispatcher> | null = null;
+  let dispatcher: ReturnType<typeof useActionRegistry> | null = null;
+  const registries = createCoreRegistries();
   const deckRef = { current: deck as never };
-  // Stands in for the focused composer's interrupt handler (priority 200).
-  const composerInterrupt = vi.fn<() => boolean>(() => true);
+  // Stands in for the focused composer's interrupt handler, in the composer's scope.
+  const composerInterrupt = vi.fn<() => void>();
 
   function Probe(props: HarnessProps) {
-    useKeyboardActionHandler({
-      handlerId: "test-composer-interrupt",
-      actions: ["agent.interrupt"] as const,
-      enabled: true,
-      priority: 200,
-      isActive: () => true,
-      handle: composerInterrupt,
-    });
-    dispatcher = useKeyboardActionDispatcher();
+    const composerScope = useActionScope("paseo/composer", { active: true });
+    useActionHandler("paseo/agent.interrupt", composerInterrupt, { scope: composerScope });
+    dispatcher = useActionRegistry();
     latest = useGridReorderDrag({
       deckRef,
       enabled: props.enabled,
@@ -93,9 +86,9 @@ function setup(initial: HarnessProps = { enabled: true, cellKeys: ["a", "b", "c"
   const render = (props: HarnessProps) =>
     flushSync(() =>
       root.render(
-        <KeyboardActionDispatcherProvider>
+        <CoreRegistriesProvider registries={registries}>
           <Probe {...props} />
-        </KeyboardActionDispatcherProvider>,
+        </CoreRegistriesProvider>,
       ),
     );
   let current = initial;
@@ -108,8 +101,7 @@ function setup(initial: HarnessProps = { enabled: true, cellKeys: ["a", "b", "c"
     calls,
     composerInterrupt,
     drag: () => latest as GridReorderDrag,
-    dispatchInterrupt: () =>
-      dispatcher!.dispatch({ id: "agent.interrupt", scope: "message-input" }),
+    dispatchInterrupt: () => dispatcher!.dispatch("paseo/agent.interrupt"),
     rerender: (next) => {
       current = { ...current, ...next };
       render(current);

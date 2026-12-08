@@ -491,6 +491,110 @@ export const CORE_BINDINGS: readonly KeybindingInput[] = [
     combo: "Ctrl+Shift+F",
     when: { mac: false, commandCenter: false, terminal: false },
   },
+  // --- Maximize or restore a pinned grid cell ---
+  // Esc stays "Interrupt agent", so restoring a cell never cancels a running agent.
+  {
+    id: "workspace-cell-maximize-toggle-cmd-shift-enter-mac",
+    actionId: "paseo/workspace.cell.maximize.toggle",
+    combo: "Cmd+Shift+Enter",
+    when: { mac: true, commandCenter: false, focusScope: ["message-input", "other"] },
+  },
+  {
+    id: "workspace-cell-maximize-toggle-ctrl-shift-enter-non-mac",
+    actionId: "paseo/workspace.cell.maximize.toggle",
+    combo: "Ctrl+Shift+Enter",
+    when: { mac: false, commandCenter: false, focusScope: ["message-input", "other"] },
+  },
+  // --- Maximize and restore with the zoom keys (grid only) ---
+  // The zoom accelerators are free while a grid shows, so Cmd/Ctrl +, = and - maximize and restore
+  // the focused cell. Normal mode leaves the action without a handler, so the window zoom keeps working.
+  {
+    id: "workspace-cell-maximize-set-cmd-equal-mac",
+    actionId: "paseo/workspace.cell.maximize.set",
+    combo: "Cmd+=",
+    when: { mac: true, commandCenter: false, focusScope: ["message-input", "other"] },
+  },
+  {
+    id: "workspace-cell-maximize-set-cmd-shift-equal-mac",
+    actionId: "paseo/workspace.cell.maximize.set",
+    combo: "Cmd+Shift+=",
+    when: { mac: true, commandCenter: false, focusScope: ["message-input", "other"] },
+  },
+  {
+    id: "workspace-cell-maximize-restore-cmd-minus-mac",
+    actionId: "paseo/workspace.cell.maximize.restore",
+    combo: "Cmd+-",
+    when: { mac: true, commandCenter: false, focusScope: ["message-input", "other"] },
+  },
+  {
+    id: "workspace-cell-maximize-set-ctrl-equal-non-mac",
+    actionId: "paseo/workspace.cell.maximize.set",
+    combo: "Ctrl+=",
+    when: { mac: false, commandCenter: false, focusScope: ["message-input", "other"] },
+  },
+  {
+    id: "workspace-cell-maximize-set-ctrl-shift-equal-non-mac",
+    actionId: "paseo/workspace.cell.maximize.set",
+    combo: "Ctrl+Shift+=",
+    when: { mac: false, commandCenter: false, focusScope: ["message-input", "other"] },
+  },
+  {
+    id: "workspace-cell-maximize-restore-ctrl-minus-non-mac",
+    actionId: "paseo/workspace.cell.maximize.restore",
+    combo: "Ctrl+-",
+    when: { mac: false, commandCenter: false, focusScope: ["message-input", "other"] },
+  },
+  // --- Move focus between grid cells (grid only, outside browser panes) ---
+  // The composer and terminals are in scope, so the user can switch cells while typing. Outside a
+  // grid the action has no handler, so the key reaches the terminal or the editor unchanged.
+  {
+    id: "workspace-cell-focus-left-cmd-mac",
+    actionId: "paseo/workspace.cell.focus.left",
+    combo: "Cmd+ArrowLeft",
+    when: { mac: true, commandCenter: false, focusScope: ["message-input", "terminal", "other"] },
+  },
+  {
+    id: "workspace-cell-focus-left-ctrl-non-mac",
+    actionId: "paseo/workspace.cell.focus.left",
+    combo: "Ctrl+ArrowLeft",
+    when: { mac: false, commandCenter: false, focusScope: ["message-input", "terminal", "other"] },
+  },
+  {
+    id: "workspace-cell-focus-right-cmd-mac",
+    actionId: "paseo/workspace.cell.focus.right",
+    combo: "Cmd+ArrowRight",
+    when: { mac: true, commandCenter: false, focusScope: ["message-input", "terminal", "other"] },
+  },
+  {
+    id: "workspace-cell-focus-right-ctrl-non-mac",
+    actionId: "paseo/workspace.cell.focus.right",
+    combo: "Ctrl+ArrowRight",
+    when: { mac: false, commandCenter: false, focusScope: ["message-input", "terminal", "other"] },
+  },
+  {
+    id: "workspace-cell-focus-up-cmd-mac",
+    actionId: "paseo/workspace.cell.focus.up",
+    combo: "Cmd+ArrowUp",
+    when: { mac: true, commandCenter: false, focusScope: ["message-input", "terminal", "other"] },
+  },
+  {
+    id: "workspace-cell-focus-up-ctrl-non-mac",
+    actionId: "paseo/workspace.cell.focus.up",
+    combo: "Ctrl+ArrowUp",
+    when: { mac: false, commandCenter: false, focusScope: ["message-input", "terminal", "other"] },
+  },
+  {
+    id: "workspace-cell-focus-down-cmd-mac",
+    actionId: "paseo/workspace.cell.focus.down",
+    combo: "Cmd+ArrowDown",
+    when: { mac: true, commandCenter: false, focusScope: ["message-input", "terminal", "other"] },
+  },
+  {
+    id: "workspace-cell-focus-down-ctrl-non-mac",
+    actionId: "paseo/workspace.cell.focus.down",
+    combo: "Ctrl+ArrowDown",
+    when: { mac: false, commandCenter: false, focusScope: ["message-input", "terminal", "other"] },
+  },
   // --- Theme cycling ---
   {
     id: "theme-cycle-cmd-shift-t-mac",

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { View } from "react-native";
 import { isWeb } from "@/constants/platform";
-import { useKeyboardActionHandler } from "@/hooks/use-keyboard-action-handler";
+import { useActionHandler, useActionScope } from "@/actions";
 import type { GridCellRect } from "./geometry";
 import {
   hasCrossedDragThreshold,
@@ -16,7 +16,6 @@ import {
 // the drag instead of interrupting the agent. A tie would go to the handler registered last.
 // A focused terminal never reaches that action (its focus scope is excluded), so a window-level
 // capture listener also cancels the drag before the terminal sees the key.
-const DRAG_CANCEL_PRIORITY = 300;
 
 export interface GridReorderDragInput {
   /** The deck node. It is the scroll container and the origin of slot rects. */
@@ -323,20 +322,19 @@ export function useGridReorderDrag(input: GridReorderDragInput): GridReorderDrag
     inputRef.current.onPreview(session.preview);
   }, [cancel, input.cellKeys]);
 
-  useKeyboardActionHandler({
-    handlerId: "workspace-grid-cell-drag-cancel",
-    actions: ["agent.interrupt"] as const,
-    enabled: draggedKey !== null,
-    priority: DRAG_CANCEL_PRIORITY,
-    isActive: () => true,
-    handle: () => {
+  // A drag in progress takes Escape before the focused composer's interrupt: the scope activates
+  // after the composer's, so it is the innermost one and its handler runs first.
+  const dragScope = useActionScope("paseo/grid-cell-drag", { active: draggedKey !== null });
+  useActionHandler(
+    "paseo/agent.interrupt",
+    () => {
       if (!shouldCancelDragOnInterrupt(draggedKey)) {
-        return false;
+        return { handled: false };
       }
       cancel();
-      return true;
     },
-  });
+    { enabled: draggedKey !== null, scope: dragScope },
+  );
 
   return { beginHeaderDrag, draggedKey };
 }
