@@ -1,10 +1,7 @@
 import { useCallback } from "react";
-import { useKeyboardActionHandler } from "@/hooks/use-keyboard-action-handler";
+import { useActionHandler } from "@/actions";
 import { useWorkspacePinToggle } from "@/hooks/use-workspace-pin-toggle";
-import type { KeyboardActionId } from "@/keyboard/keyboard-action-dispatcher";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
-
-const WORKSPACE_PIN_ACTIONS: readonly KeyboardActionId[] = ["workspace.pin"];
 
 // The pin shortcut used to live on the sidebar row, so it disappeared whenever the row was not
 // rendered — a collapsed project or status group, a collapsed Pinned section, or focus mode.
@@ -20,17 +17,10 @@ export function useGlobalWorkspacePinAction() {
 
   const handle = useCallback(() => {
     if (!toggle) {
-      return false;
+      return { handled: false } as const;
     }
     toggle();
-    return true;
   }, [toggle]);
 
-  useKeyboardActionHandler({
-    handlerId: "workspace-pin-global",
-    actions: WORKSPACE_PIN_ACTIONS,
-    enabled: toggle !== undefined,
-    priority: 0,
-    handle,
-  });
+  useActionHandler("paseo/workspace.pin", handle, { enabled: toggle !== undefined });
 }

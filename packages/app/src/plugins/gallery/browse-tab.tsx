@@ -26,13 +26,13 @@ import {
   formatInstallCount,
   listingAuthor,
   listingAuthorAvatar,
-  listingImages,
+  listingFirstImage,
   listingText,
   type DirectorySort,
 } from "./listing";
 import { usePluginOperation } from "./operations";
 import { PluginMeta, PluginRow, PluginTile } from "./plugin-row";
-import { usePluginDirectory } from "./queries";
+import { usePluginDirectory, usePrefetchPluginListing } from "./queries";
 import { buildPluginListingRoute } from "./routes";
 import { PluginRowsSkeleton } from "./skeletons";
 import { pluginErrorText } from "./error-text";
@@ -65,6 +65,7 @@ function ListingRow({
   uninstalling,
   onInstall,
   onUninstall,
+  onPrepareOpen,
 }: {
   serverId: string;
   source: PluginSourceKind;
@@ -73,6 +74,7 @@ function ListingRow({
   uninstalling: boolean;
   onInstall(listing: PluginListing): void;
   onUninstall(plugin: PluginListItem): void;
+  onPrepareOpen(listingId: string): void;
 }) {
   const { i18n } = useTranslation();
   const meta = useListingMeta();
@@ -82,6 +84,7 @@ function ListingRow({
     () => router.push(buildPluginListingRoute(serverId, listing.id, source)),
     [listing.id, serverId, source],
   );
+  const prepare = useCallback(() => onPrepareOpen(listing.id), [listing.id, onPrepareOpen]);
   return (
     <PluginRow
       name={name}
@@ -91,6 +94,7 @@ function ListingRow({
       authorAvatar={listingAuthorAvatar(listing)}
       error={!installedPlugin && operation?.status === "failed" ? operation.error : undefined}
       onPress={open}
+      onPrepareOpen={prepare}
       accessibilityLabel={name}
       testID={`plugin-listing-${listing.id}`}
     >
@@ -112,20 +116,23 @@ function FeaturedCard({
   serverId,
   source,
   listing,
+  onPrepareOpen,
 }: {
   serverId: string;
   source: PluginSourceKind;
   listing: PluginListing;
+  onPrepareOpen(listingId: string): void;
 }) {
   const { i18n } = useTranslation();
   const meta = useListingMeta();
   const { name, description } = listingText(listing, i18n.language);
-  const image = listingImages(listing)[0];
+  const image = listingFirstImage(listing, i18n.language);
   const imageSource = useMemo(() => (image ? { uri: image } : null), [image]);
   const open = useCallback(
     () => router.push(buildPluginListingRoute(serverId, listing.id, source)),
     [listing.id, serverId, source],
   );
+  const prepare = useCallback(() => onPrepareOpen(listing.id), [listing.id, onPrepareOpen]);
   const cardStyle = useCallback(
     ({ hovered }: HoverState) => [styles.featured, hovered && styles.featuredHovered],
     [],
@@ -135,6 +142,8 @@ function FeaturedCard({
       accessibilityRole="button"
       accessibilityLabel={name}
       onPress={open}
+      onHoverIn={prepare}
+      onPressIn={prepare}
       style={cardStyle}
       highlightStyle={styles.featuredPressed}
       testID={`plugin-featured-${listing.id}`}
@@ -165,10 +174,12 @@ function Featured({
   serverId,
   source,
   listings,
+  onPrepareOpen,
 }: {
   serverId: string;
   source: PluginSourceKind;
   listings: PluginListing[];
+  onPrepareOpen(listingId: string): void;
 }) {
   const { t } = useTranslation();
   const compact = useIsCompactFormFactor();
@@ -184,7 +195,12 @@ function Featured({
         >
           {listings.map((listing) => (
             <View key={listing.id} style={styles.cellSwipe}>
-              <FeaturedCard serverId={serverId} source={source} listing={listing} />
+              <FeaturedCard
+                serverId={serverId}
+                source={source}
+                listing={listing}
+                onPrepareOpen={onPrepareOpen}
+              />
             </View>
           ))}
         </ScrollView>
@@ -192,7 +208,12 @@ function Featured({
         <View style={styles.featuredGrid} onLayout={grid.onLayout}>
           {listings.map((listing) => (
             <View key={listing.id} style={cellStyle}>
-              <FeaturedCard serverId={serverId} source={source} listing={listing} />
+              <FeaturedCard
+                serverId={serverId}
+                source={source}
+                listing={listing}
+                onPrepareOpen={onPrepareOpen}
+              />
             </View>
           ))}
         </View>
@@ -265,12 +286,14 @@ function ListingList({
   listings,
   installed,
   onInstall,
+  onPrepareOpen,
 }: {
   serverId: string;
   source: PluginSourceKind;
   listings: PluginListing[];
   installed: ReadonlyMap<string, PluginListItem>;
   onInstall(listing: PluginListing): void;
+  onPrepareOpen(listingId: string): void;
 }) {
   const { t } = useTranslation();
   const actions = usePluginActions(serverId);
@@ -306,6 +329,7 @@ function ListingList({
             }
             onInstall={onInstall}
             onUninstall={uninstall}
+            onPrepareOpen={onPrepareOpen}
           />
         ))}
       </SettingsCard>
@@ -336,6 +360,7 @@ function Directory({
   onInstall(listing: PluginListing): void;
 }) {
   const { t, i18n } = useTranslation();
+  const prefetchListing = usePrefetchPluginListing(serverId, source);
   const [category, setCategory] = useState<string>(ALL_CATEGORIES);
   const [sort, setSort] = useState<DirectorySort>("popular");
   const [seenSource, setSeenSource] = useState(source);
@@ -382,7 +407,12 @@ function Directory({
         />
       </View>
       {featured.length ? (
-        <Featured serverId={serverId} source={source} listings={featured} />
+        <Featured
+          serverId={serverId}
+          source={source}
+          listings={featured}
+          onPrepareOpen={prefetchListing}
+        />
       ) : null}
       <SettingsSection title={listTitle}>
         <ListingList
@@ -392,6 +422,7 @@ function Directory({
           listings={listings}
           installed={installed}
           onInstall={onInstall}
+          onPrepareOpen={prefetchListing}
         />
       </SettingsSection>
     </>

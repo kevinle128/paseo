@@ -7,6 +7,8 @@ import { WorkspaceLayoutPersistedStateSchema } from "./workspace-layout-storage"
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import type { WorkspaceTab, WorkspaceTabTarget } from "@/workspace-tabs/model";
 import {
+  allocateWorkspaceTabId,
+  createWorkspaceTabInstanceId,
   defaultWorkspaceLayoutIds,
   type WorkspaceLayoutIdSource,
 } from "@/stores/workspace-layout-ids";
@@ -16,6 +18,7 @@ import {
   closePaneInLayout,
   closeTabInLayout,
   collectAllPanes,
+  collectAllPanesIncludingHidden,
   collectAllTabs,
   convertDraftToAgentInLayout,
   createTabInLayout,
@@ -43,6 +46,9 @@ import {
   removeTabFromTree,
   reorderFocusedPaneTabsInLayout,
   reorderPaneTabsInLayout,
+  resolveGroupSizes,
+  resolveMainSplitTree,
+  resolveRequestedSplitSizes,
   setPaneHiddenInLayout,
   setTabStateInLayout,
   selectTabInPaneInLayout,
@@ -68,6 +74,10 @@ import { isSheetTabModified, resolveCompactSheetPolicy } from "@/workspace-tabs/
 import { panelResourceKey, type CompactSheetPolicy } from "@/panels/panel-manifest";
 import { createValidatedPersistStorage } from "@/storage/validated-persist-storage";
 import { panelTargetSupportsHostForWorkspaceKey } from "@/plugins/workspace-panels/locations";
+import {
+  syncPaneTabFocusHistory,
+  type PaneTabFocusHistory,
+} from "@/stores/workspace-tab-focus-policy";
 
 export {
   AMBIENT_PLACEMENT,
@@ -86,6 +96,8 @@ export {
   normalizeLayout,
   removePaneFromTree,
   removeTabFromTree,
+  resolveGroupSizes,
+  resolveMainSplitTree,
   stripEphemeralTabsFromLayout,
 };
 export type {
@@ -152,6 +164,7 @@ export interface WorkspaceLayoutStore {
   pinnedAgentIdsByWorkspace: Record<string, Set<string>>;
   hiddenAgentIdsByWorkspace: Record<string, Set<string>>;
   focusRestorationByWorkspace: Record<string, WorkspaceFocusRestorationState>;
+  paneTabFocusHistoryByWorkspace: Record<string, PaneTabFocusHistory>;
   explorerSidebarPaneIdByWorkspace: Record<string, string | null>;
   sidePaneIdByWorkspace: Record<string, string | null>;
   /** Workspaces where PR detection already added its tab once; a closed tab never returns. */
@@ -199,6 +212,8 @@ export interface WorkspaceLayoutStore {
       tabId: string;
       targetPaneId: string;
       position: "left" | "right" | "top" | "bottom";
+      /** The new pane's share of the space the target is drawn with. */
+      newPaneShare?: number;
     },
   ) => string | null;
   splitPaneEmpty: (
@@ -206,6 +221,10 @@ export interface WorkspaceLayoutStore {
     input: {
       targetPaneId: string;
       position: "left" | "right" | "top" | "bottom";
+      /** The new pane's share of the space the target is drawn with. */
+      newPaneShare?: number;
+      /** False keeps keyboard focus on the pane that has it. */
+      focus?: boolean;
     },
   ) => string | null;
   moveTabToPane: (workspaceKey: string, tabId: string, toPaneId: string) => void;
@@ -440,14 +459,6 @@ function trimNonEmpty(value: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function createWorkspaceTabInstanceId(): string {
-  const value =
-    typeof globalThis.crypto?.randomUUID === "function"
-      ? globalThis.crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  return `tab_${value}`;
-}
-
 function addAgentIdToWorkspaceSet(
   state: Record<string, Set<string>>,
   workspaceKey: string,
@@ -540,7 +551,10 @@ export function selectExplorerSidebarPaneId(
  */
 export function selectSheetTab(
   state: Pick<WorkspaceLayoutStore, "layoutMode" | "layoutByWorkspace" | "sheetsByWorkspace">,
-  input: Pick<OpenWorkspaceTabInput, "workspaceKey" | "target" | "parentTabId">,
+  input: Pick<OpenWorkspaceTabInput, "workspaceKey" | "target" | "parentTabId"> & {
+    /** A host outside the sheet stack owns its instance identity. */
+    preferredTabId?: string;
+  },
 ): SheetTab | null {
   const workspaceKey = trimNonEmpty(input.workspaceKey);
   const target = normalizeWorkspaceTabTarget(input.target);
@@ -548,9 +562,14 @@ export function selectSheetTab(
   const policy = resolveSheetPolicy(state, workspaceKey, target, "reveal");
   if (!policy) return null;
   return placeTargetInSheet({
-    kept: undefined,
+    occupiedTabIds: collectWorkspaceTabIds(state, workspaceKey),
+    kept: input.preferredTabId
+      ? undefined
+      : getSheets(state, workspaceKey).find(
+          (sheet) => panelResourceKey(sheet.tab.target) === panelResourceKey(target),
+        ),
     target,
-    intent: "reveal",
+    createTabId: () => input.preferredTabId ?? buildDeterministicWorkspaceTabId(target),
     policy,
     parentTabId: resolveOpenParentTabId(state, workspaceKey, input.parentTabId),
     state: undefined,
@@ -647,6 +666,7 @@ function getOpenTabPlacement(
   layout: WorkspaceLayout;
   placement: WorkspaceTabPlacement;
   explorerSidebarPaneId: string | null;
+  reservedTabIds: Set<string>;
 } {
   const layout = getWorkspaceLayout(state.layoutByWorkspace, workspaceKey);
   const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
@@ -679,6 +699,7 @@ function getOpenTabPlacement(
     layout,
     placement: resolvedPlacement,
     explorerSidebarPaneId,
+    reservedTabIds: new Set(getSheets(state, workspaceKey).map((sheet) => sheet.tab.tabId)),
   };
 }
 
@@ -692,6 +713,71 @@ function withoutFocusRestoration(
   const { [workspaceKey]: _removed, ...focusRestorationByWorkspace } =
     state.focusRestorationByWorkspace;
   return { focusRestorationByWorkspace };
+}
+
+/** Records the sizes of a split that asked for a share, so the canvas draws them. */
+function withRequestedSplitSizes(
+  state: Pick<WorkspaceLayoutStore, "splitSizesByWorkspace">,
+  workspaceKey: string,
+  split: {
+    before: SplitNode;
+    after: SplitNode;
+    explorerSidebarPaneId: string | null;
+    targetPaneId: string;
+    newPaneId: string | null;
+    newPaneShare: number | undefined;
+  },
+): Pick<WorkspaceLayoutStore, "splitSizesByWorkspace"> | null {
+  const { newPaneId, newPaneShare, targetPaneId, explorerSidebarPaneId } = split;
+  if (newPaneId === null || newPaneShare === undefined) return null;
+  const explicitSizes = state.splitSizesByWorkspace[workspaceKey];
+  const requested = resolveRequestedSplitSizes({
+    before: resolveMainSplitTree(split.before, explorerSidebarPaneId),
+    after: resolveMainSplitTree(split.after, explorerSidebarPaneId),
+    explicitSizes,
+    targetPaneId,
+    newPaneId,
+    newPaneShare,
+  });
+  if (!requested) return null;
+  return {
+    splitSizesByWorkspace: {
+      ...state.splitSizesByWorkspace,
+      [workspaceKey]: {
+        ...explicitSizes,
+        [requested.groupId]: clampNormalizedSizes(requested.sizes),
+      },
+    },
+  };
+}
+
+function withUpdatedWorkspaceLayout(
+  state: Pick<WorkspaceLayoutStore, "layoutByWorkspace" | "paneTabFocusHistoryByWorkspace">,
+  workspaceKey: string,
+  nextLayout: WorkspaceLayout,
+  renamedTab?: { from: string; to: string } | null,
+): Pick<WorkspaceLayoutStore, "layoutByWorkspace" | "paneTabFocusHistoryByWorkspace"> {
+  const previousLayout = state.layoutByWorkspace[workspaceKey] ?? null;
+  const previousHistory = state.paneTabFocusHistoryByWorkspace[workspaceKey];
+  const nextHistory = syncPaneTabFocusHistory({
+    previousHistory,
+    previousPanes: previousLayout ? collectAllPanesIncludingHidden(previousLayout.root) : [],
+    nextPanes: collectAllPanesIncludingHidden(nextLayout.root),
+    renamedTab,
+  });
+  return {
+    layoutByWorkspace: {
+      ...state.layoutByWorkspace,
+      [workspaceKey]: nextLayout,
+    },
+    paneTabFocusHistoryByWorkspace:
+      nextHistory === previousHistory
+        ? state.paneTabFocusHistoryByWorkspace
+        : {
+            ...state.paneTabFocusHistoryByWorkspace,
+            [workspaceKey]: nextHistory,
+          },
+  };
 }
 
 function reconcileRememberedSidePane(
@@ -824,11 +910,23 @@ function resolveOpenParentTabId(
   return findSheet(state, workspaceKey, parentTabId)?.parentTabId ?? parentTabId;
 }
 
+function collectWorkspaceTabIds(
+  state: Pick<WorkspaceLayoutStore, "layoutByWorkspace" | "sheetsByWorkspace">,
+  workspaceKey: string,
+): Set<string> {
+  const layout = state.layoutByWorkspace[workspaceKey];
+  return new Set([
+    ...(layout ? collectAllTabs(layout.root).map((tab) => tab.tabId) : []),
+    ...getSheets(state, workspaceKey).map((sheet) => sheet.tab.tabId),
+  ]);
+}
+
 function placeTargetInSheet(input: {
+  occupiedTabIds: ReadonlySet<string>;
   /** The sheet whose tab the target keeps, if any. */
   kept: SheetTab | undefined;
   target: WorkspaceTabTarget;
-  intent: WorkspaceTabOpenIntent;
+  createTabId: () => string;
   policy: CompactSheetPolicy;
   parentTabId: string | null;
   state: JsonValue | undefined;
@@ -838,10 +936,7 @@ function placeTargetInSheet(input: {
   }
   return {
     tab: {
-      tabId:
-        input.intent === "reveal"
-          ? buildDeterministicWorkspaceTabId(input.target)
-          : createWorkspaceTabInstanceId(),
+      tabId: allocateWorkspaceTabId(input.createTabId(), input.occupiedTabIds),
       target: input.target,
       createdAt: Date.now(),
       ...(input.state !== undefined ? { state: input.state } : {}),
@@ -862,12 +957,14 @@ function promoteSheetToTab(
 ): { tabId: string; patch: Partial<WorkspaceLayoutStore> } | null {
   const { tab } = sheet;
   const placement = getOpenTabPlacement(state, workspaceKey, tab.target, FOCUSED_PANE_PLACEMENT);
+  placement.reservedTabIds.delete(tab.tabId);
   const input = {
     ...placement,
     target: tab.target,
     now: tab.createdAt,
     createTabId: () => tab.tabId,
     state: tab.state,
+    paneFocusHistory: state.paneTabFocusHistoryByWorkspace[workspaceKey],
   };
   const result = isTargetOpenAsTab(placement.layout, tab.target)
     ? revealTargetInLayout(input)
@@ -895,7 +992,7 @@ function promoteSheetToTab(
               tab.target.agentId,
             )
           : state.hiddenAgentIdsByWorkspace,
-      layoutByWorkspace: { ...state.layoutByWorkspace, [workspaceKey]: nextLayout },
+      ...withUpdatedWorkspaceLayout(state, workspaceKey, nextLayout),
     },
   };
 }
@@ -1104,6 +1201,7 @@ export function createWorkspaceLayoutStore(
         pinnedAgentIdsByWorkspace: {},
         hiddenAgentIdsByWorkspace: {},
         focusRestorationByWorkspace: {},
+        paneTabFocusHistoryByWorkspace: {},
         explorerSidebarPaneIdByWorkspace: {},
         sidePaneIdByWorkspace: {},
         pullRequestTabAutoOpenedByWorkspace: {},
@@ -1131,9 +1229,13 @@ export function createWorkspaceLayoutStore(
             const sheets = getSheets(get(), normalizedWorkspaceKey);
             const { keptIndex } = sheetPlacement;
             const sheet = placeTargetInSheet({
+              occupiedTabIds: collectWorkspaceTabIds(get(), normalizedWorkspaceKey),
               kept: keptIndex === null ? undefined : sheets[keptIndex],
               target: normalizedTarget,
-              intent: input.intent,
+              createTabId: () =>
+                input.intent === "reveal"
+                  ? buildDeterministicWorkspaceTabId(normalizedTarget)
+                  : createWorkspaceTabInstanceId(),
               policy: sheetPlacement.policy,
               parentTabId,
               state: input.state,
@@ -1190,6 +1292,7 @@ export function createWorkspaceLayoutStore(
               target: normalizedTarget,
               now: Date.now(),
               createTabId: createWorkspaceTabInstanceId,
+              paneFocusHistory: get().paneTabFocusHistoryByWorkspace[normalizedWorkspaceKey],
             });
           }
           if (!result) {
@@ -1211,6 +1314,13 @@ export function createWorkspaceLayoutStore(
             placement.layout.focusedPaneId,
           );
           const shouldPinAgent = input.pin === true && normalizedTarget.kind === "agent";
+          const finalLayout = parentTabId
+            ? attachParentTab({
+                layout: nextLayout,
+                childTabId: result.tabId,
+                parentTabId,
+              })
+            : nextLayout;
           set((state) => ({
             ...withoutFocusRestoration(state, normalizedWorkspaceKey),
             ...advancePanelRevision(state, normalizedWorkspaceKey, result.tabId, normalizedTarget),
@@ -1234,16 +1344,7 @@ export function createWorkspaceLayoutStore(
                   normalizedTarget.agentId,
                 )
               : state.pinnedAgentIdsByWorkspace,
-            layoutByWorkspace: {
-              ...state.layoutByWorkspace,
-              [normalizedWorkspaceKey]: parentTabId
-                ? attachParentTab({
-                    layout: nextLayout,
-                    childTabId: result.tabId,
-                    parentTabId,
-                  })
-                : nextLayout,
-            },
+            ...withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, finalLayout),
           }));
           return result.tabId;
         },
@@ -1295,14 +1396,15 @@ export function createWorkspaceLayoutStore(
               normalizedWorkspaceKey,
             );
             return {
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: keepWorkspaceFocusOutOfExplorerSidebar(
+              ...withUpdatedWorkspaceLayout(
+                state,
+                normalizedWorkspaceKey,
+                keepWorkspaceFocusOutOfExplorerSidebar(
                   currentLayout,
                   paneId,
                   currentLayout.focusedPaneId,
                 ),
-              },
+              ),
               explorerSidebarPaneIdByWorkspace: {
                 ...state.explorerSidebarPaneIdByWorkspace,
                 [normalizedWorkspaceKey]: paneId,
@@ -1317,9 +1419,7 @@ export function createWorkspaceLayoutStore(
           set((state) => {
             const layout = state.layoutByWorkspace[workspaceKey];
             const next = setPaneHiddenInLayout({ layout, paneId, hidden: false });
-            return next
-              ? { layoutByWorkspace: { ...state.layoutByWorkspace, [workspaceKey]: next } }
-              : state;
+            return next ? withUpdatedWorkspaceLayout(state, workspaceKey, next) : state;
           });
           return paneId;
         },
@@ -1342,12 +1442,7 @@ export function createWorkspaceLayoutStore(
               return state;
             }
 
-            return {
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: nextLayout,
-              },
-            };
+            return withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, nextLayout);
           });
         },
         ensureSidePane: (workspaceKey, options) => {
@@ -1379,13 +1474,13 @@ export function createWorkspaceLayoutStore(
           }
           set((state) => ({
             ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-            layoutByWorkspace: {
-              ...state.layoutByWorkspace,
-              [normalizedWorkspaceKey]:
-                options?.focus === false
-                  ? { ...result.layout, focusedPaneId: layout.focusedPaneId }
-                  : result.layout,
-            },
+            ...withUpdatedWorkspaceLayout(
+              state,
+              normalizedWorkspaceKey,
+              options?.focus === false
+                ? { ...result.layout, focusedPaneId: layout.focusedPaneId }
+                : result.layout,
+            ),
             sidePaneIdByWorkspace: {
               ...state.sidePaneIdByWorkspace,
               [normalizedWorkspaceKey]: result.paneId,
@@ -1432,10 +1527,7 @@ export function createWorkspaceLayoutStore(
               return {
                 ...withoutFocusRestoration(state, normalizedWorkspaceKey),
                 ...reconcileRememberedSidePane(state, normalizedWorkspaceKey, nextLayout),
-                layoutByWorkspace: {
-                  ...state.layoutByWorkspace,
-                  [normalizedWorkspaceKey]: nextLayout,
-                },
+                ...withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, nextLayout),
               };
             }
             const closedLayout = closeTabInLayout({
@@ -1467,10 +1559,7 @@ export function createWorkspaceLayoutStore(
             return {
               ...withoutFocusRestoration(state, normalizedWorkspaceKey),
               ...reconcileRememberedSidePane(state, normalizedWorkspaceKey, nextLayout),
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: nextLayout,
-              },
+              ...withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, nextLayout),
             };
           });
         },
@@ -1532,9 +1621,9 @@ export function createWorkspaceLayoutStore(
               ...withoutFocusRestoration(state, normalizedWorkspaceKey),
               // Choosing a tab dismisses the sheets that cover it.
               ...dismissSheets(state, normalizedWorkspaceKey),
-              layoutByWorkspace: nextLayout
-                ? { ...state.layoutByWorkspace, [normalizedWorkspaceKey]: nextLayout }
-                : state.layoutByWorkspace,
+              ...(nextLayout
+                ? withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, nextLayout)
+                : {}),
             };
           });
         },
@@ -1558,10 +1647,11 @@ export function createWorkspaceLayoutStore(
                   focusRequest: { workspaceKey: normalizedWorkspaceKey, tabId: normalizedTabId },
                   // Choosing a tab dismisses the sheets that cover it.
                   ...dismissSheets(state, normalizedWorkspaceKey),
-                  layoutByWorkspace: {
-                    ...state.layoutByWorkspace,
-                    [normalizedWorkspaceKey]: nextLayout ?? layout,
-                  },
+                  ...withUpdatedWorkspaceLayout(
+                    state,
+                    normalizedWorkspaceKey,
+                    nextLayout ?? layout,
+                  ),
                 }
               : state;
           });
@@ -1613,6 +1703,8 @@ export function createWorkspaceLayoutStore(
             state: tabState,
           });
           if (!result) return null;
+          const renamedTab =
+            result.tabId !== normalizedTabId ? { from: normalizedTabId, to: result.tabId } : null;
           set((state) => ({
             ...withoutFocusRestoration(state, normalizedWorkspaceKey),
             ...advancePanelRevision(state, normalizedWorkspaceKey, result.tabId, normalizedTarget),
@@ -1624,10 +1716,7 @@ export function createWorkspaceLayoutStore(
                     normalizedWorkspaceKey,
                     normalizedTarget.agentId,
                   ),
-            layoutByWorkspace: {
-              ...state.layoutByWorkspace,
-              [normalizedWorkspaceKey]: result.layout,
-            },
+            ...withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, result.layout, renamedTab),
           }));
           return result.tabId;
         },
@@ -1651,12 +1740,7 @@ export function createWorkspaceLayoutStore(
               state: tabState,
             });
             if (!layout) return state;
-            return {
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: layout,
-              },
-            };
+            return withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, layout);
           });
         },
         convertDraftToAgent: (workspaceKey, tabId, agentId) => {
@@ -1681,6 +1765,8 @@ export function createWorkspaceLayoutStore(
             return null;
           }
 
+          const renamedTab =
+            result.tabId !== normalizedTabId ? { from: normalizedTabId, to: result.tabId } : null;
           set((state) => ({
             ...(result.layout.focusedPaneId !== null
               ? (withoutFocusRestoration(state, normalizedWorkspaceKey) ?? {})
@@ -1690,10 +1776,7 @@ export function createWorkspaceLayoutStore(
               normalizedWorkspaceKey,
               normalizedAgentId,
             ),
-            layoutByWorkspace: {
-              ...state.layoutByWorkspace,
-              [normalizedWorkspaceKey]: result.layout,
-            },
+            ...withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, result.layout, renamedTab),
           }));
 
           return result.tabId;
@@ -1715,9 +1798,14 @@ export function createWorkspaceLayoutStore(
               explorerSidebarPaneId,
               rawLayout.focusedPaneId,
             );
+            const sheets = getSheets(state, normalizedWorkspaceKey);
+            const fittingSheets = sheets.filter(
+              (sheet) => !sheetAgentNoLongerFits(normalizedWorkspaceKey, sheet, snapshot),
+            );
             const nextState = reconcileWorkspaceTabs(
               {
                 layout: currentLayout,
+                reservedTabIds: new Set(fittingSheets.map((sheet) => sheet.tab.tabId)),
                 pinnedAgentIds: state.pinnedAgentIdsByWorkspace[normalizedWorkspaceKey] ?? null,
                 hiddenAgentIds: state.hiddenAgentIdsByWorkspace[normalizedWorkspaceKey] ?? null,
                 explorerSidebarPaneId,
@@ -1739,10 +1827,6 @@ export function createWorkspaceLayoutStore(
                 );
               }
             }
-            const sheets = getSheets(state, normalizedWorkspaceKey);
-            const fittingSheets = sheets.filter(
-              (sheet) => !sheetAgentNoLongerFits(normalizedWorkspaceKey, sheet, snapshot),
-            );
             const sheetAgentGone = fittingSheets.length !== sheets.length;
             if (
               state.layoutByWorkspace[normalizedWorkspaceKey] &&
@@ -1756,10 +1840,7 @@ export function createWorkspaceLayoutStore(
             return {
               ...(sheetAgentGone ? withSheets(state, normalizedWorkspaceKey, fittingSheets) : {}),
               pinnedAgentIdsByWorkspace,
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: nextLayout,
-              },
+              ...withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, nextLayout),
             };
           });
         },
@@ -1778,12 +1859,7 @@ export function createWorkspaceLayoutStore(
               return state;
             }
 
-            return {
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: nextLayout,
-              },
-            };
+            return withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, nextLayout);
           });
         },
         getWorkspaceTabs: (workspaceKey) => {
@@ -1832,6 +1908,7 @@ export function createWorkspaceLayoutStore(
             position: input.position,
             maxTreeDepth: MAX_TREE_DEPTH,
             createNodeId: ids.createNodeId,
+            paneFocusHistory: get().paneTabFocusHistoryByWorkspace[normalizedWorkspaceKey],
           });
           if (!result) {
             return null;
@@ -1839,10 +1916,15 @@ export function createWorkspaceLayoutStore(
 
           set((state) => ({
             ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-            layoutByWorkspace: {
-              ...state.layoutByWorkspace,
-              [normalizedWorkspaceKey]: result.layout,
-            },
+            ...withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, result.layout),
+            ...withRequestedSplitSizes(state, normalizedWorkspaceKey, {
+              before: currentLayout.root,
+              after: result.layout.root,
+              explorerSidebarPaneId,
+              targetPaneId: normalizedTargetPaneId,
+              newPaneId: result.paneId,
+              newPaneShare: input.newPaneShare,
+            }),
           }));
 
           return result.paneId;
@@ -1873,13 +1955,22 @@ export function createWorkspaceLayoutStore(
           if (!result) {
             return null;
           }
+          const nextLayout =
+            input.focus === false
+              ? { ...result.layout, focusedPaneId: currentLayout.focusedPaneId }
+              : result.layout;
 
           set((state) => ({
             ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-            layoutByWorkspace: {
-              ...state.layoutByWorkspace,
-              [normalizedWorkspaceKey]: result.layout,
-            },
+            ...withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, nextLayout),
+            ...withRequestedSplitSizes(state, normalizedWorkspaceKey, {
+              before: currentLayout.root,
+              after: nextLayout.root,
+              explorerSidebarPaneId,
+              targetPaneId: normalizedTargetPaneId,
+              newPaneId: result.paneId,
+              newPaneShare: input.newPaneShare,
+            }),
           }));
 
           return result.paneId;
@@ -1918,6 +2009,7 @@ export function createWorkspaceLayoutStore(
               tabId: normalizedTabId,
               toPaneId: normalizedToPaneId,
               explorerSidebarPaneId,
+              paneFocusHistory: state.paneTabFocusHistoryByWorkspace[normalizedWorkspaceKey],
             });
             if (!nextLayout) {
               return state;
@@ -1935,10 +2027,7 @@ export function createWorkspaceLayoutStore(
 
             return {
               ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: normalizedNextLayout,
-              },
+              ...withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, normalizedNextLayout),
               sidePaneIdByWorkspace:
                 rememberedSidePaneId &&
                 !findPaneById(normalizedNextLayout.root, rememberedSidePaneId)
@@ -1976,10 +2065,7 @@ export function createWorkspaceLayoutStore(
 
             return {
               ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: nextLayout,
-              },
+              ...withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, nextLayout),
               sidePaneIdByWorkspace:
                 state.sidePaneIdByWorkspace[normalizedWorkspaceKey] === normalizedPaneId
                   ? {
@@ -2025,9 +2111,9 @@ export function createWorkspaceLayoutStore(
                 ? { workspaceKey: normalizedWorkspaceKey, tabId: pane.focusedTabId }
                 : null,
               ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-              layoutByWorkspace: nextLayout
-                ? { ...state.layoutByWorkspace, [normalizedWorkspaceKey]: nextLayout }
-                : state.layoutByWorkspace,
+              ...(nextLayout
+                ? withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, nextLayout)
+                : {}),
             };
           });
         },
@@ -2051,11 +2137,11 @@ export function createWorkspaceLayoutStore(
                   tokens: [...(currentRestoration?.tokens ?? []), token],
                 },
               },
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]:
-                  layout.focusedPaneId === null ? layout : { ...layout, focusedPaneId: null },
-              },
+              ...withUpdatedWorkspaceLayout(
+                state,
+                normalizedWorkspaceKey,
+                layout.focusedPaneId === null ? layout : { ...layout, focusedPaneId: null },
+              ),
             };
           });
           return token;
@@ -2106,13 +2192,10 @@ export function createWorkspaceLayoutStore(
 
             return {
               focusRestorationByWorkspace: remainingRestorations,
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: {
-                  ...layout,
-                  focusedPaneId: restorePaneId,
-                },
-              },
+              ...withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, {
+                ...layout,
+                focusedPaneId: restorePaneId,
+              }),
             };
           });
         },
@@ -2165,10 +2248,7 @@ export function createWorkspaceLayoutStore(
 
             return {
               ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: nextLayout,
-              },
+              ...withUpdatedWorkspaceLayout(state, normalizedWorkspaceKey, nextLayout),
             };
           });
         },
@@ -2266,6 +2346,7 @@ export function createWorkspaceLayoutStore(
               normalizedWorkspaceKey in state.pinnedAgentIdsByWorkspace ||
               normalizedWorkspaceKey in state.hiddenAgentIdsByWorkspace ||
               normalizedWorkspaceKey in state.focusRestorationByWorkspace ||
+              normalizedWorkspaceKey in state.paneTabFocusHistoryByWorkspace ||
               normalizedWorkspaceKey in state.explorerSidebarPaneIdByWorkspace ||
               normalizedWorkspaceKey in state.sidePaneIdByWorkspace ||
               normalizedWorkspaceKey in state.pullRequestTabAutoOpenedByWorkspace ||
@@ -2293,6 +2374,8 @@ export function createWorkspaceLayoutStore(
               state.hiddenAgentIdsByWorkspace;
             const { [normalizedWorkspaceKey]: _restoration, ...focusRestorationByWorkspace } =
               state.focusRestorationByWorkspace;
+            const { [normalizedWorkspaceKey]: _focusHistory, ...paneTabFocusHistoryByWorkspace } =
+              state.paneTabFocusHistoryByWorkspace;
             const {
               [normalizedWorkspaceKey]: _explorerSidebarPane,
               ...explorerSidebarPaneIdByWorkspace
@@ -2309,6 +2392,7 @@ export function createWorkspaceLayoutStore(
               pinnedAgentIdsByWorkspace,
               hiddenAgentIdsByWorkspace,
               focusRestorationByWorkspace,
+              paneTabFocusHistoryByWorkspace,
               explorerSidebarPaneIdByWorkspace,
               sidePaneIdByWorkspace,
             };

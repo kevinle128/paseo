@@ -15,6 +15,7 @@ import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-
 import { seedWorkspace } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
+import { panZoomedImage } from "../support/helpers/zoomable-image";
 
 const APP_SETTINGS_KEY = "@paseo:app-settings";
 
@@ -753,6 +754,10 @@ test.describe("CodeMirror workspace file editing", () => {
     const imagePath = path.join(workspace.repoPath, "pixel.png");
     await writeFile(markdownPath, "# First heading\n", "utf8");
     await writeFile(imagePath, RED_PIXEL);
+    await writeFile(
+      path.join(workspace.repoPath, "shape.svg"),
+      await readFile(path.resolve(__dirname, "../mobile/fixtures/native-preview.svg")),
+    );
     await workspace.navigateTo();
     await openWorkspaceFile(page, "notes.md");
 
@@ -777,7 +782,9 @@ test.describe("CodeMirror workspace file editing", () => {
     await replaceEditorText(page, "# Saved from source\n");
     await expect(page.getByTestId("workspace-tab-modified-file_notes.md")).toBeVisible();
     await selectFileView(page, "Preview");
-    await expect(visibleFilePane.getByText("Saved from source", { exact: true })).toBeVisible();
+    await expect(
+      visibleFilePane.getByRole("heading", { name: "Saved from source", exact: true }),
+    ).toBeVisible();
     await expect(toolbar.getByLabel("Line 1, column 1")).toHaveCount(0);
     await expect.poll(() => readFile(markdownPath, "utf8")).toBe("# Saved from source\n");
     await expect(page.getByTestId("workspace-tab-modified-file_notes.md")).not.toBeVisible();
@@ -791,13 +798,30 @@ test.describe("CodeMirror workspace file editing", () => {
     const transformedContent = imageCanvas.locator(":scope > div").first();
     const fittedImageBox = await transformedContent.boundingBox();
     expect(fittedImageBox).not.toBeNull();
-    await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+    const imageCanvasBox = await imageCanvas.boundingBox();
+    expect(imageCanvasBox).not.toBeNull();
+    await page.getByTestId("zoomable-viewport-toolbar").hover();
+    const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
+    await zoomIn.click();
     await expect
       .poll(async () => (await transformedContent.boundingBox())?.width ?? 0)
       .toBeGreaterThan(fittedImageBox!.width * 1.2);
+    await zoomIn.click();
+    await zoomIn.click();
+    await zoomIn.click();
+    await zoomIn.click();
+    await expect
+      .poll(async () => (await transformedContent.boundingBox())?.width ?? 0)
+      .toBeGreaterThan(imageCanvasBox!.width + 200);
+    await panZoomedImage(page, "image-file-preview");
     const initialSource = await image.getAttribute("src");
     await writeFile(imagePath, BLUE_PIXEL);
     await expect.poll(() => image.getAttribute("src")).not.toBe(initialSource);
+
+    await openWorkspaceFile(page, "shape.svg");
+    await expect(imageCanvas).toBeVisible();
+    await expect(image).toBeVisible();
+    await expect(image).toHaveJSProperty("naturalWidth", 240);
   });
 
   test("renders local relative images inside Markdown preview", async ({ page, withWorkspace }) => {
@@ -864,9 +888,50 @@ test.describe("CodeMirror workspace file editing", () => {
 
     await selectFileView(page, "Source");
     await expect(page.getByTestId("file-source-editor")).toBeVisible();
-    await expect(preview.host).toHaveCount(0);
+    await expect(preview.host).toBeHidden();
     await selectFileView(page, "Preview");
     await expect(preview.host).toBeVisible();
+  });
+
+  test("shows the changed HTML page after the file changes on disk while Source shows", async ({
+    page,
+    withWorkspace,
+  }) => {
+    const workspace = await withWorkspace({ prefix: "file-editing-html-hidden-change-" });
+    const htmlPath = path.join(workspace.repoPath, "plan.html");
+    await writeFile(htmlPath, "<!doctype html><html><body><h1>First plan</h1></body></html>");
+    await workspace.navigateTo();
+    await openWorkspaceFile(page, "plan.html");
+    const preview = htmlPreview(page);
+    await expect(preview.document.getByRole("heading", { name: "First plan" })).toBeVisible();
+
+    await selectFileView(page, "Source");
+    await writeFile(htmlPath, "<!doctype html><html><body><h1>Changed on disk</h1></body></html>");
+    await expect(editor(page)).toContainText("Changed on disk");
+    await selectFileView(page, "Preview");
+
+    await expect(preview.document.getByRole("heading", { name: "Changed on disk" })).toBeVisible();
+  });
+
+  test("shows the HTML page edited in Source when Preview shows again", async ({
+    page,
+    withWorkspace,
+  }) => {
+    const workspace = await withWorkspace({ prefix: "file-editing-html-hidden-edit-" });
+    await writeFile(
+      path.join(workspace.repoPath, "plan.html"),
+      "<!doctype html><html><body><h1>First plan</h1></body></html>",
+    );
+    await workspace.navigateTo();
+    await openWorkspaceFile(page, "plan.html");
+    const preview = htmlPreview(page);
+    await expect(preview.document.getByRole("heading", { name: "First plan" })).toBeVisible();
+
+    await selectFileView(page, "Source");
+    await replaceEditorText(page, "<!doctype html><html><body><h1>Edited plan</h1></body></html>");
+    await selectFileView(page, "Preview");
+
+    await expect(preview.document.getByRole("heading", { name: "Edited plan" })).toBeVisible();
   });
 
   test("keeps HTML fragment links in the preview and scrolls to the target", async ({

@@ -2,9 +2,10 @@ import { useCallback, useMemo, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
 import { router } from "expo-router";
-import { ArrowLeft } from "lucide-react-native";
+import ArrowLeft from "lucide-react-native/icons/arrow-left";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface";
 import { HeaderToggleButton } from "@/components/headers/header-toggle-button";
 import { SidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
 import {
@@ -19,6 +20,7 @@ import {
 } from "@/constants/layout";
 import { useWorkspaceGridCell } from "@/pinned-grid/grid-cell-context";
 import { useHeaderMaximizeDoubleClick } from "@/pinned-grid/use-header-maximize-double-click";
+import { WindowChromeSafeArea } from "@/utils/desktop-window";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { useTopBand } from "@/window-layout";
 
@@ -29,6 +31,7 @@ const NO_SHORTCUT: ShortcutKey[] = [];
 interface CompactHeaderProps {
   /** The leading island: the sidebar menu, or a back button. */
   navigation: "menu" | "back";
+  inDesktopTitlebar?: boolean;
   /** Back button action. Defaults to navigating back. */
   onBack?: () => void;
   title?: string;
@@ -51,6 +54,7 @@ interface CompactHeaderProps {
  */
 export function CompactHeader({
   navigation,
+  inDesktopTitlebar = false,
   onBack,
   title,
   titleTestID,
@@ -64,38 +68,48 @@ export function CompactHeader({
   // A grid cell has no sidebar toggle: the sidebar is not the cell's.
   const showNavigation = useWorkspaceGridCell() === null;
   const inTopBand = useTopBand() !== null;
+  const usesTitlebarHeight = inTopBand || inDesktopTitlebar;
   const rootStyle = useMemo(
     () => [
       styles.root,
       {
-        paddingTop: insets.top + (inTopBand ? 0 : HEADER_TOP_PADDING_MOBILE),
+        paddingTop: insets.top + (usesTitlebarHeight ? 0 : HEADER_TOP_PADDING_MOBILE),
         marginLeft: insets.left,
         marginRight: insets.right,
       },
     ],
-    [inTopBand, insets.top, insets.left, insets.right],
+    [usesTitlebarHeight, insets.top, insets.left, insets.right],
   );
 
   return (
     <IconButtonChromeProvider value="header-island">
-      <View ref={rootRef} style={rootStyle}>
-        <View style={inTopBand ? styles.topBandRow : styles.row}>
-          {showNavigation ? (
-            <View style={styles.island}>
-              {navigation === "menu" ? <SidebarMenuToggle /> : <BackButton onBack={onBack} />}
+      <TitlebarDragSurface style={styles.chromeContainer} draggable={showNavigation}>
+        <WindowChromeSafeArea placement="inline">
+          <View ref={rootRef} style={rootStyle}>
+            <View
+              style={[
+                usesTitlebarHeight ? styles.titlebarRow : styles.row,
+                inDesktopTitlebar && styles.desktopTitlebarDividerSpace,
+              ]}
+            >
+              {showNavigation ? (
+                <View style={styles.island}>
+                  {navigation === "menu" ? <SidebarMenuToggle /> : <BackButton onBack={onBack} />}
+                </View>
+              ) : null}
+              <View style={styles.titleGroup}>
+                <CompactHeaderTitle
+                  loading={loading}
+                  title={title}
+                  titleTestID={titleTestID}
+                  subtitle={subtitle}
+                />
+              </View>
+              {actions ? <View style={styles.island}>{actions}</View> : null}
             </View>
-          ) : null}
-          <View style={styles.titleGroup}>
-            <CompactHeaderTitle
-              loading={loading}
-              title={title}
-              titleTestID={titleTestID}
-              subtitle={subtitle}
-            />
           </View>
-          {actions ? <View style={styles.island}>{actions}</View> : null}
-        </View>
-      </View>
+        </WindowChromeSafeArea>
+      </TitlebarDragSurface>
     </IconButtonChromeProvider>
   );
 }
@@ -154,6 +168,9 @@ function BackButton({ onBack }: { onBack?: () => void }) {
 }
 
 const styles = StyleSheet.create((theme) => ({
+  chromeContainer: {
+    position: "relative",
+  },
   root: {
     paddingHorizontal: theme.spacing[3],
   },
@@ -163,11 +180,15 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: theme.spacing[2],
   },
-  topBandRow: {
+  titlebarRow: {
     height: HEADER_INNER_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
+  },
+  desktopTitlebarDividerSpace: {
+    borderBottomWidth: theme.borderWidth[1],
+    borderBottomColor: "transparent",
   },
   titleGroup: {
     flex: 1,
