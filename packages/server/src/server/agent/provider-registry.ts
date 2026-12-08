@@ -956,9 +956,7 @@ function resolveCustomACPProvider(
       return new GenericACPAgentClient(acpOptions);
     },
     contract:
-      providerId === HUB_E2E_PROVIDER_ID
-        ? HUB_E2E_PROVIDER_CONTRACT
-        : CUSTOM_ACP_PROVIDER_CONTRACT,
+      providerId === HUB_E2E_PROVIDER_ID ? HUB_E2E_PROVIDER_CONTRACT : CUSTOM_ACP_PROVIDER_CONTRACT,
   };
 }
 

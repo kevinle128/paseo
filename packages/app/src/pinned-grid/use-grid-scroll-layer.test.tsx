@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { act } from "@testing-library/react";
-import { useRef, type RefObject } from "react";
+import { createRef, useRef, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { View } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -64,7 +64,8 @@ describe("useGridScrollLayer", () => {
   it("scrolls an off-screen cell in a collapsed row into view after rows reopen", () => {
     const signal = createGridScrollSignal();
     const resetRowScales = vi.fn();
-    const deckRef: RefObject<HTMLDivElement | null> = { current: deck };
+    const deckRef = createRef<HTMLDivElement>();
+    deckRef.current = deck;
     const collapsedRects = new Map<string, GridCellRect>([
       ["s:a", { x: 0, y: 0, width: 400, height: 300 }],
       ["s:b", { x: 0, y: 308, width: 400, height: 300 }],

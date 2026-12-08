@@ -960,7 +960,7 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
   // gap is still large. A caller-chosen request is retried as it was.
   const scheduleAutoRetry = (
     agentId: string,
-    request: ProjectedTimelineForwardFetchPlan,
+    request: CatchUpRequest,
     resumesFromCursor: boolean,
   ): boolean => {
     const attempt = autoRetries.get(agentId)?.attempt ?? 0;

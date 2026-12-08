@@ -18,7 +18,8 @@ import {
 } from "@getpaseo/protocol/binary-frames/host-route";
 import { messageTooLargeError } from "./daemon-client-transport-utils.js";
 import type { HostAdd, HostUpdate, HostDirectory } from "@getpaseo/protocol/hosts";
-import { FORK_SOURCE_PREFIX, type PluginSourceKind } from "@getpaseo/protocol/fork-plugin-source";
+import { FORK_SOURCE_PREFIX } from "@getpaseo/protocol/fork-plugin-source-prefix";
+import type { PluginSourceKind } from "@getpaseo/protocol/fork-plugin-source";
 import type { DaemonClientsSnapshot, HelloClientInfo } from "@getpaseo/protocol/daemon-clients";
 import type { PluginListingDetail, PluginListingIndex } from "@getpaseo/protocol/plugin-registry";
 import { legacyUsageIcon } from "./legacy-usage-icons.js";

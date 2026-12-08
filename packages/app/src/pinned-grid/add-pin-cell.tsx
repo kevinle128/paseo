@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { Plus } from "lucide-react-native";
+import Plus from "lucide-react-native/icons/plus";
 import { useTranslation } from "react-i18next";
 import { isNative } from "@/constants/platform";
 import { DensityIcon } from "@/components/ui/density-icon";

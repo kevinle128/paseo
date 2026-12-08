@@ -771,9 +771,9 @@ describe.skipIf(isPlatform("win32"))("checkReadonlyGit", () => {
       expect(
         await resolveDirectoryWithinWorkspaces(join(workspace, "out-relative"), [workspace]),
       ).toBeNull();
-      expect(
-        await resolveDirectoryWithinWorkspaces(join(workspace, "in-link"), [workspace]),
-      ).toBe(join(workspace, "inner"));
+      expect(await resolveDirectoryWithinWorkspaces(join(workspace, "in-link"), [workspace])).toBe(
+        join(workspace, "inner"),
+      );
     } finally {
       rmSync(workspace, { recursive: true, force: true });
       rmSync(outside, { recursive: true, force: true });

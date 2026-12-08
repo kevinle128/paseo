@@ -366,6 +366,7 @@ export class ProviderSnapshotManager {
     );
     this.generation = this.createGeneration(
       this.buildRegistry(this.runtimeSettings, this.providerOverrides),
+      this.providerOverrides,
     );
     this.providerClients = {
       ...this.extraClients,
@@ -629,7 +630,7 @@ export class ProviderSnapshotManager {
       }
     }
     for (const client of Object.values(clients)) this.ownedClients.add(client);
-    const generation = this.createGeneration(definitions);
+    const generation = this.createGeneration(definitions, this.providerOverrides);
     const state = this.createAgentManagerState(definitions, clients);
     this.installGeneration(generation, clients, changed);
     return { ...state, retiredProviders };
@@ -1000,7 +1001,7 @@ export class ProviderSnapshotManager {
       }
     }
     Object.assign(clients, this.extraClients);
-    const generation = this.createGeneration(definitions);
+    const generation = this.createGeneration(definitions, providerOverrides);
     const agentManagerState = this.createAgentManagerState(definitions, clients);
     return {
       agentManagerState,
@@ -1242,6 +1243,7 @@ export class ProviderSnapshotManager {
 
   private createGeneration(
     definitions: Record<AgentProvider, ProviderDefinition>,
+    overrides: Record<string, ProviderOverride> | undefined,
   ): RegistryGeneration {
     const order = Object.keys(definitions);
     const providerStates = new Map<

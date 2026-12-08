@@ -5,7 +5,6 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  mkdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,

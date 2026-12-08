@@ -4675,6 +4675,10 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
   }
 
+  private hasPluginInstructions(): boolean {
+    return Boolean(this.config.pluginAppendSystemPrompt?.length);
+  }
+
   private async ensureThreadLoaded(): Promise<void> {
     if (!this.client || !this.currentThreadId) return;
     // Paseo reads history only when it replays it; the resume response needs no turns.
@@ -4744,7 +4748,7 @@ export class CodexAppServerAgentSession implements AgentSession {
       this.currentThreadId,
       this.client.request.bind(this.client),
       this.supportsInstructionSnapshots,
-      Boolean(this.config.pluginAppendSystemPrompt?.length),
+      this.hasPluginInstructions(),
     );
   }
 
@@ -5787,7 +5791,7 @@ export class CodexAppServerAgentSession implements AgentSession {
             threadId,
             client.request.bind(client),
             this.supportsInstructionSnapshots,
-            Boolean(this.config.pluginAppendSystemPrompt?.length),
+            this.hasPluginInstructions(),
           );
           this.currentThreadId = threadId;
           this.runningShellTurnIds.clear();

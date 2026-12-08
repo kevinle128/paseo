@@ -275,7 +275,6 @@ describe("buildWorkspaceTabMenuEntries", () => {
         onCopyResumeCommand: vi.fn(),
         onCopyAgentId: vi.fn(),
         onCopyTerminalId: vi.fn(),
-        onCopyFilePath: vi.fn(),
         onReloadAgent: vi.fn(),
         onRenameTab: vi.fn(),
         onCloseTab: vi.fn(),
@@ -394,9 +393,9 @@ describe("buildWorkspaceTabMenuEntries", () => {
       });
 
       expect(keysOf(entries).slice(0, 6)).toEqual([
-        "copy-file-path",
+        "file-actions",
         "file-panel-open-with",
-        "split-leading-separator",
+        "file-separator",
         "split-pane-right",
         "split-pane-down",
         "split-separator",

@@ -1355,6 +1355,10 @@ function shouldShowFullscreenControl(
   return compact && !readOnly && !overlayVisible && renderedLines > 2;
 }
 
+function hasAttachedContent(attachmentCount: number, hasExternalContent: boolean | undefined) {
+  return attachmentCount > 0 || Boolean(hasExternalContent);
+}
+
 export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
   function MessageInput(props, ref) {
     const {
@@ -1460,7 +1464,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       focusEditor: focusEditorAtEnd,
       inputFocused: isInputFocused,
       hasDraft: hasLiveText,
-      hasAttachments: attachments.length > 0 || Boolean(hasExternalContent),
+      hasAttachments: hasAttachedContent(attachments.length, hasExternalContent),
     });
     const isMinimal = density === "minimal";
     const valueRef = useRef(value);

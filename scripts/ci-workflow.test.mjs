@@ -1734,6 +1734,8 @@ fi
       }
     });
   }
+});
+
 test("GitHub Actions are pinned to full commit SHAs", () => {
   for (const path of filesUnder(".github/workflows", (candidate) => candidate.endsWith(".yml"))) {
     const source = readFileSync(new URL(path, repoRoot), "utf8");

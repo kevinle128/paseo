@@ -53,7 +53,6 @@ const WEB_BOTTOM_SETTLE_TIMEOUT_MS = 200;
 const USER_SCROLL_DELTA_EPSILON = 1;
 const BOTTOM_OVERSCROLL_TOLERANCE_PX = 2;
 const AUTO_SCROLL_BOTTOM_THRESHOLD_PX = 64;
-const AUTO_SCROLL_RESUME_THRESHOLD_PX = 1;
 const HISTORY_START_SETTLE_FRAMES = 2;
 const HISTORY_START_SLOT_HEIGHT_PX = 32;
 const CONTENT_PADDING_TOP_PX = 16;
@@ -98,12 +97,6 @@ function isScrollContainerNearBottom(
   }
   const distanceFromBottom = scrollHeight - clientHeight - scrollTop;
   return distanceFromBottom <= threshold;
-}
-
-function isScrollContainerAtBottom(
-  scrollContainer: Pick<HTMLElement, "scrollTop" | "clientHeight" | "scrollHeight">,
-): boolean {
-  return isScrollContainerNearBottom(scrollContainer, AUTO_SCROLL_RESUME_THRESHOLD_PX);
 }
 
 function isScrollContainerMeasurable(
@@ -1084,7 +1077,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     // A disclosure that closes back to the end of the list rejoins the output.
     if (disclosurePendingRef.current) {
       disclosurePendingRef.current = false;
-      if (isScrollContainerAtBottom(container)) setFollowOutput(true);
+      if (isScrollContainerNearBottom(container)) setFollowOutput(true);
     }
   });
 
@@ -1145,7 +1138,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     }
 
     const currentScrollTop = scrollContainer.scrollTop;
-    const isAtBottom = isScrollContainerAtBottom(scrollContainer);
+    const isAtBottom = isScrollContainerNearBottom(scrollContainer);
     const scrolledUp = currentScrollTop < lastKnownScrollTopRef.current - USER_SCROLL_DELTA_EPSILON;
     const scrolledDown =
       currentScrollTop > lastKnownScrollTopRef.current + USER_SCROLL_DELTA_EPSILON;

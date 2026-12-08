@@ -199,7 +199,9 @@ function mountTimeline(
       },
     };
     root.render(
-      <WorkspaceGridCellProvider value={cell}>{strategy.render(currentInput)}</WorkspaceGridCellProvider>,
+      <WorkspaceGridCellProvider value={cell}>
+        {strategy.render(currentInput)}
+      </WorkspaceGridCellProvider>,
     );
   };
   act(() => render({}));

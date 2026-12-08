@@ -1,5 +1,7 @@
 import { useCallback, useMemo } from "react";
-import { Columns2, Columns3, Square } from "lucide-react-native";
+import Columns2 from "lucide-react-native/icons/columns-2";
+import Columns3 from "lucide-react-native/icons/columns-3";
+import Square from "lucide-react-native/icons/square";
 import { useTranslation } from "react-i18next";
 import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/segmented-control";
 import { useIsCompactFormFactor } from "@/constants/layout";

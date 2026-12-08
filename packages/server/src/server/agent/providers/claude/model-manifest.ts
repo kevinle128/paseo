@@ -559,6 +559,7 @@ export function buildClaudeModeDependentAliasModel(modelId: string): AgentModelD
       CLAUDE_EFFORT_LEVELS.xhigh,
       false,
       defaultThinkingOptionId,
+      false,
     ),
     defaultThinkingOptionId,
   };

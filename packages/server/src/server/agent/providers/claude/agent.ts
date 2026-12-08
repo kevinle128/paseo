@@ -4549,11 +4549,7 @@ class ClaudeAgentSession implements AgentSession {
     if (this.config.model) {
       base.model = this.config.model;
     }
-    this.settingsDefaultModel = this.config.model
-      ? null
-      : await readClaudeSettingsModelId(this.logger, claudeConfigDir(this.harnessEnvironment));
-    this.lastOptionsModel =
-      base.model ?? (this.hasModeDependentModel() ? this.settingsDefaultModel : null);
+    await this.recordLaunchModel(base.model);
     if (this.claudeSessionId && !this.pendingFreshSessionId) {
       base.resume = this.claudeSessionId;
     }
@@ -4564,6 +4560,14 @@ class ClaudeAgentSession implements AgentSession {
       ];
     }
     return base;
+  }
+
+  private async recordLaunchModel(launchModel: string | undefined): Promise<void> {
+    this.settingsDefaultModel = this.config.model
+      ? null
+      : await readClaudeSettingsModelId(this.logger, claudeConfigDir(this.harnessEnvironment));
+    this.lastOptionsModel =
+      launchModel ?? (this.hasModeDependentModel() ? this.settingsDefaultModel : null);
   }
 
   private async buildSettingsOptions(

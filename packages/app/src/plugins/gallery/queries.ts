@@ -80,8 +80,7 @@ export function usePluginListing(
       serverId,
       listingId,
       source,
-      enabled:
-        ready && supported && listingId !== undefined && (source !== "fork" || forkSource),
+      enabled: ready && supported && listingId !== undefined && (source !== "fork" || forkSource),
     }),
   );
 }
@@ -97,7 +96,9 @@ export function usePrefetchPluginListing(serverId: string, source: PluginSourceK
       preloadMarkdownParser();
       if (!ready || !supported || !client || !listingId) return;
       void queryClient.prefetchQuery(
-        fetchQueryOptions(pluginListingQueryInput({ client, serverId, listingId, source, enabled: true })),
+        fetchQueryOptions(
+          pluginListingQueryInput({ client, serverId, listingId, source, enabled: true }),
+        ),
       );
     },
     [client, queryClient, ready, serverId, source, supported],

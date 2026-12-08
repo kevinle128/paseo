@@ -113,12 +113,19 @@ export function SidebarWorkspaceRowFrame({
   );
 }
 
+function WorkspaceProjectBadge({ name }: { name: string | null | undefined }) {
+  if (!name) return null;
+  return (
+    <ProjectTag name={name} style={styles.projectBadge} testID="sidebar-workspace-project-badge" />
+  );
+}
+
 export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowContent({
   workspace,
   hostBadge,
   leadingProjectName = null,
   leadingProjectIconDataUri = null,
-  projectBadgeName = null,
+  projectBadgeName,
   serviceSummary = null,
   backdrop,
   isHovered,
@@ -139,7 +146,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   leadingProjectName?: string | null;
   leadingProjectIconDataUri?: string | null;
   /** Pinned rows sit outside their project group, so they name the project in a tag before the title. */
-  projectBadgeName?: string | null;
+  projectBadgeName?: string | null | undefined;
   serviceSummary?: WorkspaceServiceSummary | null;
   /** The row's current background, so the project status badge can knock out of it. */
   backdrop: SidebarSurfaceBackdrop;
@@ -217,13 +224,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
         <View style={leadingWrapperStyle}>{leadingVisual}</View>
         <View style={styles.workspaceContentColumn}>
           <View style={styles.workspaceTitleRow}>
-            {projectBadgeName ? (
-              <ProjectTag
-                name={projectBadgeName}
-                style={styles.projectBadge}
-                testID="sidebar-workspace-project-badge"
-              />
-            ) : null}
+            <WorkspaceProjectBadge name={projectBadgeName} />
             {titleEditor ? (
               <View style={styles.workspaceTitleEditorSlot}>{titleEditor}</View>
             ) : (

@@ -16,7 +16,7 @@ function renderWorkspaceTerminals() {
   const input = {
     client: null,
     isConnected: false,
-    isRouteFocused: true,
+    isWorkspacePresented: true,
     normalizedServerId: "server",
     normalizedWorkspaceId: "workspace",
     workspaceDirectory: null,
