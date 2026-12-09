@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import Maximize2 from "lucide-react-native/icons/maximize-2";
 import Minimize2 from "lucide-react-native/icons/minimize-2";
@@ -67,6 +67,23 @@ export function GridCellMaximizeButton({
         uniProps={mutedIconColorMapping}
       />
     </HeaderToggleButton>
+  );
+}
+
+/**
+ * The cell header's trailing controls: the maximize button, then the Explorer toggle, which keeps
+ * the trailing edge. Without an Explorer control the maximize button takes the edge itself.
+ */
+export function GridCellTrailingActions({
+  explorerAction,
+}: {
+  explorerAction: ReactNode;
+}): ReactElement {
+  return (
+    <>
+      <GridCellMaximizeButton alignToEdge={explorerAction == null} />
+      {explorerAction}
+    </>
   );
 }
 

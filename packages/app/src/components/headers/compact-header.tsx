@@ -20,7 +20,7 @@ import {
 } from "@/constants/layout";
 import { useWorkspaceGridCell } from "@/pinned-grid/grid-cell-context";
 import { useHeaderMaximizeDoubleClick } from "@/pinned-grid/use-header-maximize-double-click";
-import { WindowChromeSafeArea } from "@/utils/desktop-window";
+import { useHasOwnedWindowChromeObstruction, WindowChromeSafeArea } from "@/utils/desktop-window";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { useTopBand } from "@/window-layout";
 
@@ -65,8 +65,11 @@ export function CompactHeader({
   const insets = useSafeAreaInsets();
   const rootRef = useRef<View | null>(null);
   useHeaderMaximizeDoubleClick(rootRef);
-  // A grid cell has no sidebar toggle: the sidebar is not the cell's.
-  const showNavigation = useWorkspaceGridCell() === null;
+  // A grid cell has no sidebar toggle: the sidebar is not the cell's. The cell under the window
+  // sidebar button keeps the menu's empty slot so the title starts after that button.
+  const isGridCell = useWorkspaceGridCell() !== null;
+  const ownsTopLeftObstruction = useHasOwnedWindowChromeObstruction("top-left");
+  const showNavigation = !isGridCell || (navigation === "menu" && ownsTopLeftObstruction);
   const inTopBand = useTopBand() !== null;
   const usesTitlebarHeight = inTopBand || inDesktopTitlebar;
   const rootStyle = useMemo(
@@ -83,7 +86,7 @@ export function CompactHeader({
 
   return (
     <IconButtonChromeProvider value="header-island">
-      <TitlebarDragSurface style={styles.chromeContainer} draggable={showNavigation}>
+      <TitlebarDragSurface style={styles.chromeContainer} draggable={!isGridCell}>
         <WindowChromeSafeArea placement="inline">
           <View ref={rootRef} style={rootStyle}>
             <View

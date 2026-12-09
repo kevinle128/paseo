@@ -47,7 +47,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
 import invariant from "tiny-invariant";
 import {
-  GridCellMaximizeButton,
+  GridCellTrailingActions,
   WorkspaceHeaderSidebarToggle,
 } from "@/pinned-grid/grid-cell-header";
 import { ScreenHeader } from "@/components/headers/screen-header";
@@ -2905,7 +2905,6 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
     expanded: isExplorerSidebarShowing,
     onToggle: handleToggleExplorerSidebar,
   });
-  const explorerInHeader = !!workspaceDirectory && !workspaceActionsInBar;
   const headerRight = useMemo(
     () => (
       <View style={styles.headerRight}>
@@ -2937,8 +2936,11 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
             cwd={workspaceDirectory}
           />
         ) : null}
-        <GridCellMaximizeButton alignToEdge={!explorerInHeader} />
-        {explorerInHeader ? explorerControls.headerAction : null}
+        <GridCellTrailingActions
+          explorerAction={
+            !!workspaceDirectory && !workspaceActionsInBar ? explorerControls.headerAction : null
+          }
+        />
       </View>
     ),
     [
@@ -2952,7 +2954,6 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       handleViewScriptTerminal,
       handleOpenUrlInBrowserTab,
       explorerControls.headerAction,
-      explorerInHeader,
       workspaceActionsInBar,
     ],
   );

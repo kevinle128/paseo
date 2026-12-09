@@ -1,6 +1,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
+import { PortalProvider } from "@gorhom/portal";
 import { CoreRegistriesProvider } from "@/core-actions/testing";
 import { page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,9 +13,12 @@ vi.stubGlobal("React", React);
 // The Unistyles test double picks breakpoint values when a stylesheet is created, so the
 // header modules load only after the viewport is wide enough for the desktop layout.
 await page.viewport(1400, 800);
-const { GridCellMaximizeButton, WorkspaceHeaderSidebarToggle } = await import("./grid-cell-header");
+const { GridCellTrailingActions, WorkspaceHeaderSidebarToggle } =
+  await import("./grid-cell-header");
 const { useWorkspaceExplorerControls } =
   await import("@/screens/workspace/workspace-explorer-toggle");
+const { CompactHeader } = await import("@/components/headers/compact-header");
+const { CompactWorkspaceHeader } = await import("@/screens/workspace/compact-workspace-header");
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const chrome = vi.hoisted(() => ({ ownsObstruction: false }));
@@ -45,7 +49,7 @@ const cell: WorkspaceGridCell = {
 
 const ACTIONS_ROW_STYLE = { display: "flex", justifyContent: "flex-end", width: 400 } as const;
 
-function Actions() {
+function Actions({ withExplorer }: { withExplorer: boolean }) {
   const explorer = useWorkspaceExplorerControls({
     hasWorkspace: true,
     compact: false,
@@ -55,8 +59,7 @@ function Actions() {
   });
   return (
     <div style={ACTIONS_ROW_STYLE}>
-      <GridCellMaximizeButton />
-      {explorer.headerAction}
+      <GridCellTrailingActions explorerAction={withExplorer ? explorer.headerAction : null} />
     </div>
   );
 }
@@ -66,16 +69,26 @@ function renderInCell(children: React.ReactNode) {
     root.render(
       <I18nextProvider i18n={i18n}>
         <CoreRegistriesProvider>
-          <WorkspaceGridCellProvider value={cell}>{children}</WorkspaceGridCellProvider>
+          <PortalProvider>
+            <WorkspaceGridCellProvider value={cell}>{children}</WorkspaceGridCellProvider>
+          </PortalProvider>
         </CoreRegistriesProvider>
       </I18nextProvider>,
     ),
   );
 }
 
+function marginRight(element: Element): number {
+  return parseFloat(getComputedStyle(element).marginRight);
+}
+
+function precedes(a: Element, b: Element): boolean {
+  return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+}
+
 describe("grid cell header", () => {
   it("puts the maximize button left of the Explorer toggle, which stays the last control", () => {
-    renderInCell(<Actions />);
+    renderInCell(<Actions withExplorer />);
     const explorer = container.querySelector('[data-testid="workspace-explorer-toggle"]')!;
     const maximize = container.querySelector('[data-testid="workspace-grid-cell-maximize"]')!;
     const a = explorer.getBoundingClientRect();
@@ -84,6 +97,14 @@ describe("grid cell header", () => {
     expect(b.width).toBeGreaterThan(0);
     expect(b.right).toBeLessThanOrEqual(a.left);
     expect(a.right).toBeGreaterThanOrEqual(b.right);
+    expect(marginRight(maximize)).toBe(0);
+  });
+
+  it("aligns the maximize button to the edge when no Explorer control follows it", () => {
+    renderInCell(<Actions withExplorer={false} />);
+    const maximize = container.querySelector('[data-testid="workspace-grid-cell-maximize"]')!;
+    expect(container.querySelector('[data-testid="workspace-explorer-toggle"]')).toBeNull();
+    expect(marginRight(maximize)).toBeLessThan(0);
   });
 
   it("keeps the sidebar slot only in the cell that owns the window controls", () => {
@@ -95,5 +116,43 @@ describe("grid cell header", () => {
     chrome.ownsObstruction = false;
     renderInCell(<WorkspaceHeaderSidebarToggle />);
     expect(container.childElementCount).toBe(0);
+  });
+
+  it("starts the compact header title after the sidebar slot in the owning cell", () => {
+    const header = <CompactHeader navigation="menu" title="Workspace" titleTestID="title" />;
+    renderInCell(header);
+    const withoutSlot = container.querySelector('[data-testid="title"]')!.getBoundingClientRect();
+
+    chrome.ownsObstruction = true;
+    renderInCell(header);
+    const withSlot = container.querySelector('[data-testid="title"]')!.getBoundingClientRect();
+    expect(container.querySelector("button")).toBeNull();
+    expect(withSlot.left).toBeGreaterThan(withoutSlot.left);
+  });
+
+  it("puts the compact header's maximize button between the overflow menu and the Explorer", () => {
+    renderInCell(
+      <CompactWorkspaceHeader
+        isRouteFocused
+        isCompact={false}
+        serverId="test"
+        isLoading={false}
+        title="Workspace"
+        subtitle="Project"
+        explorerAction={<button type="button" data-testid="explorer" />}
+        inDesktopTitlebar={false}
+        tabSwitcher={<button type="button" data-testid="tabs" />}
+        headerVariant="compact"
+      >
+        <button type="button" data-testid="overflow" />
+      </CompactWorkspaceHeader>,
+    );
+    const maximize = container.querySelector('[data-testid="workspace-grid-cell-maximize"]')!;
+    const tabs = container.querySelector('[data-testid="tabs"]')!;
+    const overflow = container.querySelector('[data-testid="overflow"]')!;
+    const explorer = container.querySelector('[data-testid="explorer"]')!;
+    expect(precedes(tabs, maximize)).toBe(true);
+    expect(precedes(overflow, maximize)).toBe(true);
+    expect(precedes(maximize, explorer)).toBe(true);
   });
 });

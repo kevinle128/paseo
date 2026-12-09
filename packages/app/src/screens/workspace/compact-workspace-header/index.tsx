@@ -55,24 +55,29 @@ export function CompactWorkspaceHeader({
     overflow: children,
     explorer: explorerAction,
   };
-  const actions = [
+  const barSymbols = resolveWorkspaceBarActions(headerVariant);
+  // The cell's maximize button sits right before the Explorer toggle, as in the full header.
+  const renderActions = (maximize: ReactNode) => [
     <HostRefusalHeaderButton key="refusal" serverId={serverId} />,
-    ...resolveWorkspaceBarActions(headerVariant).map((symbol) => (
-      <Fragment key={symbol}>{symbols[symbol]}</Fragment>
+    ...barSymbols.map((symbol) => (
+      <Fragment key={symbol}>
+        {symbol === "explorer" ? maximize : null}
+        {symbols[symbol]}
+      </Fragment>
     )),
   ];
+  const actions = renderActions(null);
 
   // A cell narrower than the compact threshold still needs its maximize control, and the
   // vertical bar only carries the workspace actions, not the cell's.
-  const barActions = actionsInBar ? undefined : actions;
-  const headerActions = isGridCell ? (
-    <>
+  let headerActions: ReactNode = actionsInBar ? undefined : actions;
+  if (isGridCell) {
+    headerActions = actionsInBar ? (
       <GridCellMaximizeButton />
-      {barActions}
-    </>
-  ) : (
-    barActions
-  );
+    ) : (
+      renderActions(<GridCellMaximizeButton />)
+    );
+  }
 
   return (
     <IconButtonChromeProvider value="header-island">
