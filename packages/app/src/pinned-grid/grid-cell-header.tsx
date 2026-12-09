@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import Maximize2 from "lucide-react-native/icons/maximize-2";
 import Minimize2 from "lucide-react-native/icons/minimize-2";
@@ -10,6 +10,7 @@ import {
   mutedIconColorMapping,
 } from "@/components/ui/icon-button-chrome";
 import { useShortcutKeys } from "@/keyboard";
+import { useHasOwnedWindowChromeObstruction } from "@/utils/desktop-window";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { useWorkspaceGridCell } from "./grid-cell-context";
 
@@ -19,14 +20,23 @@ const NO_SHORTCUT_KEYS: ShortcutKey[] = [];
 const MAXIMIZED_STATE = { expanded: true };
 const RESTORED_STATE = { expanded: false };
 
-/** The workspace header's sidebar toggle. A grid cell has no toggle: the sidebar is not the cell's. */
+/**
+ * The workspace header's sidebar toggle. A grid cell has no toggle: the sidebar is not the cell's.
+ * The cell under the window sidebar button keeps its empty slot so the title starts after it.
+ */
 export function WorkspaceHeaderSidebarToggle(): ReactElement | null {
   const cell = useWorkspaceGridCell();
-  return cell ? null : <SidebarMenuToggle />;
+  const ownsTopLeftObstruction = useHasOwnedWindowChromeObstruction("top-left");
+  return cell && !ownsTopLeftObstruction ? null : <SidebarMenuToggle />;
 }
 
 /** Maximize or restore button for the cell header. Renders nothing in Normal mode. */
-export function GridCellMaximizeButton(): ReactElement | null {
+export function GridCellMaximizeButton({
+  alignToEdge = false,
+}: {
+  /** Set when no control follows the button: pulls it into the header's trailing padding. */
+  alignToEdge?: boolean;
+} = {}): ReactElement | null {
   const { t } = useTranslation();
   const cell = useWorkspaceGridCell();
   const shortcutKeys =
@@ -49,7 +59,7 @@ export function GridCellMaximizeButton(): ReactElement | null {
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={cell.isMaximized ? MAXIMIZED_STATE : RESTORED_STATE}
-      style={styles.button}
+      style={alignToEdge ? styles.edge : undefined}
     >
       <Icon
         size={iconButtonChromeGlyphSize("large")}
@@ -60,6 +70,25 @@ export function GridCellMaximizeButton(): ReactElement | null {
   );
 }
 
-const styles = StyleSheet.create(() => ({
-  button: {},
+/**
+ * The cell header's trailing controls: the maximize button, then the Explorer toggle, which keeps
+ * the trailing edge. Without an Explorer control the maximize button takes the edge itself.
+ */
+export function GridCellTrailingActions({
+  explorerAction,
+}: {
+  explorerAction: ReactNode;
+}): ReactElement {
+  return (
+    <>
+      <GridCellMaximizeButton alignToEdge={explorerAction == null} />
+      {explorerAction}
+    </>
+  );
+}
+
+const styles = StyleSheet.create((theme) => ({
+  edge: {
+    marginRight: { xs: 0, md: -theme.spacing[2] },
+  },
 }));
