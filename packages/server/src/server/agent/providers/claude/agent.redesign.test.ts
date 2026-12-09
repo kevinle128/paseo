@@ -2135,12 +2135,12 @@ function toolCallsById(
   return calls;
 }
 
-function streamFrame(event: Record<string, unknown>) {
+function forkStreamFrame(event: Record<string, unknown>) {
   return { type: "stream_event", parent_tool_use_id: null, session_id: "sess-1", event };
 }
 
 /** Claude Code sends one assistant snapshot per finished block, holding only that block. */
-function blockSnapshot(messageId: string, block: Record<string, unknown>) {
+function forkBlockSnapshot(messageId: string, block: Record<string, unknown>) {
   return {
     type: "assistant",
     parent_tool_use_id: null,
@@ -2149,7 +2149,7 @@ function blockSnapshot(messageId: string, block: Record<string, unknown>) {
   };
 }
 
-function streamedBlock(input: {
+function forkStreamedBlock(input: {
   messageId: string;
   index: number;
   start: Record<string, unknown>;
@@ -2157,12 +2157,16 @@ function streamedBlock(input: {
   final: Record<string, unknown>;
 }) {
   return [
-    streamFrame({ type: "content_block_start", index: input.index, content_block: input.start }),
+    forkStreamFrame({
+      type: "content_block_start",
+      index: input.index,
+      content_block: input.start,
+    }),
     ...(input.delta
-      ? [streamFrame({ type: "content_block_delta", index: input.index, delta: input.delta })]
+      ? [forkStreamFrame({ type: "content_block_delta", index: input.index, delta: input.delta })]
       : []),
-    blockSnapshot(input.messageId, input.final),
-    streamFrame({ type: "content_block_stop", index: input.index }),
+    forkBlockSnapshot(input.messageId, input.final),
+    forkStreamFrame({ type: "content_block_stop", index: input.index }),
   ];
 }
 
@@ -2174,43 +2178,43 @@ test("streams each block of a message with two thinking and two text blocks once
     content: { type: "advisor_redacted_result", encrypted_content: "ENCRYPTED" },
   };
   mockScriptedQuery([
-    streamFrame({ type: "message_start", message: { id, role: "assistant", model: "opus" } }),
-    ...streamedBlock({
+    forkStreamFrame({ type: "message_start", message: { id, role: "assistant", model: "opus" } }),
+    ...forkStreamedBlock({
       messageId: id,
       index: 0,
       start: { type: "thinking", thinking: "" },
       delta: { type: "thinking_delta", thinking: "First thought. " },
       final: { type: "thinking", thinking: "First thought. " },
     }),
-    ...streamedBlock({
+    ...forkStreamedBlock({
       messageId: id,
       index: 1,
       start: { type: "text", text: "" },
       delta: { type: "text_delta", text: "Checking. " },
       final: { type: "text", text: "Checking. " },
     }),
-    ...streamedBlock({
+    ...forkStreamedBlock({
       messageId: id,
       index: 2,
       start: { type: "server_tool_use", id: "srvtoolu_advisor", name: "advisor", input: {} },
       final: { type: "server_tool_use", id: "srvtoolu_advisor", name: "advisor", input: {} },
     }),
-    ...streamedBlock({ messageId: id, index: 3, start: advisorResult, final: advisorResult }),
-    ...streamedBlock({
+    ...forkStreamedBlock({ messageId: id, index: 3, start: advisorResult, final: advisorResult }),
+    ...forkStreamedBlock({
       messageId: id,
       index: 4,
       start: { type: "thinking", thinking: "" },
       delta: { type: "thinking_delta", thinking: "Second thought." },
       final: { type: "thinking", thinking: "Second thought." },
     }),
-    ...streamedBlock({
+    ...forkStreamedBlock({
       messageId: id,
       index: 5,
       start: { type: "text", text: "" },
       delta: { type: "text_delta", text: "Done." },
       final: { type: "text", text: "Done." },
     }),
-    streamFrame({ type: "message_stop" }),
+    forkStreamFrame({ type: "message_stop" }),
     successResult(),
   ]);
 
@@ -2233,13 +2237,13 @@ test("streams each block of a message with two thinking and two text blocks once
 
 test("settles an advisor call that the advisor answers with an error as failed", async () => {
   mockScriptedQuery([
-    blockSnapshot("msg-advisor-error", {
+    forkBlockSnapshot("msg-advisor-error", {
       type: "server_tool_use",
       id: "srvtoolu_too_long",
       name: "advisor",
       input: {},
     }),
-    blockSnapshot("msg-advisor-error", {
+    forkBlockSnapshot("msg-advisor-error", {
       type: "advisor_tool_result",
       tool_use_id: "srvtoolu_too_long",
       content: { type: "advisor_tool_result_error", error_code: "prompt_too_long" },
@@ -2307,7 +2311,7 @@ test.each([
   "an auto-compaction that ends with $outcome inside a turn keeps the next tool result",
   async ({ outcome, frames }) => {
     mockScriptedQuery([
-      blockSnapshot("msg-tool", {
+      forkBlockSnapshot("msg-tool", {
         type: "tool_use",
         id: "toolu_cat",
         name: "Bash",
@@ -2396,8 +2400,8 @@ test("a turn that ends during a compaction leaves later steers open", async () =
   const session = await createSession();
   await collectUntilTerminal(streamSession(session, "scripted prompt"));
 
-  const internal: { compacting: boolean; compactionMarkerOpen: boolean } = asInternals(session);
-  expect(internal).toMatchObject({ compacting: false, compactionMarkerOpen: false });
+  const internal: { compactionMarkerOpen: boolean } = asInternals(session);
+  expect(internal).toMatchObject({ compactionMarkerOpen: false });
 
   await session.close();
 });

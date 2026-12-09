@@ -1527,15 +1527,20 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
     cwd: string;
     repo?: string;
     force?: boolean;
+    /** Extra JSON fields. A view with extra fields is cached apart from the plain one. */
+    fields?: string[];
   }): Promise<z.infer<typeof GitHubRepoViewSchema>> {
     const host = (await resolveRepoHostCached(input.cwd)) ?? "github.com";
     // Explicit `gh repo view <owner/name>` depends only on the host and target
     // repository, so worktrees on the same host share one lookup. Bare
     // `gh repo view` follows per-clone `gh repo set-default`, so keep it
     // scoped to `input.cwd`.
-    const key = input.repo
-      ? `${host}\nexplicit\n${input.repo.toLowerCase()}`
-      : `${host}\ndefault\n${input.cwd}`;
+    const fieldsKey = input.fields?.length ? `\n${input.fields.join(",")}` : "";
+    const key = `${
+      input.repo
+        ? `${host}\nexplicit\n${input.repo.toLowerCase()}`
+        : `${host}\ndefault\n${input.cwd}`
+    }${fieldsKey}`;
     const now = deps.now();
     const cachedEntry = repoViewByKey.get(key);
     if (!input.force && cachedEntry && cachedEntry.expiresAt > now) {
@@ -1545,7 +1550,12 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
     if (existing && (!input.force || existing.force)) {
       return existing.promise;
     }
-    const request = readGitHubRepoView({ cwd: input.cwd, repo: input.repo, run })
+    const request = readGitHubRepoView({
+      cwd: input.cwd,
+      repo: input.repo,
+      fields: input.fields,
+      run,
+    })
       .then((value) => {
         if (inFlightRepoViewByKey.get(key)?.promise === request) {
           repoViewByKey.set(key, { value, expiresAt: deps.now() + ttlMs });
@@ -3033,6 +3043,7 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
             cwd: input.cwd,
             repo,
             force: input.force === true,
+            fields: ["hasIssuesEnabled"],
           });
           const parentOwner = view.parent?.owner?.login;
           const parentName = view.parent?.name;
@@ -3912,6 +3923,8 @@ interface GitHubRepoViewOptions {
   cwd: string;
   /** owner/name to ask about; `gh` picks the default repository for the directory when absent. */
   repo?: string;
+  /** JSON fields to read on top of owner, name, parent and defaultBranchRef. */
+  fields?: string[];
   run: (args: string[], options: GitHubCommandRunnerOptions) => Promise<string>;
 }
 
@@ -3923,7 +3936,7 @@ async function readGitHubRepoView(
     "view",
     ...(options.repo ? [options.repo] : []),
     "--json",
-    "owner,name,parent,defaultBranchRef,hasIssuesEnabled",
+    ["owner", "name", "parent", "defaultBranchRef", ...(options.fields ?? [])].join(","),
   ];
   const stdout = await options.run(args, {
     cwd: options.cwd,

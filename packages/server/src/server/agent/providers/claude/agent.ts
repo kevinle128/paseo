@@ -868,6 +868,14 @@ function splitClaudeToolResultImages(content: unknown): {
   return { images, text };
 }
 
+function buildClaudeWarningEvent(message: string): AgentStreamEvent {
+  return {
+    type: "timeline",
+    provider: "claude",
+    item: { type: "notification", level: "warning", message },
+  };
+}
+
 function normalizeClaudeAdvisorToolResultBlock(block: ClaudeContentChunk): ClaudeContentChunk {
   if (block.type !== "advisor_tool_result") {
     return block;
@@ -2649,6 +2657,11 @@ class ClaudeAgentSession implements AgentSession {
   private planResumeMode: PermissionMode | null = null;
   private availableModes: AgentMode[] = DEFAULT_MODES;
   private toolUseCache = new Map<string, ToolUseCacheEntry>();
+  /**
+   * Server tool results (advisor, web search, code execution) sit in the assistant message, so
+   * with partial messages each one arrives in the stream and again in the block's snapshot.
+   */
+  private readonly settledServerToolResultIds = new Set<string>();
   private toolUseIndexToId = new Map<number, string>();
   private toolUseInputBuffers = new Map<string, string>();
   private subagentHandbackIds = new Set<string>();
@@ -2728,7 +2741,6 @@ class ClaudeAgentSession implements AgentSession {
   private aliasFamilyModels: { sonnet?: string; opus?: string } | null = null;
   /** settings.json `model`, read only while the session has no explicit model. */
   private settingsDefaultModel: string | null = null;
-  private compacting = false;
   private compactionMarkerOpen = false;
   private queryRestartNeeded = false;
   /** True from the moment a query's launch options are copied until the query exists. */
@@ -5696,21 +5708,7 @@ class ClaudeAgentSession implements AgentSession {
           availableModes: this.availableModes,
         });
       }
-      const status = toObjectRecord(message)?.status;
-      if (status === "compacting") {
-        this.compacting = true;
-        // Claude Code repeats this status every 30 seconds until the compaction
-        // finishes. Each repeat used to open its own marker, and the app only ever
-        // resolves one of them, so the rest stayed on "Compacting..." forever.
-        if (!this.compactionMarkerOpen) {
-          this.compactionMarkerOpen = true;
-          events.push({
-            type: "timeline",
-            item: { type: "compaction", status: "loading" },
-            provider: "claude",
-          });
-        }
-      }
+      this.appendCompactionStatusEvents(message, events);
       return;
     }
     if (message.subtype === "compact_boundary") {
@@ -5746,6 +5744,58 @@ class ClaudeAgentSession implements AgentSession {
     if (message.subtype === "notification") {
       this.appendNotificationEvents(message, events);
       return;
+    }
+    if (message.subtype === "api_retry") {
+      // A retrying request keeps the turn open with no other output, so without this the turn
+      // looks hung.
+      const status = message.error_status ? ` ${message.error_status}` : "";
+      events.push(
+        buildClaudeWarningEvent(
+          `Claude API request failed (${message.error}${status}). Retry ${message.attempt} of ${message.max_retries}.`,
+        ),
+      );
+    }
+  }
+
+  /**
+   * A compaction marker and the server tool results never outlive the turn. An interrupt during a
+   * compaction sends no compact_result, and a left-over open marker would hide the next one.
+   */
+  private resetTurnStreamState(): void {
+    this.compactionMarkerOpen = false;
+    this.settledServerToolResultIds.clear();
+  }
+
+  private appendCompactionStatusEvents(
+    message: Extract<SDKMessage, { type: "system"; subtype: "status" }>,
+    events: AgentStreamEvent[],
+  ): void {
+    // Claude Code ends every compaction attempt with compact_result. A failed attempt sends
+    // no compact_boundary, and an auto-compaction can fail and continue the same turn.
+    if (message.compact_result) {
+      this.compactionMarkerOpen = false;
+      if (message.compact_result === "failed") {
+        const reason = message.compact_error ? ` (${message.compact_error})` : "";
+        events.push(
+          buildClaudeWarningEvent(
+            `Claude could not compact the context${reason}. It continues without compacting.`,
+          ),
+        );
+      }
+    }
+    if (message.status !== "compacting") {
+      return;
+    }
+    // Claude Code repeats this status every 30 seconds until the compaction
+    // finishes. Each repeat used to open its own marker, and the app only ever
+    // resolves one of them, so the rest stayed on "Compacting..." forever.
+    if (!this.compactionMarkerOpen) {
+      this.compactionMarkerOpen = true;
+      events.push({
+        type: "timeline",
+        item: { type: "compaction", status: "loading" },
+        provider: "claude",
+      });
     }
   }
 
@@ -5812,10 +5862,6 @@ class ClaudeAgentSession implements AgentSession {
     events: AgentStreamEvent[],
   ): Promise<void> {
     if (isSyntheticUserEntry(message)) {
-      return;
-    }
-    if (this.compacting) {
-      this.compacting = false;
       return;
     }
     const messageId =
@@ -5954,6 +6000,7 @@ class ClaudeAgentSession implements AgentSession {
     message: Extract<SDKMessage, { type: "result" }>,
     events: AgentStreamEvent[],
   ): void {
+    this.resetTurnStreamState();
     const metrics = this.resultMeter.observe(
       message,
       this.lastRuntimeModel ?? this.config.model ?? null,
@@ -6321,6 +6368,7 @@ class ClaudeAgentSession implements AgentSession {
       }
     }
     this.toolUseCache.clear();
+    this.resetTurnStreamState();
     this.sidechainTracker.clear();
     // The task protocol's routing table is session-scoped, so it is deliberately NOT reset here:
     // the turn ended, the session did not. Wiping it would strand every task id the session still
@@ -6550,32 +6598,47 @@ class ClaudeAgentSession implements AgentSession {
       sidecarToolCallIdsByTaskId,
     );
 
-    // Replay produces the same observations the live task protocol produces, then folds them
-    // with the same function, so identity and status are derived once for both paths.
-    const subagents = [];
-    for (const subagent of history.subagents) {
-      subagents.push({
-        ...subagent,
-        parentFacts: await readClaudeReplayParentFacts(
-          subagent.entries,
-          sidecarToolCallIdsByTaskId,
-        ),
+    // Child entries go through the same block mapper as the parent, and that mapper keeps
+    // per-call state for the parent's turn. A child call with no result in its transcript, such
+    // as an advisor call cut off by an interrupt, would stay in that state, and the next flush
+    // (close, interrupt, failed turn) would emit it as a canceled call in the parent's timeline.
+    const sidechainCallIds = new Set<string>();
+    const convertSidechainEntry = (entry: ClaudeHistoryEntry) => {
+      collectClaudeHistoryCallIds(entry, sidechainCallIds);
+      return this.convertHistoryEntry(entry);
+    };
+    let subagentReplay: Awaited<ReturnType<typeof observeReplaySubagents>>;
+    let observations: SubagentObservation[];
+    try {
+      // Replay produces the same observations the live task protocol produces, then folds them
+      // with the same function, so identity and status are derived once for both paths.
+      const subagents = [];
+      for (const subagent of history.subagents) {
+        subagents.push({
+          ...subagent,
+          parentFacts: await readClaudeReplayParentFacts(
+            subagent.entries,
+            sidecarToolCallIdsByTaskId,
+          ),
+        });
+      }
+      subagentReplay = await observeReplaySubagents({
+        subagents,
+        parent: parentFacts,
+        convertEntry: convertSidechainEntry,
       });
+      observations = [
+        ...subagentReplay.observations,
+        ...(await observeReplayWorkflows({
+          workflows: history.workflows,
+          parentEntries: history.parentEntries,
+          entriesByRunId: history.workflowEntriesByRunId,
+          convertEntry: convertSidechainEntry,
+        })),
+      ];
+    } finally {
+      this.forgetSidechainCallState(sidechainCallIds);
     }
-    const subagentReplay = await observeReplaySubagents({
-      subagents,
-      parent: parentFacts,
-      convertEntry: (entry) => this.convertHistoryEntry(entry),
-    });
-    const observations = [
-      ...subagentReplay.observations,
-      ...(await observeReplayWorkflows({
-        workflows: history.workflows,
-        parentEntries: history.parentEntries,
-        entriesByRunId: history.workflowEntriesByRunId,
-        convertEntry: (entry) => this.convertHistoryEntry(entry),
-      })),
-    ];
     this.taskProtocolSource.restore(subagentReplay.restored);
     const restoredProviderSubagentIds = new Set(
       observations
@@ -6597,6 +6660,15 @@ class ClaudeAgentSession implements AgentSession {
       });
     }
     return replay;
+  }
+
+  /** Call ids are unique per session, so dropping these leaves the parent's own calls intact. */
+  private forgetSidechainCallState(callIds: ReadonlySet<string>): void {
+    for (const id of callIds) {
+      this.toolUseCache.delete(id);
+      this.settledServerToolResultIds.delete(id);
+      this.subagentHandbackIds.delete(id);
+    }
   }
 
   private async ingestPersistedHistoryEntry(
@@ -6805,6 +6877,8 @@ class ClaudeAgentSession implements AgentSession {
         this.handleToolUseStart(block, context.items);
         break;
       case "tool_result":
+        await this.handleToolResult(block, context.items, context.toolUseResult);
+        break;
       case "mcp_tool_result":
       case "web_fetch_tool_result":
       case "web_search_tool_result":
@@ -6812,7 +6886,7 @@ class ClaudeAgentSession implements AgentSession {
       case "bash_code_execution_tool_result":
       case "text_editor_code_execution_tool_result":
       case "advisor_tool_result":
-        await this.handleToolResult(block, context.items, context.toolUseResult);
+        await this.handleServerToolResult(block, context.items, context.toolUseResult);
         break;
       default:
         break;
@@ -6856,6 +6930,19 @@ class ClaudeAgentSession implements AgentSession {
       }),
       items,
     );
+  }
+
+  private async handleServerToolResult(
+    block: ClaudeContentChunk,
+    items: AgentTimelineItem[],
+    toolUseResult: unknown,
+  ): Promise<void> {
+    const id = typeof block.tool_use_id === "string" ? block.tool_use_id : undefined;
+    if (id && !this.toolUseCache.has(id) && this.settledServerToolResultIds.has(id)) {
+      return;
+    }
+    if (id) this.settledServerToolResultIds.add(id);
+    await this.handleToolResult(block, items, toolUseResult);
   }
 
   private async handleToolResult(
@@ -7368,6 +7455,17 @@ class ClaudeAgentSession implements AgentSession {
       }
     }
     return files;
+  }
+}
+
+/** Ids of the calls an entry starts and of the calls its results settle. */
+function collectClaudeHistoryCallIds(entry: ClaudeHistoryEntry, ids: Set<string>): void {
+  const content = entry.message?.content;
+  if (!Array.isArray(content)) return;
+  for (const block of content) {
+    if (!isClaudeContentChunk(block)) continue;
+    if (typeof block.id === "string" && hasToolLikeBlock(block)) ids.add(block.id);
+    if (typeof block.tool_use_id === "string") ids.add(block.tool_use_id);
   }
 }
 
