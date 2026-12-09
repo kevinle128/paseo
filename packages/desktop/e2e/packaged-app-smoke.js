@@ -384,7 +384,12 @@ function assertDarwinBundleEntitlements(appPath, { runSync, log }) {
     {
       label: `${EXECUTABLE_NAME}.app`,
       bundlePath: appPath,
-      expectedKeys: ["com.apple.security.cs.allow-jit", "com.apple.security.device.audio-input"],
+      expectedKeys: [
+        // Apple Events is a fork entitlement from entitlements.mac.plist; keys sort alphabetically.
+        "com.apple.security.automation.apple-events",
+        "com.apple.security.cs.allow-jit",
+        "com.apple.security.device.audio-input",
+      ],
     },
     {
       label: `${EXECUTABLE_NAME} Helper.app`,
