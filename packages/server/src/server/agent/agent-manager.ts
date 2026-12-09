@@ -193,7 +193,7 @@ type TimeoutResult = "completed" | "timed_out";
 /** How settling an open rewind ended: nothing open, retired, abandoned unchanged, or still open. */
 type RewindSettlement = "none" | "retired" | "abandoned" | "open";
 
-function submittedPromptText(prompt: AgentPromptInput): string {
+function untrimmedPromptText(prompt: AgentPromptInput): string {
   if (typeof prompt === "string") {
     return prompt;
   }
@@ -202,8 +202,11 @@ function submittedPromptText(prompt: AgentPromptInput): string {
   }
   return prompt
     .flatMap((block) => (block.type === "text" && !("mimeType" in block) ? [block.text] : []))
-    .join("\n")
-    .trim();
+    .join("\n");
+}
+
+function submittedPromptText(prompt: AgentPromptInput): string {
+  return typeof prompt === "string" ? prompt : untrimmedPromptText(prompt).trim();
 }
 
 function toSerializableAgentConfig(config: AgentSessionConfig): SerializableAgentConfig {
@@ -4730,8 +4733,9 @@ export class AgentManager {
   ): AgentRunOptions | undefined {
     const lifecycle = this.pluginLifecycle;
     if (!lifecycle || agent.internal) return options;
+    // Untrimmed: a marked message with an empty body starts with the marker's leading newlines.
+    if (parseAgentMessages(untrimmedPromptText(prompt)) !== null) return options;
     const promptText = submittedPromptText(prompt);
-    if (parseAgentMessages(promptText) !== null) return options;
     return {
       ...options,
       resolveUserContext: () =>

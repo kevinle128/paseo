@@ -2730,7 +2730,7 @@ class ClaudeAgentSession implements AgentSession {
   private nextTurnOrdinal = 1;
   private cancelCurrentTurn: (() => void) | null = null;
   /** A turn start waiting on plugin user context; an interrupt marks it canceled. */
-  private pendingTurnStart: { canceled: boolean } | null = null;
+  private pendingTurnStart: { cancel: () => void } | null = null;
   private cachedRuntimeInfo: AgentRuntimeInfo | null = null;
   private lastOptionsModel: string | null = null;
   private lastRuntimeModel: string | null = null;
@@ -2936,15 +2936,22 @@ class ClaudeAgentSession implements AgentSession {
     }
     let userContext: string | undefined;
     if (!this.hasTypedSlashCommand(prompt)) {
-      const pendingStart = { canceled: false };
+      // Stop rejects the wait at once, so a slow hook neither holds the start nor blocks the next one.
+      let cancelStart!: () => void;
+      const canceled = new Promise<never>((_, reject) => {
+        cancelStart = () => reject(new AgentTurnStartCanceledError());
+      });
+      const pendingStart = {
+        cancel: () => {
+          if (this.pendingTurnStart === pendingStart) this.pendingTurnStart = null;
+          cancelStart();
+        },
+      };
       this.pendingTurnStart = pendingStart;
       try {
-        userContext = await resolveTurnUserContext(options);
+        userContext = await Promise.race([resolveTurnUserContext(options), canceled]);
       } finally {
-        this.pendingTurnStart = null;
-      }
-      if (pendingStart.canceled) {
-        throw new AgentTurnStartCanceledError();
+        if (this.pendingTurnStart === pendingStart) this.pendingTurnStart = null;
       }
       if (this.closed) {
         throw new Error("Claude session is closed");
@@ -3150,9 +3157,7 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   async interrupt(): Promise<void> {
-    if (this.pendingTurnStart) {
-      this.pendingTurnStart.canceled = true;
-    }
+    this.pendingTurnStart?.cancel();
     if (this.cancelCurrentTurn) {
       this.cancelCurrentTurn();
       return;
@@ -3642,7 +3647,8 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   async canStopRuntime(): Promise<boolean> {
-    return this.isRuntimeSafeToStop();
+    // A start waiting on plugin context is a foreground turn about to begin.
+    return !this.pendingTurnStart && this.isRuntimeSafeToStop();
   }
 
   private isRuntimeSafeToStop(): boolean {

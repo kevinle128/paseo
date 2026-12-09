@@ -1614,9 +1614,12 @@ describe("ClaudeAgentSession features", () => {
       await expect(session.startTurn("again")).rejects.toThrow(
         "A foreground turn is already active",
       );
+      expect(await session.canStopRuntime!()).toBe(false);
       await session.interrupt();
-      release("<recall>a</recall>");
+      // Stop rejects the start without waiting for the hook.
       await expect(start).rejects.toBeInstanceOf(AgentTurnStartCanceledError);
+      expect(await session.canStopRuntime!()).toBe(true);
+      release("<recall>a</recall>");
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(sent).toEqual([]);
     } finally {

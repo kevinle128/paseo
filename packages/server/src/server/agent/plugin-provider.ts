@@ -1530,7 +1530,7 @@ class PluginAgentSession implements AgentSession {
   private applyingOptions = false;
   private currentTurnId: string | null = null;
   /** Turn starts waiting on plugin user context, before their prompt reaches the provider. */
-  private readonly pendingStarts = new Set<{ canceled: boolean }>();
+  private readonly pendingStarts = new Set<{ cancel: () => void }>();
   private closed = false;
   private closePromise: Promise<void> | null = null;
   private heldDuringClose: AgentStreamEvent[] | null = null;
@@ -1618,6 +1618,8 @@ class PluginAgentSession implements AgentSession {
     const mapped = mapPromptInput(prompt, this.bridge.commands);
     const userContext =
       mapped.type === "message" ? await this.resolveUserContextBeforeStart(options) : undefined;
+    // The session may have closed during the wait; its provider would never answer the prompt.
+    if (this.closed || this.closePromise) throw new StaleProviderSessionError(this.id);
     const result = await this.bridge.prompt({
       clientMessageId,
       delivery: "auto",
@@ -1642,12 +1644,19 @@ class PluginAgentSession implements AgentSession {
   private async resolveUserContextBeforeStart(
     options: AgentRunOptions,
   ): Promise<string | undefined> {
-    const pendingStart = { canceled: false };
+    let cancelStart!: () => void;
+    const canceled = new Promise<never>((_, reject) => {
+      cancelStart = () => reject(new AgentTurnStartCanceledError());
+    });
+    const pendingStart = {
+      cancel: () => {
+        this.pendingStarts.delete(pendingStart);
+        cancelStart();
+      },
+    };
     this.pendingStarts.add(pendingStart);
     try {
-      const userContext = await resolveTurnUserContext(options);
-      if (pendingStart.canceled) throw new AgentTurnStartCanceledError();
-      return userContext;
+      return await Promise.race([resolveTurnUserContext(options), canceled]);
     } finally {
       this.pendingStarts.delete(pendingStart);
     }
@@ -1745,7 +1754,7 @@ class PluginAgentSession implements AgentSession {
   }
 
   async interrupt(): Promise<void> {
-    for (const pendingStart of this.pendingStarts) pendingStart.canceled = true;
+    for (const pendingStart of [...this.pendingStarts]) pendingStart.cancel();
     await this.bridge.interrupt();
   }
 

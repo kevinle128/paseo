@@ -19144,4 +19144,23 @@ describe("per-turn user context", () => {
     expect(peer.options?.resolveUserContext).toBeUndefined();
     expect([...schedule.requests, ...peer.requests]).toEqual([]);
   });
+
+  test("hands no resolver to an image-only marked delivery with an empty text body", async () => {
+    const imageOnly = await sendHello({
+      withLifecycle: true,
+      prompt: [
+        { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+        {
+          type: "text",
+          text: formatAgentMessage({
+            id: "m1",
+            source: { kind: "agent-message", agentId: "peer" },
+            text: "",
+          }),
+        },
+      ],
+    });
+    expect(imageOnly.options?.resolveUserContext).toBeUndefined();
+    expect(imageOnly.requests).toEqual([]);
+  });
 });

@@ -435,14 +435,37 @@ describe("per-turn user context", () => {
       await waiting;
       expect(await session.canStopRuntime!()).toBe(false);
       await session.interrupt();
-      release("<recall>a</recall>");
+      // Stop rejects the start without waiting for the hook.
       await expect(start).rejects.toBeInstanceOf(AgentTurnStartCanceledError);
-      expect(harness.inputs.filter((input) => input.type === "session.prompt")).toEqual([]);
       expect(await session.canStopRuntime!()).toBe(true);
+      release("<recall>a</recall>");
+      await nextTurn();
+      expect(harness.inputs.filter((input) => input.type === "session.prompt")).toEqual([]);
     } finally {
       await session.close();
       registry.replace([]);
     }
+  });
+
+  test("sends no prompt when the session closes while the start waits for context", async () => {
+    const { session, prompts, done } = await openSession();
+    let release!: (value: string) => void;
+    let asked!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    const start = session.startTurn("what next", {
+      resolveUserContext: () =>
+        new Promise<string>((resolve) => {
+          release = resolve;
+          asked();
+        }),
+    });
+    await waiting;
+    await done();
+    release("<recall>a</recall>");
+    await expect(start).rejects.toBeInstanceOf(StaleProviderSessionError);
+    expect(prompts()).toEqual([]);
   });
 
   test("leaves the message unchanged when there is no context", async () => {
