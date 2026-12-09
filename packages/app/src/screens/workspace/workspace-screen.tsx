@@ -2905,6 +2905,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
     expanded: isExplorerSidebarShowing,
     onToggle: handleToggleExplorerSidebar,
   });
+  const explorerInHeader = !!workspaceDirectory && !workspaceActionsInBar;
   const headerRight = useMemo(
     () => (
       <View style={styles.headerRight}>
@@ -2930,15 +2931,14 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
           />
         ) : null}
         {workspaceDirectory ? (
-          <>
-            <WorkspaceActions
-              serverId={normalizedServerId}
-              workspaceId={normalizedWorkspaceId}
-              cwd={workspaceDirectory}
-            />
-            {workspaceActionsInBar ? null : explorerControls.headerAction}
-          </>
+          <WorkspaceActions
+            serverId={normalizedServerId}
+            workspaceId={normalizedWorkspaceId}
+            cwd={workspaceDirectory}
+          />
         ) : null}
+        <GridCellMaximizeButton alignToEdge={!explorerInHeader} />
+        {explorerInHeader ? explorerControls.headerAction : null}
       </View>
     ),
     [
@@ -2952,6 +2952,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       handleViewScriptTerminal,
       handleOpenUrlInBrowserTab,
       explorerControls.headerAction,
+      explorerInHeader,
       workspaceActionsInBar,
     ],
   );
@@ -3011,12 +3012,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
               />
             </>
           }
-          right={
-            <>
-              {headerRight}
-              <GridCellMaximizeButton />
-            </>
-          }
+          right={headerRight}
         />
       ) : null,
     [

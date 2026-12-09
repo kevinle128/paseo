@@ -67,8 +67,8 @@ export function CompactWorkspaceHeader({
   const barActions = actionsInBar ? undefined : actions;
   const headerActions = isGridCell ? (
     <>
-      {barActions}
       <GridCellMaximizeButton />
+      {barActions}
     </>
   ) : (
     barActions
