@@ -28,6 +28,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, test } from "vitest";
 import { createTestLogger } from "../../test-utils/test-logger.js";
 import {
+  AgentTurnStartCanceledError,
   RewindNotAppliedError,
   type AgentClient,
   type AgentStreamEvent,
@@ -391,6 +392,56 @@ describe("per-turn user context", () => {
       expect(asked).toBe(0);
     } finally {
       await done();
+    }
+  });
+
+  test("cancels a start interrupted while it waits for context and blocks runtime stop", async () => {
+    const harness = createProviderHarness({
+      capabilities: [...CAPABILITIES, "session.can_stop_runtime"],
+      handleInput: async (input, emit) => {
+        if (input.type === "session.interrupt") {
+          emit({ type: "request.completed", requestId: input.requestId });
+          return true;
+        }
+        if (input.type !== "session.can_stop_runtime") return false;
+        emit({
+          type: "session.can_stop_runtime",
+          requestId: input.requestId,
+          sessionId: input.sessionId,
+          canStop: true,
+        });
+        return true;
+      },
+    });
+    const registry = new PluginAgentClientRegistry(createTestLogger());
+    registry.replace([harness.registration]);
+    const session = await registry.clients()[harness.registration.id]!.createSession({
+      provider: harness.registration.id,
+      cwd: tmpdir(),
+    });
+    let release!: (value: string) => void;
+    let asked!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    try {
+      const start = session.startTurn("what next", {
+        resolveUserContext: () =>
+          new Promise<string>((resolve) => {
+            release = resolve;
+            asked();
+          }),
+      });
+      await waiting;
+      expect(await session.canStopRuntime!()).toBe(false);
+      await session.interrupt();
+      release("<recall>a</recall>");
+      await expect(start).rejects.toBeInstanceOf(AgentTurnStartCanceledError);
+      expect(harness.inputs.filter((input) => input.type === "session.prompt")).toEqual([]);
+      expect(await session.canStopRuntime!()).toBe(true);
+    } finally {
+      await session.close();
+      registry.replace([]);
     }
   });
 

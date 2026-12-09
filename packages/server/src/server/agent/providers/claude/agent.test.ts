@@ -34,6 +34,7 @@ import type {
 } from "../../agent-sdk-types.js";
 import type { AgentAttachment } from "@getpaseo/protocol/messages";
 import { buildAgentPrompt, renderPromptAttachmentAsText } from "../../prompt-attachments.js";
+import { AgentTurnStartCanceledError } from "../../agent-sdk-types.js";
 import { applyProviderOptionsPatch } from "../../option-controls.js";
 import { mergeProviderOptions } from "../../provider-options.js";
 
@@ -1580,6 +1581,47 @@ describe("ClaudeAgentSession features", () => {
       { type: "text", text: "/hello please" },
     ]);
     expect(asked).toBe(0);
+  });
+
+  test("cancels a turn start interrupted while it waits for per-turn context", async () => {
+    const { queryFactory, queryMock } = createQueryMock();
+    const sent: SDKUserMessage[] = [];
+    queryFactory.mockImplementation((input: { prompt: AsyncIterable<SDKUserMessage> }) => {
+      void (async () => {
+        for await (const message of input.prompt) sent.push(message);
+      })();
+      return queryMock;
+    });
+    const session = await new ClaudeAgentClient({
+      logger,
+      queryFactory,
+      resolveBinary: async () => "/test/claude/bin",
+    }).createSession({ provider: "claude", cwd: process.cwd() });
+    let release!: (value: string) => void;
+    let asked!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    try {
+      const start = session.startTurn("hello", {
+        resolveUserContext: () =>
+          new Promise<string>((resolve) => {
+            release = resolve;
+            asked();
+          }),
+      });
+      await waiting;
+      await expect(session.startTurn("again")).rejects.toThrow(
+        "A foreground turn is already active",
+      );
+      await session.interrupt();
+      release("<recall>a</recall>");
+      await expect(start).rejects.toBeInstanceOf(AgentTurnStartCanceledError);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(sent).toEqual([]);
+    } finally {
+      await session.close();
+    }
   });
 
   test("maps Ultracode to xhigh effort and Claude ultracode settings", async () => {

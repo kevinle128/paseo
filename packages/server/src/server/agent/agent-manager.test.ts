@@ -19061,7 +19061,11 @@ describe("per-turn user context", () => {
     }
   }
 
-  async function sendHello(input: { internal?: boolean; withLifecycle: boolean }) {
+  async function sendHello(input: {
+    internal?: boolean;
+    withLifecycle: boolean;
+    prompt?: AgentPromptInput;
+  }) {
     const session = new RecordingSession({ provider: "codex", cwd: process.cwd() });
     const requests: unknown[] = [];
     const workdir = mkdtempSync(join(tmpdir(), "agent-manager-turn-context-"));
@@ -19093,7 +19097,7 @@ describe("per-turn user context", () => {
       { workspaceId: undefined },
     );
     try {
-      await startAgentRun(manager, agent.id, "hello", logger);
+      await startAgentRun(manager, agent.id, input.prompt ?? "hello", logger);
       await manager.waitForAgentRunStart(agent.id);
       expect(session.startOptions).toHaveLength(1);
       return { options: session.startOptions[0], requests, agentId: agent.id };
@@ -19121,5 +19125,23 @@ describe("per-turn user context", () => {
       (await sendHello({ withLifecycle: true, internal: true })).options?.resolveUserContext,
     ).toBeUndefined();
     expect((await sendHello({ withLifecycle: false })).options?.resolveUserContext).toBeUndefined();
+  });
+
+  test("hands no resolver to a marked delivery, whose marker must stay last", async () => {
+    const schedule = await sendHello({
+      withLifecycle: true,
+      prompt: formatSystemNotificationPrompt("scheduled run"),
+    });
+    expect(schedule.options?.resolveUserContext).toBeUndefined();
+    const peer = await sendHello({
+      withLifecycle: true,
+      prompt: formatAgentMessage({
+        id: "m1",
+        source: { kind: "agent-message", agentId: "peer" },
+        text: "from a peer",
+      }),
+    });
+    expect(peer.options?.resolveUserContext).toBeUndefined();
+    expect([...schedule.requests, ...peer.requests]).toEqual([]);
   });
 });

@@ -171,6 +171,7 @@ import {
   type ProviderRefreshContext,
   type ResolveAgentDefaultModeInput,
   type ToolCallDetail,
+  AgentTurnStartCanceledError,
   RewindNotAppliedError,
 } from "../../agent-sdk-types.js";
 import { importSessionFromPersistence } from "../../provider-session-import.js";
@@ -2728,6 +2729,8 @@ class ClaudeAgentSession implements AgentSession {
   private readonly turnNamespace = randomUUID();
   private nextTurnOrdinal = 1;
   private cancelCurrentTurn: (() => void) | null = null;
+  /** A turn start waiting on plugin user context; an interrupt marks it canceled. */
+  private pendingTurnStart: { canceled: boolean } | null = null;
   private cachedRuntimeInfo: AgentRuntimeInfo | null = null;
   private lastOptionsModel: string | null = null;
   private lastRuntimeModel: string | null = null;
@@ -2928,10 +2931,26 @@ class ClaudeAgentSession implements AgentSession {
     if (this.closed) {
       throw new Error("Claude session is closed");
     }
-    // Resolved before the active-turn check so no await sits between that check and the turn id.
-    const userContext = this.hasTypedSlashCommand(prompt)
-      ? undefined
-      : await resolveTurnUserContext(options);
+    if (this.activeForegroundTurnId || this.pendingTurnStart) {
+      throw new Error("A foreground turn is already active");
+    }
+    let userContext: string | undefined;
+    if (!this.hasTypedSlashCommand(prompt)) {
+      const pendingStart = { canceled: false };
+      this.pendingTurnStart = pendingStart;
+      try {
+        userContext = await resolveTurnUserContext(options);
+      } finally {
+        this.pendingTurnStart = null;
+      }
+      if (pendingStart.canceled) {
+        throw new AgentTurnStartCanceledError();
+      }
+      if (this.closed) {
+        throw new Error("Claude session is closed");
+      }
+    }
+    // Checked again after the wait, so no await sits between this check and the turn id.
     if (this.activeForegroundTurnId) {
       throw new Error("A foreground turn is already active");
     }
@@ -3131,6 +3150,9 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   async interrupt(): Promise<void> {
+    if (this.pendingTurnStart) {
+      this.pendingTurnStart.canceled = true;
+    }
     if (this.cancelCurrentTurn) {
       this.cancelCurrentTurn();
       return;

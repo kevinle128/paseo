@@ -239,7 +239,8 @@ export interface AgentRunOptions {
   /**
    * Text to add to the end of this turn's user message as its own part. The adapter calls it after
    * its own command parsing, so a slash command or a control input never asks for it. Never throws.
-   * An adapter ignores it on a steer.
+   * An adapter ignores it on a steer. Only the Claude, Codex, and plugin provider adapters call it;
+   * the other built-in adapters ignore it.
    */
   resolveUserContext?: () => Promise<string | undefined>;
 }

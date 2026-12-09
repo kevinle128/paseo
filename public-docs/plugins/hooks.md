@@ -663,6 +663,8 @@ Receives `{ request: { agent, promptText } }` before a typed turn starts and ret
 
 - The text stays in the conversation history, so a prompt cache keeps hitting the earlier turns. Do not change text you returned for an earlier turn.
 - Each adapter applies it after it parses commands. A slash command, `/rewind`, a steer, and a helper agent get no call and no text.
+- Scheduled runs, messages from other agents, agent notifications, change request updates, and any other marked delivery get no call and no text.
+- Only the Claude, Codex, and plugin provider (for example Antigravity) adapters call it. Other built-in providers (ACP providers such as Copilot and Cursor, OpenCode, Pi, OMP) never call it.
 - Each plugin has 2 seconds. A plugin that is slow, throws, or returns invalid data adds nothing and the turn runs without it. This hook never fails the turn.
 
 ```ts

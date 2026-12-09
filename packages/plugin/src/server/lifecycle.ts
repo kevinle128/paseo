@@ -212,7 +212,7 @@ export interface PluginHookRequests {
   "agent.open.before": PluginSessionOpenRequest;
   /**
    * Waits at most a few seconds per plugin; a slow or failing plugin adds nothing and the turn runs
-   * without it.
+   * without it. Only the Claude, Codex, and plugin provider adapters call it.
    */
   "agent.turn.request": PluginTurnRequest;
   "workspace.create.before": Omit<WorkspaceCreateRequest, "type" | "requestId">;

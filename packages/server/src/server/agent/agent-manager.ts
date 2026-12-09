@@ -144,6 +144,7 @@ import {
 import {
   isNotificationOnlyPrompt,
   parseAgentMessage,
+  parseAgentMessages,
   projectAgentMessages,
 } from "./agent-messages/index.js";
 import { isStaleProviderSessionError } from "./stale-provider-session-error.js";
@@ -4718,7 +4719,10 @@ export class AgentManager {
     }
   }
 
-  /** Lets plugins add context to a typed turn. Internal helpers get none. */
+  /**
+   * Lets plugins add context to a typed turn. Internal helpers get none, and neither does a
+   * marked delivery: its marker must stay last, and it is not text a person typed.
+   */
   private withTurnContextResolver(
     agent: ActiveManagedAgent,
     prompt: AgentPromptInput,
@@ -4727,6 +4731,7 @@ export class AgentManager {
     const lifecycle = this.pluginLifecycle;
     if (!lifecycle || agent.internal) return options;
     const promptText = submittedPromptText(prompt);
+    if (parseAgentMessages(promptText) !== null) return options;
     return {
       ...options,
       resolveUserContext: () =>
@@ -4758,7 +4763,7 @@ export class AgentManager {
       this.trackPendingSubmittedPrompt(options, effectivePrompt);
       const result = await agent.session.startTurn(
         effectivePrompt,
-        this.withTurnContextResolver(agent, effectivePrompt, toProviderRunOptions(options)),
+        this.withTurnContextResolver(agent, prompt, toProviderRunOptions(options)),
       );
       if (pendingRun.settled) {
         this.clearPendingSubmittedPrompt(options);

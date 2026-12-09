@@ -73,7 +73,11 @@ import type {
   AgentClientDiagnosticContext,
   ConversationRewindCut,
 } from "./agent-sdk-types.js";
-import { RewindAppliedError, RewindNotAppliedError } from "./agent-sdk-types.js";
+import {
+  AgentTurnStartCanceledError,
+  RewindAppliedError,
+  RewindNotAppliedError,
+} from "./agent-sdk-types.js";
 import {
   resolveProviderLaunch,
   checkProviderLaunchAvailable,
@@ -1525,6 +1529,8 @@ class PluginAgentSession implements AgentSession {
   /** While `applyOptions` waits on the plugin, its `session.config` answers that call. */
   private applyingOptions = false;
   private currentTurnId: string | null = null;
+  /** Turn starts waiting on plugin user context, before their prompt reaches the provider. */
+  private readonly pendingStarts = new Set<{ canceled: boolean }>();
   private closed = false;
   private closePromise: Promise<void> | null = null;
   private heldDuringClose: AgentStreamEvent[] | null = null;
@@ -1611,7 +1617,7 @@ class PluginAgentSession implements AgentSession {
     const clientMessageId = options.clientMessageId ?? randomUUID();
     const mapped = mapPromptInput(prompt, this.bridge.commands);
     const userContext =
-      mapped.type === "message" ? await resolveTurnUserContext(options) : undefined;
+      mapped.type === "message" ? await this.resolveUserContextBeforeStart(options) : undefined;
     const result = await this.bridge.prompt({
       clientMessageId,
       delivery: "auto",
@@ -1630,6 +1636,21 @@ class PluginAgentSession implements AgentSession {
     this.publish({ type: "turn_started", provider: this.provider, turnId });
     this.publish({ type: "turn_completed", provider: this.provider, turnId });
     return { turnId };
+  }
+
+  /** An interrupt during the wait cancels the start, so the provider never gets the prompt. */
+  private async resolveUserContextBeforeStart(
+    options: AgentRunOptions,
+  ): Promise<string | undefined> {
+    const pendingStart = { canceled: false };
+    this.pendingStarts.add(pendingStart);
+    try {
+      const userContext = await resolveTurnUserContext(options);
+      if (pendingStart.canceled) throw new AgentTurnStartCanceledError();
+      return userContext;
+    } finally {
+      this.pendingStarts.delete(pendingStart);
+    }
   }
 
   /** Offered only when the provider negotiated prompt.steer, so callers can ask before steering. */
@@ -1671,7 +1692,7 @@ class PluginAgentSession implements AgentSession {
 
   get canStopRuntime(): (() => Promise<boolean>) | undefined {
     if (!this.bridge.negotiatedCapabilities.includes("session.can_stop_runtime")) return undefined;
-    return () => this.bridge.canStopRuntime();
+    return async () => (this.pendingStarts.size > 0 ? false : this.bridge.canStopRuntime());
   }
 
   async getRuntimeInfo() {
@@ -1724,6 +1745,7 @@ class PluginAgentSession implements AgentSession {
   }
 
   async interrupt(): Promise<void> {
+    for (const pendingStart of this.pendingStarts) pendingStart.canceled = true;
     await this.bridge.interrupt();
   }
 
