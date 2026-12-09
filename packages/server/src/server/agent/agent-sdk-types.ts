@@ -236,6 +236,12 @@ export interface AgentRunOptions {
   resumeFrom?: AgentPersistenceHandle;
   maxThinkingTokens?: number;
   clientMessageId?: string;
+  /**
+   * Text to add to the end of this turn's user message as its own part. The adapter calls it after
+   * its own command parsing, so a slash command or a control input never asks for it. Never throws.
+   * An adapter ignores it on a steer.
+   */
+  resolveUserContext?: () => Promise<string | undefined>;
 }
 
 export interface AgentSteerOptions extends AgentRunOptions {

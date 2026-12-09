@@ -93,6 +93,7 @@ import {
   type ClaudeProviderOptions,
 } from "./options.js";
 import { renderPromptAttachmentAsText } from "../../prompt-attachments.js";
+import { resolveTurnUserContext } from "../../turn-user-context.js";
 import { discoverClaudeModels, killExitingClaudeModelDiscoveries } from "./model-discovery.js";
 import {
   claudeQuery,
@@ -2927,6 +2928,10 @@ class ClaudeAgentSession implements AgentSession {
     if (this.closed) {
       throw new Error("Claude session is closed");
     }
+    // Resolved before the active-turn check so no await sits between that check and the turn id.
+    const userContext = this.hasTypedSlashCommand(prompt)
+      ? undefined
+      : await resolveTurnUserContext(options);
     if (this.activeForegroundTurnId) {
       throw new Error("A foreground turn is already active");
     }
@@ -2946,7 +2951,7 @@ class ClaudeAgentSession implements AgentSession {
       this.completeAutonomousTurn();
     }
 
-    const sdkMessage = this.toSdkUserMessage(prompt);
+    const sdkMessage = this.toSdkUserMessage(prompt, userContext);
     const sdkUserMessageId =
       typeof sdkMessage.uuid === "string" && sdkMessage.uuid.length > 0 ? sdkMessage.uuid : null;
     this.rememberRewindUserAnchor(sdkUserMessageId);
@@ -4640,7 +4645,18 @@ class ClaudeAgentSession implements AgentSession {
     return result;
   }
 
-  private toSdkUserMessage(prompt: AgentPromptInput): SDKUserMessage {
+  /** Claude Code expands a slash command only as the last block, so nothing may follow one. */
+  private hasTypedSlashCommand(prompt: AgentPromptInput): boolean {
+    if (typeof prompt === "string") return this.parseSlashCommandInput(prompt) !== null;
+    return prompt.some(
+      (chunk) =>
+        chunk.type === "text" &&
+        !("mimeType" in chunk) &&
+        this.parseSlashCommandInput(chunk.text) !== null,
+    );
+  }
+
+  private toSdkUserMessage(prompt: AgentPromptInput, userContext?: string): SDKUserMessage {
     const content: Array<
       | { type: "text"; text: string }
       | {
@@ -4688,6 +4704,7 @@ class ClaudeAgentSession implements AgentSession {
       const [slashCommand] = content.splice(typedSlashCommandIndex, 1);
       content.push(slashCommand);
     }
+    if (userContext) content.push({ type: "text", text: userContext });
 
     const messageId = randomUUID();
     this.rememberUserMessageId(messageId);

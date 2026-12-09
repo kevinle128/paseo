@@ -83,6 +83,7 @@ import {
 } from "./provider-launch-config.js";
 import { ImportedHistory } from "./provider-session-import.js";
 import { readPluginOptionState } from "./plugin-provider-options.js";
+import { resolveTurnUserContext } from "./turn-user-context.js";
 import {
   buildCommandResolutionDiagnosticRows,
   formatProviderDiagnostic,
@@ -1608,10 +1609,16 @@ class PluginAgentSession implements AgentSession {
   ): Promise<{ turnId: string }> {
     this.assertReplayComplete();
     const clientMessageId = options.clientMessageId ?? randomUUID();
+    const mapped = mapPromptInput(prompt, this.bridge.commands);
+    const userContext =
+      mapped.type === "message" ? await resolveTurnUserContext(options) : undefined;
     const result = await this.bridge.prompt({
       clientMessageId,
       delivery: "auto",
-      input: mapPromptInput(prompt, this.bridge.commands),
+      input:
+        mapped.type === "message" && userContext
+          ? { ...mapped, content: [...mapped.content, { type: "text", text: userContext }] }
+          : mapped,
       ...(options.outputSchema === undefined
         ? {}
         : { outputSchema: toJsonValue(options.outputSchema, "output schema") }),

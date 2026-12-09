@@ -631,3 +631,23 @@ test("describeHookWorkspace exposes untrusted based on untrustedSource", () => {
     }),
   ).toMatchObject({ id: "wks_1", untrusted: true });
 });
+
+test("agent.turn.request joins the context every handler appends and ignores handlers with none", async () => {
+  const hooks = new PluginHookHandlers(() => {});
+  hooks.addHook("agent.turn.request", async () => ({ appendUserContext: "first" }));
+  hooks.addHook("agent.turn.request", async () => {
+    return;
+  });
+  hooks.addHook("agent.turn.request", async () => ({ appendUserContext: "second" }));
+  const request = { agent: { id: "a" }, promptText: "hi" };
+  expect(await hooks.invoke("operation", "agent.turn.request", request, paseo)).toEqual({
+    appendUserContext: "first\n\nsecond",
+  });
+});
+
+test("agent.turn.request returns no context when nothing is appended", async () => {
+  const hooks = new PluginHookHandlers(() => {});
+  hooks.addHook("agent.turn.request", async () => ({}));
+  const request = { agent: { id: "a" }, promptText: "hi" };
+  expect(await hooks.invoke("operation", "agent.turn.request", request, paseo)).toEqual({});
+});

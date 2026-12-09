@@ -4718,6 +4718,25 @@ export class AgentManager {
     }
   }
 
+  /** Lets plugins add context to a typed turn. Internal helpers get none. */
+  private withTurnContextResolver(
+    agent: ActiveManagedAgent,
+    prompt: AgentPromptInput,
+    options: AgentRunOptions | undefined,
+  ): AgentRunOptions | undefined {
+    const lifecycle = this.pluginLifecycle;
+    if (!lifecycle || agent.internal) return options;
+    const promptText = submittedPromptText(prompt);
+    return {
+      ...options,
+      resolveUserContext: () =>
+        lifecycle.turnContext({
+          agent: describeHookAgent({ ...agent, title: agent.config.title }),
+          promptText,
+        }),
+    };
+  }
+
   private async startPendingForegroundTurn(params: {
     agent: ActiveManagedAgent;
     agentId: string;
@@ -4737,7 +4756,10 @@ export class AgentManager {
       await this.settleOpenRewind(agent, { judge: false });
       effectivePrompt = await this.maybeAttachEmptySegmentHandoff(agent, prompt);
       this.trackPendingSubmittedPrompt(options, effectivePrompt);
-      const result = await agent.session.startTurn(effectivePrompt, toProviderRunOptions(options));
+      const result = await agent.session.startTurn(
+        effectivePrompt,
+        this.withTurnContextResolver(agent, effectivePrompt, toProviderRunOptions(options)),
+      );
       if (pendingRun.settled) {
         this.clearPendingSubmittedPrompt(options);
         throw new Error(`Agent ${agentId} run was canceled before its turn started`);

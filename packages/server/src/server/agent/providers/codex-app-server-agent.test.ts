@@ -13,6 +13,7 @@ import type {
   AgentClient,
   AgentLaunchContext,
   AgentPermissionRequest,
+  AgentRunOptions,
   AgentSession,
   AgentSessionConfig,
   AgentSlashCommand,
@@ -492,6 +493,85 @@ describe("Codex denied command and file-change approvals", () => {
         }),
       ]);
       appServer.assertNoErrors();
+    } finally {
+      await session.close();
+    }
+  });
+});
+
+describe("Codex per-turn user context", () => {
+  test("adds the resolved context as a trailing text input", async () => {
+    const appServer = createFakeCodexAppServer();
+    const session = new CodexAppServerAgentSession(
+      createConfig({ cwd: "/workspace/project" }),
+      null,
+      createTestLogger(),
+      async () => appServer.child,
+    );
+    try {
+      await session.startTurn("what next", {
+        resolveUserContext: async () => "<recall>a</recall>",
+      });
+      expect(appServer.requests().find((request) => request.method === "turn/start")).toMatchObject(
+        {
+          params: {
+            input: [
+              { type: "text", text: "what next" },
+              { type: "text", text: "<recall>a</recall>" },
+            ],
+          },
+        },
+      );
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("adds no context to a slash command and never asks for it", async () => {
+    let asked = 0;
+    const records = await runPromptFromCustomCodexHome(
+      "/prompts:template go",
+      { template: "expanded $ARGUMENTS" },
+      {
+        resolveUserContext: async () => {
+          asked += 1;
+          return "<recall>a</recall>";
+        },
+      },
+    );
+    const turnStart = records.find((record) => record.method === "turn/start");
+    const params = turnStart?.params as { input: Array<{ text: string }> };
+
+    expect(params.input).toHaveLength(1);
+    expect(asked).toBe(0);
+  });
+
+  test("adds no context to a steer", async () => {
+    let asked = 0;
+    const appServer = createFakeCodexAppServer({
+      "turn/steer": () => ({ turn: { id: "native-A" } }),
+    });
+    const session = new CodexAppServerAgentSession(
+      createConfig({ cwd: "/workspace/project" }),
+      null,
+      createTestLogger(),
+      async () => appServer.child,
+    );
+    try {
+      const { turnId } = await session.startTurn("FIRST");
+      const steer = session.steerActiveTurn("SECOND", {
+        expectedTurnId: turnId,
+        resolveUserContext: async () => {
+          asked += 1;
+          return "<recall>a</recall>";
+        },
+      });
+      appServer.startsTurn({ threadId: "thread-1", turnId: "native-A" });
+      await steer;
+      expect(appServer.requests().find((request) => request.method === "turn/steer")).toMatchObject(
+        { params: { input: [{ type: "text", text: "SECOND" }] } },
+      );
+      expect(asked).toBe(0);
     } finally {
       await session.close();
     }
@@ -1398,9 +1478,10 @@ async function listPromptCommandsFromCustomCodexHome(): Promise<string[]> {
 async function runPromptFromCustomCodexHome(
   prompt: string,
   providerPrompts: Record<string, string> = {},
+  runOptions?: AgentRunOptions,
 ): Promise<CapturedFakeCodexRecord[]> {
   return withCustomCodexProviderHome(async ({ session, readCaptured }) => {
-    await session.startTurn(prompt);
+    await session.startTurn(prompt, runOptions);
     return readCaptured();
   }, providerPrompts);
 }

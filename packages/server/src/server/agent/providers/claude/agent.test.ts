@@ -27,6 +27,7 @@ import { streamSession } from "../test-utils/session-stream-adapter.js";
 import type {
   ImportableProviderSession,
   AgentPromptInput,
+  AgentRunOptions,
   AgentSession,
   AgentTimelineItem,
   AgentStreamEvent,
@@ -1454,7 +1455,10 @@ describe("ClaudeAgentSession features", () => {
     await session.close();
   });
 
-  async function captureSdkUserMessage(prompt: AgentPromptInput): Promise<SDKUserMessage> {
+  async function captureSdkUserMessage(
+    prompt: AgentPromptInput,
+    options?: AgentRunOptions,
+  ): Promise<SDKUserMessage> {
     const { queryFactory, queryMock } = createQueryMock();
     let resolveSent: ((message: SDKUserMessage) => void) | null = null;
     const sent = new Promise<SDKUserMessage>((resolve) => {
@@ -1475,7 +1479,7 @@ describe("ClaudeAgentSession features", () => {
       resolveBinary: async () => "/test/claude/bin",
     }).createSession({ provider: "claude", cwd: process.cwd() });
     try {
-      await session.startTurn(prompt);
+      await session.startTurn(prompt, options);
       return await sent;
     } finally {
       await session.close();
@@ -1543,6 +1547,39 @@ describe("ClaudeAgentSession features", () => {
       { type: "text", text: renderPromptAttachmentAsText(issueAttachment) },
       { type: "text", text: "/hello please" },
     ]);
+  });
+
+  test("adds the resolved per-turn context as a trailing text part", async () => {
+    const message = await captureSdkUserMessage(
+      buildAgentPrompt("please look at this issue", undefined, [issueAttachment]),
+      { resolveUserContext: async () => "<recall>a</recall>" },
+    );
+
+    expect(message.message.content).toEqual([
+      { type: "text", text: "please look at this issue" },
+      { type: "text", text: renderPromptAttachmentAsText(issueAttachment) },
+      { type: "text", text: "<recall>a</recall>" },
+    ]);
+  });
+
+  test("adds no per-turn context to a typed slash command and never asks for it", async () => {
+    let asked = 0;
+    const resolveUserContext = async () => {
+      asked += 1;
+      return "<recall>a</recall>";
+    };
+    const typed = await captureSdkUserMessage("/hello please", { resolveUserContext });
+    const withAttachment = await captureSdkUserMessage(
+      buildAgentPrompt("/hello please", undefined, [issueAttachment]),
+      { resolveUserContext },
+    );
+
+    expect(typed.message.content).toEqual([{ type: "text", text: "/hello please" }]);
+    expect(withAttachment.message.content).toEqual([
+      { type: "text", text: renderPromptAttachmentAsText(issueAttachment) },
+      { type: "text", text: "/hello please" },
+    ]);
+    expect(asked).toBe(0);
   });
 
   test("maps Ultracode to xhigh effort and Claude ultracode settings", async () => {
