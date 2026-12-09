@@ -20,5 +20,8 @@ publish:
 # config's hardened runtime and notarize). The release workflow writes an
 # ad-hoc overlay (identity "-", no notarization, notify-only updates) only for
 # an unsigned test build.
+mac:
+  # The build runner has no Xcode actool; the base .icon document needs Xcode 26.
+  icon: assets/icon.icns
 win:
   verifyUpdateCodeSignature: false
