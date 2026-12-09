@@ -244,6 +244,7 @@ describe("desktop packaging", () => {
     );
 
     expect(appEntitlements).toEqual([
+      "com.apple.security.automation.apple-events",
       "com.apple.security.cs.allow-jit",
       "com.apple.security.device.audio-input",
     ]);
