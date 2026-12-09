@@ -134,6 +134,8 @@ env:
         url: https://gamestudio.mobigame.vn/paseo-desktop-canary
         channel: latest
     mac:
+      # The build runner has no Xcode actool; the base .icon document needs Xcode 26.
+      icon: assets/icon.icns
       identity: "-"
       notarize: false
     win:
