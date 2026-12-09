@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { isNative } from "@/constants/platform";
+import { workspaceDeckRetentionLimit } from "@/constants/resource-budget";
 import type { ActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import {
   areRetainedWorkspaceSelectionListsEqual,
@@ -8,7 +8,6 @@ import {
   orderWorkspaceSelectionsForStableRender,
   reconcileRetainedWorkspaceSelections,
   resolveWorkspaceDeckEntries,
-  resolveWorkspaceDeckRetentionLimit,
   type GridCellRetentionState,
   type RetainedWorkspaceSelection,
 } from "./workspace-deck-retention";
@@ -22,6 +21,9 @@ export function useWorkspaceDeckRetention(input: {
   pinnedForRetention: ActiveWorkspaceSelection[];
   gridCellStates: ReadonlyMap<string, GridCellRetentionState> | undefined;
 }) {
+  // The compiler caches render-time Date.now() without this directive.
+  "use no memo";
+
   const { activeSelection, pinnedForRetention, gridCellStates } = input;
   const pinnedForRetentionRef = useRef(pinnedForRetention);
   pinnedForRetentionRef.current = pinnedForRetention;
@@ -44,7 +46,7 @@ export function useWorkspaceDeckRetention(input: {
         currentEntries: retainedSelections,
         activeSelection,
         now: reconciliationNow,
-        maxMountedWorkspaces: resolveWorkspaceDeckRetentionLimit({ isNative }),
+        maxMountedWorkspaces: workspaceDeckRetentionLimit,
         pinnedSelections: pinnedForRetention,
         gridCellStates,
       }),
@@ -83,7 +85,7 @@ export function useWorkspaceDeckRetention(input: {
           currentEntries: current,
           activeSelection,
           now: Date.now(),
-          maxMountedWorkspaces: resolveWorkspaceDeckRetentionLimit({ isNative }),
+          maxMountedWorkspaces: workspaceDeckRetentionLimit,
           pinnedSelections: pinnedForRetentionRef.current,
           gridCellStates: gridCellStatesRef.current,
         }),

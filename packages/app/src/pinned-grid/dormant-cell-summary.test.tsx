@@ -15,6 +15,7 @@ const SERVER_ID = "server-1";
 const WORKSPACE_ID = "workspace-a";
 const SOURCE_ID = `${SERVER_ID}:${WORKSPACE_ID}`;
 const RECT = { x: 0, y: 0, width: 100, height: 100 };
+const COLLAPSED_RECT = { ...RECT, height: 0 };
 const focusCell = () => true;
 
 describe("DormantCellSummary", () => {
@@ -68,7 +69,7 @@ describe("DormantCellSummary", () => {
           <DormantCellSummary
             serverId={SERVER_ID}
             workspaceId={WORKSPACE_ID}
-            rect={{ ...RECT, height: 0 }}
+            rect={COLLAPSED_RECT}
             onFocusCell={focusCell}
           />
         </QueryClientProvider>,

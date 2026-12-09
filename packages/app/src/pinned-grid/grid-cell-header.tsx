@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import { Maximize2, Minimize2 } from "lucide-react-native";
+import Maximize2 from "lucide-react-native/icons/maximize-2";
+import Minimize2 from "lucide-react-native/icons/minimize-2";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { HeaderToggleButton } from "@/components/headers/header-toggle-button";
 import { SidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
@@ -8,7 +9,7 @@ import {
   iconButtonChromeGlyphSize,
   mutedIconColorMapping,
 } from "@/components/ui/icon-button-chrome";
-import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
+import { useShortcutKeys } from "@/keyboard";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { useWorkspaceGridCell } from "./grid-cell-context";
 
@@ -28,7 +29,8 @@ export function WorkspaceHeaderSidebarToggle(): ReactElement | null {
 export function GridCellMaximizeButton(): ReactElement | null {
   const { t } = useTranslation();
   const cell = useWorkspaceGridCell();
-  const shortcutKeys = useShortcutKeys("toggle-cell-maximize")?.[0] ?? NO_SHORTCUT_KEYS;
+  const shortcutKeys =
+    useShortcutKeys("paseo/workspace.cell.maximize.toggle")?.[0] ?? NO_SHORTCUT_KEYS;
   if (!cell) {
     return null;
   }

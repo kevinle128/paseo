@@ -5,7 +5,11 @@ import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { PluginSourceKind } from "@getpaseo/protocol/fork-plugin-source";
 import type { PluginListItem } from "@getpaseo/protocol/messages";
-import type { PluginListing } from "@getpaseo/protocol/plugin-registry";
+import {
+  pluginReviewNoteCount,
+  type PluginListing,
+  type PluginListingDetail,
+} from "@getpaseo/protocol/plugin-registry";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
 import { SettingsCard, SettingsRow } from "@/components/settings";
 import { Alert } from "@/components/ui/alert";
@@ -25,7 +29,12 @@ const SOURCE_SUBJECT = "source";
 
 /** What the sheet installs: a directory listing, or a source the user types. */
 export type InstallTarget =
-  | { kind: "listing"; listing: PluginListing; source?: PluginSourceKind }
+  | {
+      kind: "listing";
+      listing: PluginListing;
+      detail?: PluginListingDetail;
+      source?: PluginSourceKind;
+    }
   | { kind: "source" };
 
 export function useHostLabel(serverId: string): string {
@@ -38,6 +47,11 @@ export function useHostLabel(serverId: string): string {
  * unsandboxed on the host. A listing install closes the sheet and reports on the listing's row; an
  * install from source has no row, so the sheet stays open until it finishes.
  */
+function listingReviewNoteCount(target: InstallTarget): number {
+  if (target.kind !== "listing") return 0;
+  return pluginReviewNoteCount(target.listing, target.detail);
+}
+
 export function InstallPluginSheet({
   serverId,
   target,
@@ -174,6 +188,15 @@ export function InstallPluginSheet({
             />
           </Field>
         )}
+        {listingReviewNoteCount(target) > 0 ? (
+          <Alert
+            size="sm"
+            variant="warning"
+            title={t("settings.plugins.gallery.install.reviewNotesWarning", {
+              count: listingReviewNoteCount(target),
+            })}
+          />
+        ) : null}
         <Alert
           size="sm"
           variant="warning"

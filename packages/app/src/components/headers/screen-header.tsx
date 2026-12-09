@@ -11,7 +11,7 @@ import {
   useIsCompactFormFactor,
 } from "@/constants/layout";
 import { WindowChromeSafeArea } from "@/utils/desktop-window";
-import { TitlebarDragRegion } from "@/components/desktop/titlebar-drag-region";
+import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface";
 import { isWeb } from "@/constants/platform";
 import { useWorkspaceGridCell } from "@/pinned-grid/grid-cell-context";
 import {
@@ -84,16 +84,18 @@ export function ScreenHeader({
   return (
     <ComposerDockBackground style={headerStyle} testID="composer-dock-header">
       <View ref={innerRef} style={innerStyle}>
-        <WindowChromeSafeArea
-          placement="inline"
-          horizontalPadding={baseHorizontalPadding}
-          onLayout={onRowLayout}
-          style={rowStyle}
-        >
-          {gridCell ? null : <TitlebarDragRegion />}
-          <View style={leftCombinedStyle}>{left}</View>
-          <View style={rightCombinedStyle}>{right}</View>
-        </WindowChromeSafeArea>
+        {/* A grid cell header is not a window drag area: its drag reorders the grid. */}
+        <TitlebarDragSurface style={styles.dragSurface} draggable={gridCell === null}>
+          <WindowChromeSafeArea
+            placement="inline"
+            horizontalPadding={baseHorizontalPadding}
+            onLayout={onRowLayout}
+            style={rowStyle}
+          >
+            <View style={leftCombinedStyle}>{left}</View>
+            <View style={rightCombinedStyle}>{right}</View>
+          </WindowChromeSafeArea>
+        </TitlebarDragSurface>
       </View>
     </ComposerDockBackground>
   );
@@ -107,6 +109,9 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: `color-mix(in srgb, ${theme.colors.accent} 10%, ${theme.colors.surface0})`,
   },
   inner: {},
+  dragSurface: {
+    position: "relative",
+  },
   row: {
     position: "relative",
     height: {

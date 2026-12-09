@@ -1,754 +1,1749 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { tmpdir } from "node:os";
+import { runAcpProvider } from "@getpaseo/plugin/server/acp";
+import type { ProviderEvent } from "@getpaseo/plugin/server/provider";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  PROVIDER_CAPABILITIES,
-  ProviderEventSchema,
-  type ProviderConnection,
-  type ProviderContent,
-  type ProviderEvent,
-  type ProviderInput,
-  type ProviderLaunch,
-  type ProviderPersistence,
-  type ProviderSessionConfig,
-} from "@getpaseo/plugin/server/provider";
 import { createAntigravityProvider } from "./provider.js";
 
-const temporary: string[] = [];
-const connections: ProviderConnection[] = [];
-const fake = fileURLToPath(new URL("../test/agy.mjs", import.meta.url));
-const provider = createAntigravityProvider();
+const directories: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(connections.splice(0).map((connection) => connection.close()));
-  await Promise.all(
-    temporary.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
 });
 
-async function harness(env: Record<string, string> = {}) {
-  const cwd = await mkdtemp(path.join(os.tmpdir(), "antigravity-test-"));
-  temporary.push(cwd);
-  const log = path.join(cwd, "argv.ndjson");
-  const launch: ProviderLaunch = {
-    command: process.execPath,
-    args: [fake, "--launch-prefix"],
-    env: { AGY_TEST_LOG: log, ...env },
-  };
-  const connection = await provider.connect({
-    versions: [1],
-    capabilities: PROVIDER_CAPABILITIES,
-    launch,
-  });
-  connections.push(connection);
-  const events: ProviderEvent[] = [];
-  connection.onEvent((event) => {
-    ProviderEventSchema.parse(event);
-    events.push(event);
-  });
-  async function wait(predicate: (event: ProviderEvent) => boolean, timeout = 5000) {
-    await expect.poll(() => events.some(predicate), { timeout, interval: 10 }).toBe(true);
-    const event = events.find(predicate);
-    if (!event) throw new Error("Expected event missing");
-    return event;
-  }
-  async function request(input: ProviderInput, timeout?: number) {
-    await connection.send(input);
-    if ("requestId" in input) {
-      await wait(
-        (event) =>
-          "requestId" in event &&
-          event.requestId === input.requestId &&
-          (event.type === "request.completed" ||
-            event.type === "request.failed" ||
-            event.type === "session.ready" ||
-            event.type === "catalog" ||
-            event.type === "sessions"),
-        timeout,
-      );
-    }
-  }
-  async function open(
-    options: {
-      restored?: ProviderPersistence;
-      history?: "replay" | "skip";
-      sessionId?: string;
-      config?: Partial<ProviderSessionConfig>;
-    } = {},
-  ) {
-    const sessionId = options.sessionId ?? "s";
-    await request({
-      type: "session.open",
-      requestId: `open-${events.length}`,
-      sessionId,
-      persistence: options.restored,
-      history: options.history ?? "replay",
-      config: {
-        cwd,
-        env: { AGY_SESSION_VALUE: "session-overlay" },
-        settings: {},
-        mcpServers: {},
-        persist: true,
-        systemPrompt: "SYSTEM PREFIX",
-        ...options.config,
-      },
-    });
-  }
-  async function message(content: ProviderContent[], sessionId = "s") {
-    const clientMessageId = `prompt-${events.length}`;
-    await connection.send({
-      type: "session.prompt",
-      sessionId,
-      prompt: {
-        clientMessageId,
-        delivery: "auto",
-        input: { type: "message", content },
-      },
-    });
-    await wait(
-      (event) =>
-        event.type === "session.prompt_result" && event.clientMessageId === clientMessageId,
-    );
-    return clientMessageId;
-  }
-  function prompt(text: string, sessionId = "s") {
-    return message([{ type: "text", text }], sessionId);
-  }
-  async function completed(clientMessageId: string) {
-    const result = events.find(
-      (event) =>
-        event.type === "session.prompt_result" && event.clientMessageId === clientMessageId,
-    );
-    if (!result || result.type !== "session.prompt_result" || result.result.type !== "turn") {
-      throw new Error("Prompt was not admitted");
-    }
-    const turnId = result.result.turnId;
-    return wait(
-      (event) =>
-        event.type === "session.turn" && event.turnId === turnId && event.state !== "started",
-    );
-  }
-  async function records() {
-    return (await readFile(log, "utf8"))
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
-  }
-  function persistence(sessionId = "s") {
-    const opened = events.findLast(
-      (event) => event.type === "session.opened" && event.sessionId === sessionId,
-    );
-    if (!opened || opened.type !== "session.opened" || !opened.persistence) {
-      throw new Error("Missing persistence");
-    }
-    return opened.persistence;
-  }
+async function launchAgent(source: string) {
+  const directory = await mkdtemp(path.join(tmpdir(), "paseo-antigravity-acp-"));
+  directories.push(directory);
+  const executable = path.join(directory, "agy.cjs");
+  await writeFile(executable, source);
   return {
-    connection,
-    events,
-    launch,
-    cwd,
-    wait,
-    request,
-    open,
-    prompt,
-    message,
-    completed,
-    records,
-    persistence,
+    directory,
+    executable,
+    launch: {
+      command: process.execPath,
+      args: [executable, "acp"],
+      env: { CAPTURE: path.join(directory, "requests.ndjson") },
+    },
   };
 }
 
-it("publishes a monochrome, theme-aware provider icon", async () => {
-  const icon = await readFile(new URL("../icon.svg", import.meta.url), "utf8");
-  expect(icon).toContain('viewBox="0 0 24 24"');
-  expect(icon).toContain('fill="currentColor"');
-  expect(icon).not.toMatch(/#[\da-f]{3,8}\b|rgba?\(|hsla?\(|url\(/i);
-  expect(icon).not.toMatch(/<(?:style|mask|defs|linearGradient|radialGradient)\b|\bid=/i);
-  expect([...icon.matchAll(/\b(?:fill|stroke)="([^"]+)"/g)].map((match) => match[1])).toEqual([
-    "currentColor",
-  ]);
+it("uses clean agy acp command without --disable-telemetry and on_demand catalog refresh", () => {
+  const provider = createAntigravityProvider();
+  expect(provider.command).toEqual(["agy", "acp"]);
+  expect(provider.catalogRefresh).toBe("on_demand");
 });
 
-describe("status and catalog discovery", () => {
-  it("reports missing, old, unauthenticated and ACP-capable launches", async () => {
-    expect(await provider.status?.({})).toMatchObject({
-      available: false,
-      diagnostic: expect.stringContaining("agy not found"),
-    });
-    const missing = await harness();
-    expect(
-      await provider.status?.({
-        launch: { ...missing.launch, command: path.join(missing.cwd, "missing-agy") },
-      }),
-    ).toMatchObject({ available: false, diagnostic: expect.stringContaining("ENOENT") });
-
-    const old = await harness({ AGY_TEST_VERSION: "1.5.14" });
-    expect(await provider.status?.({ launch: old.launch })).toMatchObject({
-      available: false,
-      diagnostic: expect.stringContaining("1.5.15"),
-    });
-
-    const unauthenticated = await harness({ AGY_TEST_AUTH: "missing" });
-    expect(await provider.status?.({ launch: unauthenticated.launch })).toEqual({
-      available: false,
-      diagnostic: "Antigravity authentication failed. Run `agy` and sign in, then retry.",
-    });
-
-    for (const version of ["1.5.15", "1.5.18", "1.6.0"]) {
-      const ok = await harness({ AGY_TEST_VERSION: version });
-      expect(await provider.status?.({ launch: ok.launch })).toEqual({ available: true });
-    }
+it("does not reuse a catalog cached before its modes carried permissionTier and icons", async () => {
+  const { launch } = await launchAgent("");
+  const options = { scope: "global" as const, force: false, launch };
+  const unclassified = runAcpProvider({
+    id: "antigravity",
+    label: "Antigravity",
+    command: ["agy", "acp"],
   });
-
-  it("normalizes bare `agy` command overrides to `agy acp` in catalog cache keys", async () => {
-    const h = await harness();
-    const withoutAcp = await provider.getCatalogCacheKey?.({ scope: "global", launch: h.launch });
-    const withAcp = await provider.getCatalogCacheKey?.({
-      scope: "workspace",
-      cwd: h.cwd,
-      launch: { ...h.launch, args: [...h.launch.args, "acp"] },
-    });
-    expect(withoutAcp).toMatch(/^[a-f0-9]{64}$/);
-    expect(withAcp).toBe(withoutAcp);
-    expect(
-      await provider.getCatalogCacheKey?.({
-        scope: "global",
-        launch: { ...h.launch, env: { ...h.launch.env, HOME: "different" } },
-      }),
-    ).not.toBe(withoutAcp);
-  });
-
-  it("enriches catalog models with per-family thinking options/aliases and exposes interactive + full-access modes", async () => {
-    const h = await harness();
-    await h.request({ type: "catalog", requestId: "cat-1", cwd: h.cwd });
-    const catalogEvent = h.events.find((event) => event.type === "catalog");
-    if (!catalogEvent || catalogEvent.type !== "catalog") throw new Error("Missing catalog");
-
-    const neon = catalogEvent.catalog.models.find((m) => m.id === "gemini-4-neon");
-    expect(neon).toMatchObject({
-      id: "gemini-4-neon",
-      label: "Gemini 4 Neon",
-      defaultThinkingOptionId: "high",
-      thinkingOptions: [
-        { id: "low", label: "Low" },
-        { id: "medium", label: "Medium" },
-        { id: "high", label: "High" },
-        { id: "xhigh", label: "Extra" },
-      ],
-      aliases: [
-        "gemini-4-neon-low",
-        "gemini-4-neon-medium",
-        "gemini-4-neon-high",
-        "gemini-4-neon-xhigh",
-      ],
-    });
-    const flash = catalogEvent.catalog.models.find((m) => m.id === "gemini-3.8-flash");
-    expect(flash?.defaultThinkingOptionId).toBe("high");
-    const claude = catalogEvent.catalog.models.find((m) => m.id === "claude-sonnet-4-6");
-    expect(claude?.thinkingOptions).toEqual([]);
-    expect(claude?.defaultThinkingOptionId).toBeUndefined();
-    expect(catalogEvent.catalog.defaultThinkingOption).toBeUndefined();
-
-    expect(catalogEvent.catalog.modes.map((m) => m.id)).toEqual([
-      "default",
-      "accept-edits",
-      "plan",
-      "full-access",
-    ]);
-    expect(catalogEvent.catalog.modes.find((m) => m.id === "full-access")).toMatchObject({
-      label: "Full access",
-      icon: "ShieldOff",
-      colorTier: "dangerous",
-      isUnattended: true,
-    });
-  });
+  const baseKey = await unclassified.getCatalogCacheKey!(options);
+  const key = await createAntigravityProvider().getCatalogCacheKey!(options);
+  expect(key).toBeDefined();
+  expect(key).not.toBe(baseKey);
+  expect(key).not.toBe(`mode-tiers:2:${baseKey}`);
+  expect(await createAntigravityProvider().getCatalogCacheKey!(options)).toBe(key);
 });
 
-describe("sessions, persistence and history replay", () => {
-  it("opens over ACP, forwards systemPrompt via _meta.antigravity, streams commands/images/usage and lists sessions", async () => {
-    const h = await harness();
-    expect(h.connection.capabilities).toEqual(
-      expect.arrayContaining([
-        "prompt.message",
-        "prompt.command",
-        "prompt.image",
-        "session.configure",
-        "session.list",
-        "session.persistence",
-        "permission",
-      ]),
-    );
-    await h.open();
-    expect(h.events).toContainEqual(
-      expect.objectContaining({
-        type: "session.commands",
-        commands: expect.arrayContaining([expect.objectContaining({ name: "compact" })]),
-      }),
-    );
-
-    const id = await h.message([
-      { type: "text", text: "Describe image" },
-      { type: "image", data: "aW1hZ2U=", mimeType: "image/png" },
-    ]);
-    await h.completed(id);
-
-    expect(h.events).toContainEqual(
-      expect.objectContaining({
-        type: "timeline.item",
-        item: expect.objectContaining({ type: "assistant_message", text: "ACP_HELLO\n" }),
-      }),
-    );
-    expect(h.events).toContainEqual(
-      expect.objectContaining({
-        type: "session.usage",
-        usage: { inputTokens: 500, outputTokens: 20, cachedInputTokens: 100 },
-      }),
-    );
-
-    const records = await h.records();
-    expect(
-      records.some((entry) => entry.args?.includes("acp") && entry.env === "session-overlay"),
-    ).toBe(true);
-    const newReq = records.find((entry) => entry.rpc?.method === "session/new")?.rpc;
-    expect(newReq?.params?._meta).toMatchObject({
-      antigravity: { systemPrompt: { append: "SYSTEM PREFIX" } },
+it("decorates discovered and session modes with explicit permissionTier, icons, and neutral colorTier on auto", async () => {
+  const { directory, launch } = await launchAgent(`
+    const { createInterface } = require("node:readline");
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    const configOptions = [
+      { id: "model", name: "Model", category: "model", type: "select", currentValue: "gemini",
+        options: [{ value: "gemini", name: "Gemini" }] },
+      { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default",
+        options: [
+          { value: "default", name: "Default" },
+          { value: "plan", name: "Plan" },
+          { value: "accept-edits", name: "Accept Edits" },
+          { value: "auto", name: "Auto" },
+          { value: "unknown-future", name: "Unknown Future" },
+        ] },
+    ];
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method } = JSON.parse(line);
+      if (method === "initialize") send({ id, result: { protocolVersion: 1 } });
+      else if (method === "session/new") {
+        send({ id, result: { sessionId: "native", configOptions } });
+        send({ method: "session/update", params: { sessionId: "native", update: {
+          sessionUpdate: "available_commands_update", availableCommands: [] } } });
+      } else if (method === "session/close") {
+        send({ id, result: {} });
+      }
     });
-    const promptReq = records.find((entry) => entry.rpc?.method === "session/prompt")?.rpc;
-    expect(promptReq?.params?.prompt).toEqual([
-      { type: "text", text: "Describe image" },
-      { type: "image", data: "aW1hZ2U=", mimeType: "image/png" },
-    ]);
-
-    await h.request({ type: "sessions", requestId: "list-1", cwd: h.cwd });
-    expect(h.events.find((event) => event.type === "sessions")).toMatchObject({
-      sessions: [
-        expect.objectContaining({
-          persistence: {
-            version: 1,
-            data: { sessionId: "b641b567-784e-4580-a4bb-a9d2ef171691" },
-          },
-          title: "task này đến đâu rồi ?",
-        }),
-      ],
-    });
+  `);
+  const connection = await createAntigravityProvider().connect({
+    launch,
+    versions: [1],
+    capabilities: ["session.configure"],
   });
-
-  it("replays full session history on resume and migrates legacy conversationId + model-effort + full-access", async () => {
-    const h = await harness();
-    await h.open({
-      restored: {
-        version: 1,
-        data: { conversationId: "b641b567-784e-4580-a4bb-a9d2ef171691" },
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  const assertDecoratedModes = (modes: readonly unknown[]) => {
+    expect(modes).toEqual([
+      { id: "default", label: "Default", permissionTier: "safe", icon: "Shield" },
+      { id: "plan", label: "Plan", permissionTier: "safe", icon: "ShieldEllipsis" },
+      { id: "accept-edits", label: "Accept Edits", permissionTier: "moderate", icon: "ShieldPlus" },
+      {
+        id: "auto",
+        label: "Auto",
+        permissionTier: "dangerous",
+        isUnattended: false,
+        icon: "ShieldAlert",
       },
-      history: "replay",
-      config: {
-        model: "gemini-4-neon-medium",
-        mode: "full-access",
+      { id: "unknown-future", label: "Unknown Future" },
+      {
+        id: "full-access",
+        label: "Full access",
+        description: "Approve tool requests without asking.",
+        icon: "ShieldOff",
+        colorTier: "dangerous",
+        permissionTier: "dangerous",
+        isUnattended: true,
       },
-    });
-
-    expect(h.persistence()).toEqual({
-      version: 1,
-      data: { sessionId: "b641b567-784e-4580-a4bb-a9d2ef171691" },
-    });
-
-    const timelineItems = h.events
-      .filter(
-        (event): event is Extract<ProviderEvent, { type: "timeline.item" }> =>
-          event.type === "timeline.item",
-      )
-      .map((event) => event.item);
-
-    expect(timelineItems).toEqual([
-      expect.objectContaining({ type: "user_message", text: "task này đến đâu rồi ?" }),
-      expect.objectContaining({ type: "reasoning", text: "Checking repository status." }),
-      expect.objectContaining({
-        type: "tool_call",
-        name: "run_command",
-        status: "completed",
-        detail: { type: "shell", command: "git status -sb", output: "## main\n", exitCode: 0 },
-      }),
-      expect.objectContaining({
-        type: "assistant_message",
-        text: "PR #7 đã merge và đang chạy ổn định.",
-      }),
     ]);
-
-    const latestConfig = h.events.findLast((event) => event.type === "session.config");
-    expect(latestConfig).toMatchObject({
-      type: "session.config",
-      config: {
-        model: "gemini-4-neon",
-        thinkingOption: "medium",
-        mode: "full-access",
-      },
-    });
-  });
-
-  it("maps read, write, edit, shell and subagent tool calls into rich Paseo timeline details", async () => {
-    const h = await harness();
-    await h.open();
-    await h.completed(await h.prompt("TOOLS"));
-
-    const tools = h.events
-      .filter(
-        (event): event is Extract<ProviderEvent, { type: "timeline.item" }> =>
-          event.type === "timeline.item" && event.item.type === "tool_call",
+  };
+  try {
+    await connection.send({ type: "catalog", requestId: "catalog", cwd: directory });
+    await expect
+      .poll(() =>
+        events.find((event) => event.type === "catalog" || event.type === "request.failed"),
       )
-      .map((event) => event.item);
+      .toMatchObject({ type: "catalog" });
+    const catalogEvent = events.find((event) => event.type === "catalog");
+    if (catalogEvent?.type !== "catalog") throw new Error("Expected catalog event");
+    assertDecoratedModes(catalogEvent.catalog.modes);
 
-    expect(tools).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          name: "read_file",
-          detail: { type: "read", filePath: "/repo/README.md", content: "# README\n" },
-        }),
-        expect.objectContaining({
-          name: "read_file",
-          detail: { type: "read", filePath: "/repo/LOC.md", content: "loc" },
-        }),
-        expect.objectContaining({
-          name: "write_to_file",
-          detail: { type: "write", filePath: "/repo/notes.md", content: "notes" },
-        }),
-        expect.objectContaining({
-          name: "write_file",
-          detail: { type: "write", filePath: "/repo/empty.txt", content: "" },
-        }),
-        expect.objectContaining({
-          id: "tool-write-streaming",
-          name: "write_to_file",
-          status: "running",
-          detail: { type: "unknown", input: {}, output: null },
-        }),
-        expect.objectContaining({
-          id: "tool-write-streaming",
-          name: "write_to_file",
-          status: "completed",
-          detail: { type: "write", filePath: "/repo/streamed.md", content: "streamed" },
-        }),
-        expect.objectContaining({
-          name: "multi_replace_file_content",
-          detail: {
-            type: "edit",
-            filePath: "/repo/src/app.ts",
-            oldString: "removedLine\n...\noldCode",
-            newString: "\n...\nnewCode",
-          },
-        }),
-        expect.objectContaining({
-          name: "run_command",
-          detail: { type: "shell", command: "printf ACP_SHELL", output: "ACP_SHELL", exitCode: 0 },
-        }),
-        expect.objectContaining({
-          name: "invoke_subagent",
-          detail: {
-            type: "sub_agent",
-            subAgentType: "research",
-            description: "Check ACP docs",
-            childSessionId: "b6f02329-7415-49a7-a9a9-1cd09e898d26",
-            log: "",
-          },
-        }),
-        expect.objectContaining({
-          name: "invoke_subagent",
-          detail: {
-            type: "sub_agent",
-            subAgentType: "research",
-            description: "Check live output",
-            childSessionId: "c7f02329-7415-49a7-a9a9-1cd09e898d99",
-            log: "file:///tmp/subagent.log",
-          },
-        }),
-      ]),
-    );
-  });
-
-  it("surfaces permissions in default mode, auto-approves tool permissions in full-access, and still forwards chooser questions", async () => {
-    const h = await harness();
-    await h.open({ config: { mode: "default" } });
-
-    const permTurn = await h.prompt("PERMISSION");
-    const permEvent = await h.wait((event) => event.type === "session.permission");
-    if (permEvent.type !== "session.permission") throw new Error("Expected permission event");
-    await h.connection.send({
-      type: "session.permission",
-      sessionId: "s",
-      permissionId: permEvent.request.id,
-      response: { behavior: "allow", selectedActionId: "allow" },
-    });
-    await h.completed(permTurn);
-    expect(h.events).toContainEqual(
-      expect.objectContaining({
-        type: "timeline.item",
-        item: expect.objectContaining({ type: "assistant_message", text: "APPROVED" }),
-      }),
-    );
-
-    // Switch live to full-access: tool permissions auto-approve silently, chooser questions still prompt.
-    const eventsBeforeFull = h.events.length;
-    await h.request({
-      type: "session.configure",
-      requestId: "cfg-full",
-      sessionId: "s",
-      changes: { mode: "full-access" },
-    });
-    expect(h.events.slice(eventsBeforeFull)).toContainEqual(
-      expect.objectContaining({
-        type: "session.config",
-        config: expect.objectContaining({ mode: "full-access" }),
-      }),
-    );
-
-    const autoTurn = await h.prompt("PERMISSION");
-    await h.completed(autoTurn);
-    expect(
-      h.events.slice(eventsBeforeFull).filter((event) => event.type === "session.permission"),
-    ).toEqual([]);
-
-    const chooserStart = h.events.length;
-    const chooserTurn = await h.prompt("CHOOSER");
-    const chooserEvent = await h.wait(
-      (event) => h.events.indexOf(event) >= chooserStart && event.type === "session.permission",
-    );
-    if (chooserEvent.type !== "session.permission") throw new Error("Expected chooser permission");
-    await h.connection.send({
-      type: "session.permission",
-      sessionId: "s",
-      permissionId: chooserEvent.request.id,
-      response: { behavior: "allow", selectedActionId: "option_b" },
-    });
-    await h.completed(chooserTurn);
-    expect(h.events.slice(chooserStart)).toContainEqual(
-      expect.objectContaining({
-        type: "timeline.item",
-        item: expect.objectContaining({ type: "assistant_message", text: "PICKED:option_b" }),
-      }),
-    );
-
-    // Failed configure preserves full-access state.
-    await h.request({
-      type: "session.configure",
-      requestId: "cfg-bad",
-      sessionId: "s",
-      changes: { mode: "plan", model: "nonexistent-model" },
-    });
-    expect(h.events).toContainEqual(
-      expect.objectContaining({ type: "request.failed", requestId: "cfg-bad" }),
-    );
-    const afterBad = h.events.length;
-    await h.completed(await h.prompt("PERMISSION"));
-    expect(h.events.slice(afterBad).filter((event) => event.type === "session.permission")).toEqual(
-      [],
-    );
-
-    // Hyphenated allow-once is preferred over allow-always.
-    const hyphenStart = h.events.length;
-    await h.completed(await h.prompt("PERMISSION_HYPHEN"));
-    expect(h.events.slice(hyphenStart)).toContainEqual(
-      expect.objectContaining({
-        type: "timeline.item",
-        item: expect.objectContaining({ type: "assistant_message", text: "SELECTED:allow-once" }),
-      }),
-    );
-
-    // Duplicate session.open rejection does not strip full-access from the live session.
-    await expect(
-      h.connection.send({
-        type: "session.open",
-        requestId: "dup-open",
-        sessionId: "s",
-        history: "skip",
-        config: {
-          cwd: h.cwd,
-          env: {},
-          settings: {},
-          mcpServers: {},
-          persist: true,
-          mode: "full-access",
-        },
-      }),
-    ).rejects.toThrow("Session already exists");
-    const afterDup = h.events.length;
-    await h.completed(await h.prompt("PERMISSION"));
-    expect(h.events.slice(afterDup).filter((event) => event.type === "session.permission")).toEqual(
-      [],
-    );
-
-    // Leaving full-access for accept-edits restores interactive permission prompts.
-    const leaveStart = h.events.length;
-    await h.request({
-      type: "session.configure",
-      requestId: "cfg-accept-edits",
-      sessionId: "s",
-      changes: { mode: "accept-edits" },
-    });
-    expect(h.events.slice(leaveStart)).toContainEqual(
-      expect.objectContaining({
-        type: "session.config",
-        config: expect.objectContaining({ mode: "accept-edits" }),
-      }),
-    );
-    const afterLeave = h.events.length;
-    const interactiveTurn = await h.prompt("PERMISSION");
-    const interactivePerm = await h.wait(
-      (event) => h.events.indexOf(event) >= afterLeave && event.type === "session.permission",
-    );
-    if (interactivePerm.type !== "session.permission") throw new Error("Expected permission event");
-    await h.connection.send({
-      type: "session.permission",
-      sessionId: "s",
-      permissionId: interactivePerm.request.id,
-      response: { behavior: "allow", selectedActionId: "allow" },
-    });
-    await h.completed(interactiveTurn);
-  });
-
-  it("handles pipelined configures, invalid persistence payloads, and closed-connection sends", async () => {
-    const h = await harness();
-    await h.open({ config: { mode: "default" } });
-
-    // Pipelined configures: first switches to full-access, second switches back to accept-edits.
-    const pipeStart = h.events.length;
-    await h.connection.send({
-      type: "session.configure",
-      requestId: "pipe-1",
-      sessionId: "s",
-      changes: { mode: "full-access" },
-    });
-    await h.connection.send({
-      type: "session.configure",
-      requestId: "pipe-2",
-      sessionId: "s",
-      changes: { mode: "accept-edits" },
-    });
-    await h.wait((event) => event.type === "request.completed" && event.requestId === "pipe-2");
-    const pipeModes = h.events
-      .slice(pipeStart)
-      .filter(
-        (event): event is Extract<ProviderEvent, { type: "session.config" }> =>
-          event.type === "session.config",
-      )
-      .map((event) => event.config.mode);
-    expect(pipeModes).toEqual(["full-access", "accept-edits"]);
-
-    // Failed pipelined full-access configure followed by a no-op configure must not promote accept-edits to full-access.
-    const failedPipeStart = h.events.length;
-    await h.connection.send({
-      type: "session.configure",
-      requestId: "pipe-fail",
-      sessionId: "s",
-      changes: { mode: "full-access", model: "nonexistent-model" },
-    });
-    await h.connection.send({
-      type: "session.configure",
-      requestId: "pipe-noop",
-      sessionId: "s",
-      changes: {},
-    });
-    await h.wait((event) => event.type === "request.completed" && event.requestId === "pipe-noop");
-    expect(h.events.slice(failedPipeStart)).toContainEqual(
-      expect.objectContaining({ type: "request.failed", requestId: "pipe-fail" }),
-    );
-    const failedPipeModes = h.events
-      .slice(failedPipeStart)
-      .filter(
-        (event): event is Extract<ProviderEvent, { type: "session.config" }> =>
-          event.type === "session.config",
-      )
-      .map((event) => event.config.mode);
-    expect(failedPipeModes).toEqual(["accept-edits"]);
-
-    const permAfterFailedPipeStart = h.events.length;
-    const permTurn = await h.prompt("PERMISSION");
-    const permEvent = await h.wait(
-      (event) =>
-        h.events.indexOf(event) >= permAfterFailedPipeStart && event.type === "session.permission",
-    );
-    if (permEvent.type !== "session.permission") throw new Error("Expected permission event");
-    await h.connection.send({
-      type: "session.permission",
-      sessionId: "s",
-      permissionId: permEvent.request.id,
-      response: { behavior: "allow", selectedActionId: "allow" },
-    });
-    await h.completed(permTurn);
-
-    // Concurrent duplicate session.open rejects while the first open is still in-flight.
-    const openInput = {
-      type: "session.open" as const,
-      sessionId: "s-concurrent-dup",
-      history: "skip" as const,
-      config: { cwd: h.cwd, env: {}, settings: {}, mcpServers: {}, persist: true },
-    };
-    await h.connection.send({ ...openInput, requestId: "dup-race-1" });
-    await expect(h.connection.send({ ...openInput, requestId: "dup-race-2" })).rejects.toThrow(
-      "Session already exists: s-concurrent-dup",
-    );
-    await h.wait((event) => event.type === "session.ready" && event.requestId === "dup-race-1");
-    expect(
-      h.events.filter(
-        (event) => event.type === "session.opened" && event.sessionId === "s-concurrent-dup",
-      ),
-    ).toHaveLength(1);
-
-    // Malformed persistence on an open connection emits request.failed.
-    await h.request({
+    await connection.send({
       type: "session.open",
-      requestId: "bad-persist",
-      sessionId: "s-bad-persist",
-      persistence: { version: 2, data: {} },
-      history: "replay",
-      config: { cwd: h.cwd, env: {}, settings: {}, mcpServers: {}, persist: true },
+      requestId: "open",
+      sessionId: "test",
+      history: "skip",
+      config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: false },
     });
-    expect(h.events).toContainEqual(
-      expect.objectContaining({ type: "request.failed", requestId: "bad-persist" }),
-    );
+    await expect
+      .poll(() =>
+        events.find((event) => event.type === "session.config" || event.type === "request.failed"),
+      )
+      .toMatchObject({ type: "session.config" });
+    const configEvent = events.find((event) => event.type === "session.config");
+    if (configEvent?.type !== "session.config") throw new Error("Expected session.config event");
+    assertDecoratedModes(configEvent.config.modes);
+  } finally {
+    await connection.close();
+  }
+});
 
-    // Closed connection rejects session.open (even with invalid persistence) and catalog immediately.
-    await h.connection.close();
-    await expect(
-      h.connection.send({
-        type: "session.open",
-        requestId: "closed-open",
-        sessionId: "s-closed",
-        persistence: { version: 2, data: {} },
-        history: "skip",
-        config: { cwd: h.cwd, env: {}, settings: {}, mcpServers: {}, persist: true },
-      }),
-    ).rejects.toThrow("ACP provider connection is closed");
-    await expect(
-      h.connection.send({ type: "catalog", requestId: "closed-cat", cwd: h.cwd }),
-    ).rejects.toThrow("ACP provider connection is closed");
+it("rejects agy versions older than 1.5.1 without spawning agy acp", async () => {
+  const { launch } = await launchAgent(`
+    const { appendFileSync } = require("node:fs");
+    appendFileSync(process.env.CAPTURE, JSON.stringify(process.argv.slice(2)) + "\\n");
+    if (process.argv.includes("acp")) process.exit(1);
+    if (process.argv.includes("--version")) console.log("1.5.0");
+  `);
+  const provider = createAntigravityProvider();
+  expect(await provider.status!({ launch })).toEqual({
+    available: false,
+    diagnostic: [
+      "Antigravity CLI 1.5.0 is older than 1.5.1. Update Antigravity CLI to 1.5.1 or later (earlier versions restrict model access for ACP clients).",
+      "SSH session: no",
+      "Sign-in: can differ from agy over SSH",
+    ].join("\n"),
+  });
+  const invocations = (await readFile(launch.env.CAPTURE, "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as string[]);
+  expect(invocations).toHaveLength(1);
+  expect(invocations[0]).toContain("--version");
+  expect(invocations[0]).not.toContain("acp");
+});
+
+it("memoizes agy --version by binary stat across repeated status() checks", async () => {
+  const { executable, launch } = await launchAgent(`
+    const { appendFileSync } = require("node:fs");
+    appendFileSync(process.env.CAPTURE, JSON.stringify(process.argv.slice(2)) + "\\n");
+    if (process.argv.includes("--version")) console.log("1.5.18");
+  `);
+  const provider = createAntigravityProvider();
+  expect(await provider.status!({ launch })).toMatchObject({ available: true });
+  expect(await provider.status!({ launch })).toMatchObject({ available: true });
+  const beforeModify = (await readFile(launch.env.CAPTURE, "utf8")).trim().split("\n");
+  expect(beforeModify).toHaveLength(1);
+
+  // Modifying the binary invalidates the stat-keyed memoization.
+  await writeFile(
+    executable,
+    `
+    const { appendFileSync } = require("node:fs");
+    appendFileSync(process.env.CAPTURE, JSON.stringify(process.argv.slice(2)) + "\\n");
+    if (process.argv.includes("--version")) console.log("1.5.0");
+  `,
+  );
+  expect(await provider.status!({ launch })).toMatchObject({
+    available: false,
+    diagnostic: expect.stringContaining("1.5.0 is older than 1.5.1"),
+  });
+  const afterModify = (await readFile(launch.env.CAPTURE, "utf8")).trim().split("\n");
+  expect(afterModify).toHaveLength(2);
+});
+
+const versionedCliAgent = `
+  if (process.argv.includes("--version")) {
+    console.log("1.5.18");
+    process.exit(0);
+  }
+  process.exit(1);
+`;
+
+describe("diagnostic", () => {
+  it("says agy runs outside an SSH session when the daemon has no SSH variables", async () => {
+    const { launch } = await launchAgent(versionedCliAgent);
+    expect(await createAntigravityProvider().status!({ launch })).toEqual({
+      available: true,
+      diagnostic: "SSH session: no\nSign-in: can differ from agy over SSH",
+    });
   });
 
-  it("cancels an in-flight turn cleanly via session/cancel", async () => {
-    const h = await harness();
-    await h.open();
-    const messageId = await h.prompt("HANG");
-    await h.wait(
-      (event) => event.type === "timeline.item" && event.item.type === "assistant_message",
-    );
-    await h.request({ type: "session.interrupt", requestId: "stop-1", sessionId: "s" });
-    expect(await h.completed(messageId)).toMatchObject({ state: "canceled" });
+  it.each(["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"])(
+    "says agy runs in an SSH session when the daemon has %s",
+    async (variable) => {
+      const { launch } = await launchAgent(versionedCliAgent);
+      const env = { ...launch.env, [variable]: "set" };
+      expect(await createAntigravityProvider().status!({ launch: { ...launch, env } })).toEqual({
+        available: true,
+        diagnostic: `SSH session: yes (${variable})\nSign-in: can differ from agy outside SSH`,
+      });
+    },
+  );
+
+  it("says whether agy runs in an SSH session when --version fails", async () => {
+    const { launch } = await launchAgent(`process.exit(1);`);
+    const env = { ...launch.env, SSH_CONNECTION: "set" };
+    expect(await createAntigravityProvider().status!({ launch: { ...launch, env } })).toEqual({
+      available: false,
+      diagnostic: [
+        "Antigravity CLI did not report its version. Install Antigravity 1.5.1 or later.",
+        "SSH session: yes (SSH_CONNECTION)",
+        "Sign-in: can differ from agy outside SSH",
+      ].join("\n"),
+    });
   });
 });
 
-it.runIf(process.platform === "win32")(
-  "launches an Antigravity command shim for probes and ACP sessions",
-  async () => {
-    const h = await harness();
-    const shim = path.join(h.cwd, "agy launcher.cmd");
-    await writeFile(shim, `@echo off\r\n"${process.execPath}" "${fake}" %*\r\n`);
-    h.launch.command = shim;
-    h.launch.args = ["--launch-prefix"];
-    expect(await provider.status!({ launch: h.launch })).toEqual({ available: true });
-    await h.open();
-    expect(await h.wait((event) => event.type === "session.opened")).toMatchObject({
-      sessionId: "s",
+it("publishes Antigravity skills separately from built-in commands", async () => {
+  const { directory, launch } = await launchAgent(`
+    const { createInterface } = require("node:readline");
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method } = JSON.parse(line);
+      if (method === "initialize") {
+        send({ id, result: { protocolVersion: 1 } });
+      }
+      if (method === "session/new") {
+        send({ id, result: { sessionId: "native", modes: {
+          currentModeId: "default", availableModes: [{ id: "default", name: "Default" }],
+        } } });
+        send({ method: "session/update", params: { sessionId: "native", update: {
+          sessionUpdate: "available_commands_update",
+          availableCommands: ["goal", "compact", "schedule", "browser", "plan", "grill-me",
+            "teamwork", "learn", "boost", "agy-customizations", "antigravity-guide", "diagnose"]
+            .map(name => ({ name, description: name })),
+        } } });
+      }
     });
+  `);
+  const connection = await createAntigravityProvider().connect({
+    launch,
+    versions: [1],
+    capabilities: [],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "new",
+      sessionId: "test",
+      history: "skip",
+      config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: false },
+    });
+    await expect
+      .poll(() =>
+        events.find(
+          (event) => event.type === "session.commands" || event.type === "request.failed",
+        ),
+      )
+      .toMatchObject({ type: "session.commands" });
+    await expect
+      .poll(() => events.find((event) => event.type === "session.commands")?.commands)
+      .toEqual([
+        ...[
+          "goal",
+          "compact",
+          "schedule",
+          "browser",
+          "plan",
+          "grill-me",
+          "teamwork",
+          "learn",
+          "boost",
+        ].map((name) => ({ name, description: name, kind: "command" })),
+        ...["agy-customizations", "antigravity-guide", "diagnose"].map((name) => ({
+          name,
+          description: name,
+          kind: "skill",
+        })),
+      ]);
+  } finally {
+    await connection.close();
+  }
+});
+
+it.each([true, false])(
+  "loads a saved stream-JSON session with ACP system prompt support %s",
+  async (supportsSystemPrompt) => {
+    const { directory, launch } = await launchAgent(`
+      if (process.argv.includes("--version")) {
+        console.log("1.5.18");
+        process.exit(0);
+      }
+      const { appendFileSync } = require("node:fs");
+      const { createInterface } = require("node:readline");
+      const configOptions = [
+        { id: "model", name: "Model", category: "model", type: "select", currentValue: "gemini-4-neon",
+          options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }, { value: "gemini-3.8-flash", name: "Gemini 3.8 Flash" }, { value: "gemini-4-neon-high", name: "Gemini 4 Neon High" }] },
+        { id: "thought_level", name: "Thinking", category: "thought_level", type: "select", currentValue: "low",
+          options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }] },
+        { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "accept-edits",
+          options: [{ value: "default", name: "Default" }, { value: "accept-edits", name: "Accept edits" }] },
+      ];
+      const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+      createInterface({ input: process.stdin }).on("line", (line) => {
+        appendFileSync(process.env.CAPTURE, line + "\\n");
+        const { id, method, params } = JSON.parse(line);
+        switch (method) {
+          case "initialize":
+            send({ id, result: { protocolVersion: 1, agentCapabilities: {
+              loadSession: true,
+              _meta: { antigravity: { systemPrompt: { append: ${supportsSystemPrompt} } } },
+            } } });
+            break;
+          case "session/load":
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Saved reply" },
+            } } });
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "tool_call", toolCallId: "write", name: "write_file", title: "File notes.txt",
+              status: "completed", kind: "edit", rawInput: { Path: "/repo/notes.txt", Content: "hello" },
+            } } });
+            send({ id, result: { configOptions } });
+            break;
+          case "session/set_config_option":
+            configOptions.find(option => option.id === params.configId).currentValue = params.value;
+            send({ id, result: { configOptions } });
+            break;
+          case "session/close":
+            send({ id, result: {} });
+            break;
+        }
+      });
+    `);
+    const provider = createAntigravityProvider();
+    expect(await provider.status!({ launch })).toMatchObject({ available: true });
+    const connection = await provider.connect({
+      launch,
+      clientInfo: { name: "paseo", title: "Paseo", version: "0.17.5" },
+      versions: [1],
+      capabilities: ["session.configure", "session.persistence"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    try {
+      await connection.send({
+        type: "session.open",
+        requestId: "restore",
+        sessionId: "test",
+        history: "replay",
+        persistence: { version: 1, data: { conversationId: "saved-conversation" } },
+        config: {
+          cwd: directory,
+          model: "gemini-3.8-flash-high",
+          mode: "full-access",
+          systemPrompt: "A test system instruction",
+          env: {},
+          mcpServers: {},
+          settings: {},
+          persist: true,
+        },
+      });
+      await expect
+        .poll(
+          () =>
+            events.find(
+              (event) => event.type === "session.ready" || event.type === "request.failed",
+            ),
+          { timeout: 3_000 },
+        )
+        .toMatchObject({ type: "session.ready" });
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "session.opened",
+          persistence: { version: 1, data: { sessionId: "saved-conversation" } },
+        }),
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "timeline.item",
+          item: expect.objectContaining({ type: "assistant_message", text: "Saved reply" }),
+        }),
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "session.config",
+          config: expect.objectContaining({
+            mode: "full-access",
+            modes: expect.arrayContaining([
+              expect.objectContaining({ id: "full-access", isUnattended: true }),
+            ]),
+            model: "gemini-3.8-flash",
+            thinkingOption: "high",
+          }),
+        }),
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "timeline.item",
+          item: expect.objectContaining({
+            type: "tool_call",
+            detail: { type: "write", filePath: "/repo/notes.txt", content: "hello" },
+          }),
+        }),
+      );
+      await connection.send({
+        type: "session.configure",
+        requestId: "native-model",
+        sessionId: "test",
+        changes: { model: "gemini-4-neon-high" },
+      });
+      await expect
+        .poll(() =>
+          events.find(
+            (event) =>
+              event.type === "session.config" && event.config.model === "gemini-4-neon-high",
+          ),
+        )
+        .toBeDefined();
+      const requests = (await readFile(launch.env.CAPTURE, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      const initialize = requests.find((request) => request.method === "initialize");
+      expect(initialize.params.clientInfo).toEqual({
+        name: "paseo",
+        title: "Paseo",
+        version: "0.17.5",
+      });
+      const load = requests.find((request) => request.method === "session/load");
+      expect(load.params.sessionId).toBe("saved-conversation");
+      expect(load.params._meta).toEqual(
+        supportsSystemPrompt
+          ? { antigravity: { systemPrompt: { append: "A test system instruction" } } }
+          : undefined,
+      );
+    } finally {
+      await connection.close();
+    }
+  },
+);
+
+const completedToolCalls = [
+  {
+    toolCallId: "shell",
+    name: "run_command",
+    kind: "execute",
+    rawInput: {
+      CommandLine: "printf test; exit 7",
+      WaitMsBeforeAsync: 5000,
+      toolSummary: "Run exit code test",
+    },
+    rawOutput: { output: "Command exited with code 7.\n\nCommand output:\ntest", exit_code: 7 },
+  },
+  {
+    toolCallId: "read",
+    name: "read_file",
+    kind: "read",
+    locations: [{ path: "/repo/probe.txt" }],
+    rawInput: { Path: "/repo/probe.txt", StartLine: 2, EndLine: 2 },
+  },
+  {
+    toolCallId: "write",
+    name: "write_file",
+    kind: "edit",
+    locations: [{ path: "/repo/probe.txt" }],
+    rawInput: { Path: "/repo/probe.txt", Content: "alpha\nbeta\ngamma\n", Overwrite: true },
+    rawOutput: {},
+    content: [{ type: "diff", path: "/repo/probe.txt", newText: "alpha\nbeta\ngamma\n" }],
+  },
+  {
+    toolCallId: "edit",
+    name: "edit_file",
+    kind: "edit",
+    locations: [{ path: "/repo/probe.txt" }],
+    rawInput: { Path: "/repo/probe.txt", Target: "beta", Replacement: "delta" },
+    rawOutput: {},
+    content: [
+      {
+        type: "diff",
+        path: "/repo/probe.txt",
+        oldText: "alpha\nbeta\ngamma\n",
+        newText: "alpha\ndelta\ngamma\n",
+      },
+    ],
+  },
+  {
+    toolCallId: "web",
+    name: "search_web",
+    kind: "search",
+    rawInput: { query: "IANA example domains" },
+  },
+  {
+    toolCallId: "paseo",
+    name: "mcp_paseo_send_agent_prompt",
+    kind: "other",
+    rawInput: { agentId: "agent-1", prompt: "Hello", toolSummary: "Send message" },
+  },
+  {
+    toolCallId: "mcp",
+    name: "mcp_local_tools_echo_message",
+    kind: "other",
+    rawInput: { message: "hello", toolSummary: "Echo message hello" },
+  },
+  {
+    toolCallId: "ambiguous",
+    name: "mcp_paseo_get_agent_status",
+    kind: "other",
+    rawInput: { agentId: "agent-1", toolSummary: "Get agent status" },
+  },
+];
+
+it.each(["live", "replay"] as const)(
+  "maps Antigravity tool calls in %s timelines",
+  async (source) => {
+    const { directory, launch } = await launchAgent(`
+    const { createInterface } = require("node:readline");
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    const tools = ${JSON.stringify(completedToolCalls)};
+    const modes = { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }] };
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method, params } = JSON.parse(line);
+      const update = (update) => send({ method: "session/update", params: { sessionId: params.sessionId ?? "agy-session", update } });
+      switch (method) {
+        case "initialize":
+          send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+          break;
+        case "session/new":
+          send({ id, result: { sessionId: "agy-session", modes } });
+          update({ sessionUpdate: "available_commands_update", availableCommands: [] });
+          break;
+        case "session/load":
+        case "session/prompt":
+          for (const { rawOutput, content, ...tool } of tools) {
+            const completed = { status: "completed", rawOutput, content };
+            if (method === "session/load") {
+              update({ sessionUpdate: "tool_call", title: tool.name, ...tool, ...completed });
+            } else {
+              update({ sessionUpdate: "tool_call", title: tool.name, ...tool, status: "in_progress" });
+              update({ sessionUpdate: "tool_call_update", toolCallId: tool.toolCallId, ...completed });
+            }
+          }
+          send({ id, result: method === "session/load" ? { modes } : { stopReason: "end_turn" } });
+          break;
+        case "session/close":
+          send({ id, result: {} });
+          break;
+      }
+    });
+  `);
+    const connection = await createAntigravityProvider().connect({
+      launch,
+      versions: [1],
+      capabilities: ["session.persistence", "prompt.message"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    try {
+      await connection.send({
+        type: "session.open",
+        requestId: "open",
+        sessionId: "test",
+        history: source === "replay" ? "replay" : "skip",
+        persistence:
+          source === "replay" ? { version: 1, data: { sessionId: "agy-session" } } : undefined,
+        config: {
+          cwd: directory,
+          env: {},
+          mcpServers: {
+            paseo_get: { type: "stdio", command: "other-server" },
+            local_tools: { type: "stdio", command: "echo-mcp" },
+          },
+          settings: {},
+          persist: true,
+        },
+      });
+      await expect
+        .poll(
+          () =>
+            events.find(
+              (event) => event.type === "session.ready" || event.type === "request.failed",
+            ),
+          { timeout: 4_000 },
+        )
+        .toMatchObject({ type: "session.ready" });
+      if (source === "live") {
+        await connection.send({
+          type: "session.prompt",
+          sessionId: "test",
+          prompt: {
+            clientMessageId: "exercise-tools",
+            delivery: "auto",
+            input: { type: "message", content: [{ type: "text", text: "Exercise tools" }] },
+          },
+        });
+      }
+      const calls = () =>
+        events.flatMap((event) =>
+          event.type === "timeline.item" && event.item.type === "tool_call" ? [event.item] : [],
+        );
+      await expect
+        .poll(() => calls().filter((call) => call.status === "completed").length)
+        .toBe(completedToolCalls.length);
+      const completed = Object.fromEntries(calls().map((call) => [call.id, call]));
+      expect(completed.shell.detail).toEqual({
+        type: "shell",
+        command: "printf test; exit 7",
+        output: "Command exited with code 7.\n\nCommand output:\ntest",
+        exitCode: 7,
+      });
+      expect(completed.read.detail).toEqual({
+        type: "read",
+        filePath: "/repo/probe.txt",
+        offset: 2,
+        limit: 1,
+      });
+      expect(completed.write.detail).toEqual({
+        type: "write",
+        filePath: "/repo/probe.txt",
+        content: "alpha\nbeta\ngamma\n",
+      });
+      expect(completed.edit.detail).toEqual({
+        type: "edit",
+        filePath: "/repo/probe.txt",
+        oldString: "alpha\nbeta\ngamma\n",
+        newString: "alpha\ndelta\ngamma\n",
+      });
+      expect(completed.web.detail).toEqual({
+        type: "search",
+        toolName: "web_search",
+        query: "IANA example domains",
+      });
+      expect(completed.paseo).toMatchObject({
+        name: "paseo.send_agent_prompt",
+        detail: { type: "unknown", input: { agentId: "agent-1", prompt: "Hello" }, output: null },
+      });
+      expect(completed.paseo.detail).not.toHaveProperty("input.toolSummary");
+      expect(completed.mcp).toMatchObject({
+        name: "local_tools.echo_message",
+        detail: { type: "unknown", input: { message: "hello" }, output: null },
+      });
+      expect(completed.mcp.detail).not.toHaveProperty("input.toolSummary");
+      expect(completed.ambiguous).toMatchObject({
+        name: "mcp_paseo_get_agent_status",
+        detail: { type: "unknown", input: { agentId: "agent-1" }, output: null },
+      });
+      if (source === "live") {
+        expect(calls()).toContainEqual(
+          expect.objectContaining({
+            id: "shell",
+            status: "running",
+            detail: { type: "shell", command: "printf test; exit 7" },
+          }),
+        );
+      }
+    } finally {
+      await connection.close();
+    }
+  },
+);
+
+// agy 1.5.14 lists `thought_level` only for the selected model and omits it for Orchestrator.
+it("offers each model its own thinking options and opens Orchestrator with its default", async () => {
+  const { directory, launch } = await launchAgent(`
+    const { createInterface } = require("node:readline");
+    const levels = (...values) => values.map((value) => ({ value, name: value }));
+    const thinking = {
+      "gemini-4-neon": { currentValue: "high", options: levels("low", "medium", "high", "xhigh") },
+      "gemini-4-carbon": { currentValue: "high", options: levels("low", "medium", "high") },
+      "claude-opus-5-5": { currentValue: "medium", options: levels("low", "medium", "high") },
+    };
+    let model = "gemini-4-neon";
+    const configOptions = () => [
+      { id: "model", name: "Model", category: "model", type: "select", currentValue: model, options: [
+        { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+        { value: "gemini-4-carbon", name: "Gemini 4 Carbon" },
+        { value: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
+        { value: "claude-opus-5-5", name: "Claude Opus 5.5" },
+      ] },
+      ...(thinking[model] ? [{ id: "thought_level", name: "Thinking", category: "thought_level", type: "select", ...thinking[model] }] : []),
+      { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default",
+        options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] },
+    ];
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method, params } = JSON.parse(line);
+      if (method === "initialize") send({ id, result: { protocolVersion: 1, agentCapabilities: {} } });
+      if (method === "session/new") {
+        model = "gemini-4-neon";
+        send({ id, result: { sessionId: "native", configOptions: configOptions() } });
+      }
+      if (method === "session/set_config_option") {
+        if (params.configId === "thought_level" && !thinking[model]) {
+          send({ id, error: { code: -32602, message: "unknown config option" } });
+          return;
+        }
+        if (params.configId === "model") model = params.value;
+        else if (params.configId === "thought_level") thinking[model].currentValue = params.value;
+        send({ id, result: { configOptions: configOptions() } });
+      }
+      if (method === "session/close") send({ id, result: {} });
+    });
+  `);
+  const connection = await createAntigravityProvider().connect({
+    launch,
+    versions: [1],
+    capabilities: ["session.configure"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({ type: "catalog", requestId: "catalog", cwd: directory });
+    await expect
+      .poll(() =>
+        events.find((event) => event.type === "catalog" || event.type === "request.failed"),
+      )
+      .toMatchObject({ type: "catalog" });
+    const catalog = events.find((event) => event.type === "catalog");
+    if (catalog?.type !== "catalog") throw new Error("Expected a catalog");
+    expect(catalog.catalog.defaultMode).toBe("full-access");
+    const thinkingByModel = Object.fromEntries(
+      catalog.catalog.models.map((model) => [
+        model.id,
+        {
+          options: model.thinkingOptions?.map((option) => option.id),
+          default: model.defaultThinkingOptionId,
+        },
+      ]),
+    );
+    expect(thinkingByModel).toEqual({
+      "gemini-4-neon": { options: ["low", "medium", "high", "xhigh"], default: "high" },
+      "gemini-4-carbon": { options: ["low", "medium", "high"], default: "high" },
+      "gemini-pro-orchestrator-neon": { options: [], default: undefined },
+      "claude-opus-5-5": { options: ["low", "medium", "high"], default: "medium" },
+    });
+
+    await connection.send({
+      type: "session.open",
+      requestId: "open",
+      sessionId: "orchestrator",
+      history: "skip",
+      config: {
+        cwd: directory,
+        model: "gemini-pro-orchestrator-neon",
+        mode: "full-access",
+        thinkingOption: thinkingByModel["gemini-pro-orchestrator-neon"]!.default,
+        env: {},
+        mcpServers: {},
+        settings: {},
+        persist: true,
+      },
+    });
+    await expect
+      .poll(
+        () =>
+          events.find(
+            (event) =>
+              (event.type === "session.ready" && event.sessionId === "orchestrator") ||
+              (event.type === "request.failed" && event.requestId === "open"),
+          ),
+        { timeout: 3_000 },
+      )
+      .toMatchObject({ type: "session.ready" });
+  } finally {
+    await connection.close();
+  }
+});
+
+describe("installation", () => {
+  const signal = new AbortController().signal;
+
+  it("reports the version agy prints and links its install docs", async () => {
+    // A real `agy acp --version` starts the ACP server, so the fake refuses it.
+    const { launch } = await launchAgent(`
+      const args = process.argv.slice(2);
+      if (args.includes("acp")) process.exit(1);
+      if (args[0] === "--version") console.log("Antigravity CLI 1.6.2");
+    `);
+    const installation = createAntigravityProvider().installation!;
+    expect(installation.installUrl).toBe("https://antigravity.google/docs/getting-started?tab=cli");
+    expect(installation.update).toBeUndefined();
+    await expect(
+      installation.inspect!({ launch: { ...launch, resolved: true }, signal }),
+    ).resolves.toEqual({
+      status: "installed",
+      version: "1.6.2",
+    });
+  });
+
+  it("is not installed when the executable does not resolve", async () => {
+    const launch = { command: "agy", args: ["acp"], env: {}, resolved: false };
+    await expect(
+      createAntigravityProvider().installation!.inspect!({ launch, signal }),
+    ).resolves.toEqual({ status: "not_installed" });
+  });
+});
+
+it("completes the turn when a recurring schedule stays in progress after end_turn", async () => {
+  const { directory, launch } = await launchAgent(`
+    const { createInterface } = require("node:readline");
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method } = JSON.parse(line);
+      const update = (update) => send({ method: "session/update", params: { sessionId: "agy-session", update } });
+      switch (method) {
+        case "initialize":
+          send({ id, result: { protocolVersion: 1 } });
+          break;
+        case "session/new":
+          send({ id, result: { sessionId: "agy-session", modes: {
+            currentModeId: "default", availableModes: [{ id: "default", name: "Default" }],
+          } } });
+          update({ sessionUpdate: "available_commands_update", availableCommands: [] });
+          break;
+        case "session/prompt": {
+          const args = { CronExpression: "*/15 * * * *", Prompt: "ping" };
+          update({ sessionUpdate: "usage_update", used: 12725, size: 1048576 });
+          update({
+            sessionUpdate: "tool_call", toolCallId: "cron", name: "schedule",
+            args, status: "in_progress", kind: "other", title: "Run schedule", rawInput: args,
+          });
+          update({ sessionUpdate: "usage_update", used: 12915, size: 1048576 });
+          send({ id, result: { stopReason: "end_turn" } });
+          break;
+        }
+        case "session/close":
+          send({ id, result: {} });
+          break;
+      }
+    });
+  `);
+  const connection = await createAntigravityProvider().connect({
+    launch,
+    versions: [1],
+    capabilities: ["prompt.message"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "open",
+      sessionId: "test",
+      history: "skip",
+      config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: false },
+    });
+    await expect
+      .poll(() => events)
+      .toContainEqual(expect.objectContaining({ type: "session.ready", sessionId: "test" }));
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "test",
+      prompt: {
+        clientMessageId: "schedule-turn",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "Schedule a recurring ping" }] },
+      },
+    });
+    await expect
+      .poll(() => events)
+      .toContainEqual(
+        expect.objectContaining({
+          type: "timeline.item",
+          item: expect.objectContaining({ type: "tool_call", id: "cron", status: "running" }),
+        }),
+      );
+    await expect
+      .poll(() => events)
+      .toContainEqual({
+        type: "session.turn",
+        sessionId: "test",
+        turnId: "acp:schedule-turn",
+        state: "completed",
+      });
+  } finally {
+    await connection.close();
+  }
+});
+
+it("keeps a turn open for backgrounded run_command calls but not IsDaemon commands", async () => {
+  const { directory, launch } = await launchAgent(`
+    const { createInterface } = require("node:readline");
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    let turn = 0;
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method, params } = JSON.parse(line);
+      switch (method) {
+        case "initialize":
+          send({ id, result: { protocolVersion: 1, agentCapabilities: {} } });
+          break;
+        case "session/new":
+          send({ id, result: { sessionId: "agy-session", configOptions: [
+            { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default",
+              options: [{ value: "default", name: "Default" }] },
+          ] } });
+          break;
+        case "session/prompt":
+          turn += 1;
+          if (turn === 1) {
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "tool_call", toolCallId: "daemon-1", name: "run_command",
+              title: "Dev server", status: "in_progress", rawInput: { CommandLine: "npm run dev", IsDaemon: true },
+            } } });
+            send({ id, result: { stopReason: "end_turn" } });
+          } else {
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "tool_call", toolCallId: "bg-1", name: "run_command",
+              title: "Background build", status: "in_progress", rawInput: { CommandLine: "sleep 1" },
+            } } });
+            send({ id, result: { stopReason: "end_turn" } });
+            setTimeout(() => {
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "tool_call_update", toolCallId: "bg-1", status: "completed",
+              } } });
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Build finished." },
+              } } });
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "usage_update", used: 50, size: 1000,
+              } } });
+            }, 80);
+          }
+          break;
+        case "session/close":
+          send({ id, result: {} });
+          break;
+      }
+    });
+  `);
+  const provider = createAntigravityProvider();
+  const connection = await provider.connect({
+    launch,
+    versions: [1],
+    capabilities: ["prompt.message"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "open-1",
+      sessionId: "agy-test",
+      history: "skip",
+      config: {
+        cwd: directory,
+        env: {},
+        mcpServers: {},
+        settings: {},
+        persist: false,
+      },
+    });
+    await expect
+      .poll(() => events.find((event) => event.type === "session.ready"), { timeout: 3_000 })
+      .toBeDefined();
+
+    // Turn 1: IsDaemon: true completes immediately on end_turn.
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "agy-test",
+      prompt: {
+        clientMessageId: "daemon-turn",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "start dev server" }] },
+      },
+    });
+    await expect
+      .poll(
+        () =>
+          events.find(
+            (event) =>
+              event.type === "session.turn" &&
+              event.turnId === "acp:daemon-turn" &&
+              event.state === "completed",
+          ),
+        { timeout: 3_000 },
+      )
+      .toBeDefined();
+
+    // Turn 2: non-daemon background command keeps turn open until completion + reply + usage_update.
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "agy-test",
+      prompt: {
+        clientMessageId: "bg-turn",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "run build" }] },
+      },
+    });
+    await expect
+      .poll(
+        () =>
+          events.find(
+            (event) =>
+              event.type === "timeline.item" &&
+              event.item.type === "tool_call" &&
+              event.item.id === "bg-1" &&
+              event.item.status === "running",
+          ),
+        { timeout: 3_000 },
+      )
+      .toBeDefined();
+    expect(
+      events.some(
+        (event) =>
+          event.type === "session.turn" &&
+          event.turnId === "acp:bg-turn" &&
+          event.state === "completed",
+      ),
+    ).toBe(false);
+    await expect
+      .poll(
+        () =>
+          events.find(
+            (event) =>
+              event.type === "session.turn" &&
+              event.turnId === "acp:bg-turn" &&
+              event.state === "completed",
+          ),
+        { timeout: 3_000 },
+      )
+      .toBeDefined();
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "timeline.item",
+        item: expect.objectContaining({ type: "assistant_message", text: "Build finished." }),
+      }),
+    );
+  } finally {
+    await connection.close();
+  }
+});
+
+it("runs a wrapped session as [...wrap, agy, acp] with the session env", async () => {
+  const { directory, launch: fixture } = await launchAgent(`
+    const { createInterface } = require("node:readline");
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method } = JSON.parse(line);
+      if (method === "initialize") send({ id, result: { protocolVersion: 1 } });
+      if (method === "session/new") {
+        send({ id, result: { sessionId: "native", configOptions: [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default", name: "Default" }] }] } });
+        send({ method: "session/update", params: { sessionId: "native", update: { sessionUpdate: "available_commands_update", availableCommands: [] } } });
+      }
+    });
+  `);
+  // Records what it was started with, then runs the rest: the provider's own launch.
+  const launcher = path.join(directory, "launcher.cjs");
+  const record = path.join(directory, "launch.json");
+  await writeFile(
+    launcher,
+    `const { writeFileSync } = require("node:fs");
+const { spawn } = require("node:child_process");
+const [log, command, ...args] = process.argv.slice(2);
+writeFileSync(log, JSON.stringify({ argv: process.argv.slice(2), hook: process.env.HOOK_ENV ?? null }));
+const child = spawn(command, args, { stdio: "inherit" });
+process.on("SIGTERM", () => child.kill("SIGTERM"));
+child.on("exit", (code) => process.exit(code ?? 1));
+`,
+  );
+  const provider = createAntigravityProvider();
+  expect(provider.launchWrap).toBe(true);
+  // The daemon resolves the registration's executable and passes its arguments as declared;
+  // Node running the fake agent stands in for the resolved `agy`.
+  const [executable, ...declaredArgs] = provider.command!;
+  expect(executable).toBe("agy");
+  const agentScript = fixture.args[0]!;
+  const launch = { ...fixture, args: [agentScript, ...declaredArgs] };
+  const connection = await provider.connect({
+    launch,
+    versions: [1],
+    capabilities: ["prompt.message", "session.launch_wrap"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "new",
+      sessionId: "test",
+      history: "skip",
+      config: {
+        cwd: directory,
+        env: { HOOK_ENV: "final" },
+        mcpServers: {},
+        settings: {},
+        persist: false,
+        wrap: [process.execPath, launcher, record],
+      },
+    });
+    await expect
+      .poll(() =>
+        events.find((event) => event.type === "session.ready" || event.type === "request.failed"),
+      )
+      .toMatchObject({ type: "session.ready" });
+    const launched = JSON.parse(await readFile(record, "utf8"));
+    expect(launched).toEqual({
+      argv: [record, process.execPath, agentScript, "acp"],
+      hook: "final",
+    });
+  } finally {
+    await connection.close();
+  }
+});
+
+it("advertises form elicitation and bridges Antigravity ask_question into a question card even in default Full access mode", async () => {
+  const { directory, launch } = await launchAgent(`
+    const { createInterface } = require("node:readline");
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    let clientCapabilities = null;
+    let promptId = null;
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const message = JSON.parse(line);
+      if (message.method === "initialize") {
+        clientCapabilities = message.params.clientCapabilities;
+        send({ id: message.id, result: { protocolVersion: 1 } });
+        return;
+      }
+      if (message.method === "session/new") {
+        send({
+          id: message.id,
+          result: {
+            sessionId: "agy-q",
+            modes: {
+              currentModeId: "default",
+              availableModes: [{ id: "default", name: "Default" }],
+            },
+          },
+        });
+        send({
+          method: "session/update",
+          params: {
+            sessionId: "agy-q",
+            update: { sessionUpdate: "available_commands_update", availableCommands: [] },
+          },
+        });
+        return;
+      }
+      if (message.method === "session/prompt") {
+        promptId = message.id;
+        if (!clientCapabilities?.elicitation?.form) {
+          send({
+            method: "session/update",
+            params: {
+              sessionId: "agy-q",
+              update: {
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text: "- [1] Red\\n- [2] Blue" },
+              },
+            },
+          });
+          send({ id: message.id, result: { stopReason: "end_turn" } });
+          return;
+        }
+        send({
+          method: "session/update",
+          params: {
+            sessionId: "agy-q",
+            update: {
+              sessionUpdate: "tool_call",
+              toolCallId: "ask-1",
+              name: "ask_question",
+              title: "Run ask_question",
+              kind: "other",
+              status: "in_progress",
+              rawInput: {
+                questions: [
+                  { question: "Pick a color:", options: ["Red", "Blue"], is_multi_select: false },
+                ],
+              },
+            },
+          },
+        });
+        send({
+          id: "elicit-1",
+          method: "elicitation/create",
+          params: {
+            sessionId: "agy-q",
+            toolCallId: "ask-1",
+            mode: "form",
+            message: "The agent has a question.",
+            requestedSchema: {
+              type: "object",
+              properties: {
+                q1: {
+                  type: "string",
+                  title: "Pick a color:",
+                  oneOf: [
+                    { const: "1", title: "Red" },
+                    { const: "2", title: "Blue" },
+                  ],
+                },
+                q1_other: {
+                  type: "string",
+                  title: "Other",
+                  description: "Optional free-form answer to: Pick a color:",
+                },
+              },
+            },
+          },
+        });
+        return;
+      }
+      if (message.id === "elicit-1") {
+        send({
+          method: "session/update",
+          params: {
+            sessionId: "agy-q",
+            update: {
+              sessionUpdate: "tool_call_update",
+              toolCallId: "ask-1",
+              status: "completed",
+            },
+          },
+        });
+        send({
+          method: "session/update",
+          params: {
+            sessionId: "agy-q",
+            update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: "Answer: " + JSON.stringify(message.result) },
+            },
+          },
+        });
+        send({ id: promptId, result: { stopReason: "end_turn" } });
+        return;
+      }
+      if (message.method === "session/close") send({ id: message.id, result: {} });
+    });
+  `);
+  const connection = await createAntigravityProvider().connect({
+    launch,
+    versions: [1],
+    capabilities: ["prompt.message", "permission", "session.configure"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "open",
+      sessionId: "test",
+      history: "skip",
+      config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: false },
+    });
+    await expect.poll(() => events.find((event) => event.type === "session.ready")).toBeDefined();
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "test",
+      prompt: {
+        clientMessageId: "ask-turn",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "Ask me a color" }] },
+      },
+    });
+    await expect
+      .poll(() => events.find((event) => event.type === "session.permission"))
+      .toMatchObject({
+        type: "session.permission",
+        request: {
+          name: "ask_question",
+          kind: "question",
+          input: {
+            questions: [
+              expect.objectContaining({
+                header: "Question",
+                question: "Pick a color:",
+                options: [{ label: "Red" }, { label: "Blue" }],
+                allowOther: true,
+                allowEmpty: false,
+                placeholder: "Optional free-form answer to: Pick a color:",
+              }),
+            ],
+          },
+        },
+      });
+    const permission = events.find((event) => event.type === "session.permission");
+    if (permission?.type !== "session.permission") throw new Error("Expected permission");
+    await connection.send({
+      type: "session.permission",
+      sessionId: "test",
+      permissionId: permission.request.id,
+      response: { behavior: "allow", updatedInput: { answers: { Question: "Blue" } } },
+    });
+    await expect
+      .poll(() =>
+        events.find(
+          (event) =>
+            event.type === "session.permission_resolved" &&
+            event.permissionId === permission.request.id,
+        ),
+      )
+      .toBeDefined();
+    await expect
+      .poll(() =>
+        events.find(
+          (event) =>
+            event.type === "timeline.item" &&
+            event.item.type === "assistant_message" &&
+            event.item.text.includes('"q1":"2"'),
+        ),
+      )
+      .toBeDefined();
+    await expect
+      .poll(() =>
+        events.find((event) => event.type === "session.turn" && event.state === "completed"),
+      )
+      .toBeDefined();
+  } finally {
+    await connection.close();
+  }
+});
+
+it("marks a turn failed when agy streams a silent agent executor error and resolves with end_turn", async () => {
+  const { directory, launch } = await launchAgent(`
+    const { createInterface } = require("node:readline");
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    let turn = 0;
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method, params } = JSON.parse(line);
+      switch (method) {
+        case "initialize":
+          send({ id, result: { protocolVersion: 1 } });
+          break;
+        case "session/new":
+          send({ id, result: { sessionId: "native", configOptions: [
+            { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default",
+              options: [{ value: "default", name: "Default" }] },
+          ] } });
+          send({ method: "session/update", params: { sessionId: "native", update: {
+            sessionUpdate: "available_commands_update", availableCommands: [],
+          } } });
+          break;
+        case "session/prompt":
+          turn += 1;
+          if (turn === 1) {
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: "\\n⚠ agent executor error: expected pending tool step at index 67, got status CORTEX_STEP_STATUS_DONE\\n" },
+            } } });
+            send({ id, result: { stopReason: "end_turn" } });
+          } else if (turn === 2) {
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: "Checking files." },
+            } } });
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: "\\n⚠ agent executor error: generating and executing: Error 404, Message: model not exist, Status: NOT_FOUND, Details: []\\n" },
+            } } });
+            send({ id, result: { stopReason: "end_turn" } });
+          } else if (turn === 3) {
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: "\\n⚠ failed to construct executor: plan model not specified; you must specify a valid model\\n" },
+            } } });
+            send({ id, result: { stopReason: "end_turn" } });
+          } else {
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "agent_message_chunk",
+              content: {
+                type: "text",
+                text: "I investigated:\\n⚠ agent executor error: expected pending tool step at index 67, got status CORTEX_STEP_STATUS_DONE\\nRoot cause is fixed.",
+              },
+            } } });
+            send({ id, result: { stopReason: "end_turn" } });
+          }
+          break;
+        case "session/close":
+          send({ id, result: {} });
+          break;
+      }
+    });
+  `);
+  const provider = createAntigravityProvider();
+  const connection = await provider.connect({
+    launch,
+    versions: [1],
+    capabilities: ["prompt.message"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "open-1",
+      sessionId: "agy-exec-err",
+      history: "skip",
+      config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: false },
+    });
+    await expect
+      .poll(() => events.find((event) => event.type === "session.ready"), { timeout: 3_000 })
+      .toBeDefined();
+
+    // Turn 1: standalone executor error chunk -> failed
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "agy-exec-err",
+      prompt: {
+        clientMessageId: "exec-err-1",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "run step" }] },
+      },
+    });
+    await expect
+      .poll(
+        () =>
+          events.find(
+            (event) =>
+              event.type === "session.turn" &&
+              event.turnId === "acp:exec-err-1" &&
+              event.state !== "started",
+          ),
+        { timeout: 3_000 },
+      )
+      .toEqual({
+        type: "session.turn",
+        sessionId: "agy-exec-err",
+        turnId: "acp:exec-err-1",
+        state: "failed",
+        error: {
+          message:
+            "agent executor error: expected pending tool step at index 67, got status CORTEX_STEP_STATUS_DONE",
+        },
+      });
+
+    // Turn 2: prose chunk followed by executor error chunk -> failed
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "agy-exec-err",
+      prompt: {
+        clientMessageId: "exec-err-2",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "stream crash" }] },
+      },
+    });
+    await expect
+      .poll(
+        () =>
+          events.find(
+            (event) =>
+              event.type === "session.turn" &&
+              event.turnId === "acp:exec-err-2" &&
+              event.state !== "started",
+          ),
+        { timeout: 3_000 },
+      )
+      .toEqual({
+        type: "session.turn",
+        sessionId: "agy-exec-err",
+        turnId: "acp:exec-err-2",
+        state: "failed",
+        error: {
+          message:
+            "agent executor error: generating and executing: Error 404, Message: model not exist, Status: NOT_FOUND, Details: []",
+        },
+      });
+
+    // Turn 3: executor construction error chunk -> failed
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "agy-exec-err",
+      prompt: {
+        clientMessageId: "exec-err-3",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "missing model" }] },
+      },
+    });
+    await expect
+      .poll(
+        () =>
+          events.find(
+            (event) =>
+              event.type === "session.turn" &&
+              event.turnId === "acp:exec-err-3" &&
+              event.state !== "started",
+          ),
+        { timeout: 3_000 },
+      )
+      .toEqual({
+        type: "session.turn",
+        sessionId: "agy-exec-err",
+        turnId: "acp:exec-err-3",
+        state: "failed",
+        error: {
+          message:
+            "failed to construct executor: plan model not specified; you must specify a valid model",
+        },
+      });
+
+    // Turn 4: multi-line explanation quoting the error -> completed
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "agy-exec-err",
+      prompt: {
+        clientMessageId: "exec-prose-3",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "explain error" }] },
+      },
+    });
+    await expect
+      .poll(
+        () =>
+          events.find(
+            (event) =>
+              event.type === "session.turn" &&
+              event.turnId === "acp:exec-prose-3" &&
+              event.state !== "started",
+          ),
+        { timeout: 3_000 },
+      )
+      .toEqual({
+        type: "session.turn",
+        sessionId: "agy-exec-err",
+        turnId: "acp:exec-prose-3",
+        state: "completed",
+      });
+  } finally {
+    await connection.close();
+  }
+});
+
+it.each([
+  {
+    scenario: "an error frame without its leading newline",
+    chunks: ["⚠ agent executor error: execution failed"],
+    stopReason: "end_turn",
+    expected: { state: "failed", error: { message: "agent executor error: execution failed" } },
+  },
+  {
+    scenario: "a trailing error frame split across chunks",
+    chunks: ["Checking files.", "\n⚠ agent executor ", "error: execution failed\n"],
+    stopReason: "end_turn",
+    expected: { state: "failed", error: { message: "agent executor error: execution failed" } },
+  },
+  {
+    scenario: "a quoted error that starts its own chunk mid-line",
+    chunks: ["The log said ", "⚠ agent executor error: example only"],
+    stopReason: "end_turn",
+    expected: { state: "completed" },
+  },
+  {
+    scenario: "a reply after the error frame",
+    chunks: ["\n⚠ agent executor error: execution failed\n", "Recovered."],
+    stopReason: "end_turn",
+    expected: { state: "completed" },
+  },
+  {
+    scenario: "a cancelled prompt",
+    chunks: ["\n⚠ agent executor error: execution failed\n"],
+    stopReason: "cancelled",
+    expected: { state: "canceled" },
+  },
+])("settles a prompt with $scenario", async ({ chunks, stopReason, expected }) => {
+  const { directory, launch } = await launchAgent(`
+    const { createInterface } = require("node:readline");
+    const send = (message) => console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method, params } = JSON.parse(line);
+      if (method === "initialize") {
+        send({ id, result: { protocolVersion: 1 } });
+      } else if (method === "session/new") {
+        send({ id, result: { sessionId: "native", configOptions: [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default", name: "Default" }] }] } });
+        send({ method: "session/update", params: { sessionId: "native", update: { sessionUpdate: "available_commands_update", availableCommands: [] } } });
+      } else if (method === "session/prompt") {
+        for (const text of ${JSON.stringify(chunks)}) {
+          send({ method: "session/update", params: { sessionId: params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } } });
+        }
+        send({ id, result: { stopReason: ${JSON.stringify(stopReason)} } });
+      } else if (method === "session/close") {
+        send({ id, result: {} });
+      }
+    });
+  `);
+  const connection = await createAntigravityProvider().connect({
+    launch,
+    versions: [1],
+    capabilities: ["prompt.message"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "open",
+      sessionId: "frame",
+      history: "skip",
+      config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: false },
+    });
+    await expect.poll(() => events.some((event) => event.type === "session.ready")).toBe(true);
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "frame",
+      prompt: {
+        clientMessageId: "prompt",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "go" }] },
+      },
+    });
+    await expect
+      .poll(() =>
+        events.find((event) => event.type === "session.turn" && event.state !== "started"),
+      )
+      .toMatchObject(expected);
+  } finally {
+    await connection.close();
+  }
+});
+
+const childCallId = "277a0473-70f4-44e7-8ba7-2c24228b71df:call_8302772568382536906";
+
+// Replays agy 1.5.21: a subagent's approval-gated run_command is relayed onto the parent session
+// while the parent streams Markdown, splitting a link and a code span.
+const relayingAgent = `
+    const { createInterface } = require("node:readline");
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    const update = (update) => send({ method: "session/update", params: { sessionId: "agy-parent", update } });
+    const child = ${JSON.stringify(childCallId)};
+    let promptId = null;
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const message = JSON.parse(line);
+      if (message.method === "initialize") {
+        send({ id: message.id, result: { protocolVersion: 1 } });
+      } else if (message.method === "session/new") {
+        send({ id: message.id, result: { sessionId: "agy-parent", modes: {
+          currentModeId: "default", availableModes: [{ id: "default", name: "Default" }],
+        } } });
+        update({ sessionUpdate: "available_commands_update", availableCommands: [] });
+      } else if (message.method === "session/prompt") {
+        promptId = message.id;
+        update({ sessionUpdate: "tool_call", toolCallId: "call_14389259621460517779", name: "invoke_subagent",
+          title: "Invoke subagent", kind: "other", status: "in_progress", rawInput: { Prompt: "check host" } });
+        update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Compare against [local.txt](file:///tmp/agy-probe-1" } });
+        update({ sessionUpdate: "tool_call", toolCallId: child, name: "run_command", title: "Run cat /etc/hostname",
+          kind: "execute", status: "pending", rawInput: { CommandLine: "cat /etc/hostname" } });
+        send({ id: "permission-1", method: "session/request_permission", params: {
+          sessionId: "agy-parent",
+          toolCall: { toolCallId: child },
+          options: [
+            { optionId: "allow_once", name: "Allow once", kind: "allow_once" },
+            { optionId: "reject_once", name: "Reject", kind: "reject_once" },
+          ],
+        } });
+      } else if (message.id === "permission-1") {
+        update({ sessionUpdate: "tool_call_update", toolCallId: child, status: "in_progress" });
+        update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "1541/local.txt) after \`SIG" } });
+        update({ sessionUpdate: "tool_call_update", toolCallId: child, status: "completed",
+          rawOutput: { output: "host\\n", exit_code: 0 } });
+        update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "INT\`." } });
+        update({ sessionUpdate: "tool_call_update", toolCallId: "call_14389259621460517779", status: "completed" });
+        send({ id: promptId, result: { stopReason: "end_turn" } });
+      } else if (message.method === "session/set_mode" || message.method === "session/close") {
+        send({ id: message.id, result: {} });
+      }
+    });
+  `;
+
+it.each([
+  { mode: "full-access", asks: false },
+  { mode: "default", asks: true },
+])(
+  "keeps relayed subagent tool calls off the parent timeline in $mode mode",
+  async ({ mode, asks }) => {
+    const { directory, launch } = await launchAgent(relayingAgent);
+    const connection = await createAntigravityProvider().connect({
+      launch,
+      versions: [1],
+      capabilities: ["prompt.message", "permission", "session.configure"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    try {
+      await connection.send({
+        type: "session.open",
+        requestId: "open",
+        sessionId: "parent",
+        history: "skip",
+        config: { cwd: directory, mode, env: {}, mcpServers: {}, settings: {}, persist: false },
+      });
+      await expect.poll(() => events.find((event) => event.type === "session.ready")).toBeDefined();
+      await connection.send({
+        type: "session.prompt",
+        sessionId: "parent",
+        prompt: {
+          clientMessageId: "turn",
+          delivery: "auto",
+          input: { type: "message", content: [{ type: "text", text: "Delegate and explain" }] },
+        },
+      });
+      if (asks) {
+        await expect
+          .poll(() => events.find((event) => event.type === "session.permission"))
+          .toMatchObject({
+            request: { detail: { type: "shell", command: "cat /etc/hostname" } },
+          });
+        const permission = events.find((event) => event.type === "session.permission");
+        if (permission?.type !== "session.permission") throw new Error("Expected permission");
+        await connection.send({
+          type: "session.permission",
+          sessionId: "parent",
+          permissionId: permission.request.id,
+          response: { behavior: "allow" },
+        });
+      }
+      await expect
+        .poll(() =>
+          events.find((event) => event.type === "session.turn" && event.state !== "started"),
+        )
+        .toMatchObject({ state: "completed" });
+
+      expect(events.some((event) => event.type === "session.permission")).toBe(asks);
+      const items = events.flatMap((event) => (event.type === "timeline.item" ? [event.item] : []));
+      const messages = new Map<string, string>();
+      for (const item of items)
+        if (item.type === "assistant_message") messages.set(item.id, item.text);
+      expect([...messages.values()]).toEqual([
+        "Compare against [local.txt](file:///tmp/agy-probe-11541/local.txt) after `SIGINT`.",
+      ]);
+      expect(
+        new Set(items.flatMap((item) => (item.type === "tool_call" ? [item.callId] : []))),
+      ).toEqual(new Set(["call_14389259621460517779"]));
+    } finally {
+      await connection.close();
+    }
   },
 );

@@ -63,7 +63,7 @@ jobs:
       # out main. A test run checks out the commit it was started from, so it
       # uses the scripts of that commit and never pushes. Only the push step
       # gets a token that can write the repository.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ (inputs.test_fork_sha != '' || inputs.test_upstream_sha != '') && github.sha || 'main' }}
           fetch-depth: 0
@@ -337,7 +337,7 @@ jobs:
 
       - name: Setup Node
         if: steps.merge.outputs.changed == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: "npm"
@@ -455,7 +455,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           sparse-checkout: .github/actions
 

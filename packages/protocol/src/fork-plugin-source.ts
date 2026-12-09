@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FORK_SOURCE_PREFIX } from "./fork-plugin-source-prefix.js";
 import { PluginRegistryIdSchema, type PluginRegistryIdentity } from "./plugin-registry.js";
 
 export const PLUGIN_SOURCES = ["paseo", "fork"] as const;
@@ -7,11 +8,7 @@ export type PluginSourceKind = z.infer<typeof PluginSourceKindSchema>;
 
 /** Project site for the fork registry. The path prefix is part of the origin the daemon fetches. */
 export const FORK_PLUGIN_REGISTRY_URL = "https://kevinle128.github.io/paseo-plugins";
-/**
- * Install references use this prefix because `host/owner/slug` addresses the host root and would
- * miss the `/paseo-plugins` path on the project site.
- */
-export const FORK_SOURCE_PREFIX = "fork:";
+export { FORK_SOURCE_PREFIX };
 
 export function parseForkRegistryReference(
   source: string,
