@@ -144,6 +144,7 @@ import {
 import {
   isNotificationOnlyPrompt,
   parseAgentMessage,
+  parseAgentMessages,
   projectAgentMessages,
 } from "./agent-messages/index.js";
 import { isStaleProviderSessionError } from "./stale-provider-session-error.js";
@@ -192,7 +193,7 @@ type TimeoutResult = "completed" | "timed_out";
 /** How settling an open rewind ended: nothing open, retired, abandoned unchanged, or still open. */
 type RewindSettlement = "none" | "retired" | "abandoned" | "open";
 
-function submittedPromptText(prompt: AgentPromptInput): string {
+function untrimmedPromptText(prompt: AgentPromptInput): string {
   if (typeof prompt === "string") {
     return prompt;
   }
@@ -201,8 +202,11 @@ function submittedPromptText(prompt: AgentPromptInput): string {
   }
   return prompt
     .flatMap((block) => (block.type === "text" && !("mimeType" in block) ? [block.text] : []))
-    .join("\n")
-    .trim();
+    .join("\n");
+}
+
+function submittedPromptText(prompt: AgentPromptInput): string {
+  return typeof prompt === "string" ? prompt : untrimmedPromptText(prompt).trim();
 }
 
 function toSerializableAgentConfig(config: AgentSessionConfig): SerializableAgentConfig {
@@ -4718,6 +4722,30 @@ export class AgentManager {
     }
   }
 
+  /**
+   * Lets plugins add context to a typed turn. Internal helpers get none, and neither does a
+   * marked delivery: its marker must stay last, and it is not text a person typed.
+   */
+  private withTurnContextResolver(
+    agent: ActiveManagedAgent,
+    prompt: AgentPromptInput,
+    options: AgentRunOptions | undefined,
+  ): AgentRunOptions | undefined {
+    const lifecycle = this.pluginLifecycle;
+    if (!lifecycle || agent.internal) return options;
+    // Untrimmed: a marked message with an empty body starts with the marker's leading newlines.
+    if (parseAgentMessages(untrimmedPromptText(prompt)) !== null) return options;
+    const promptText = submittedPromptText(prompt);
+    return {
+      ...options,
+      resolveUserContext: () =>
+        lifecycle.turnContext({
+          agent: describeHookAgent({ ...agent, title: agent.config.title }),
+          promptText,
+        }),
+    };
+  }
+
   private async startPendingForegroundTurn(params: {
     agent: ActiveManagedAgent;
     agentId: string;
@@ -4737,7 +4765,10 @@ export class AgentManager {
       await this.settleOpenRewind(agent, { judge: false });
       effectivePrompt = await this.maybeAttachEmptySegmentHandoff(agent, prompt);
       this.trackPendingSubmittedPrompt(options, effectivePrompt);
-      const result = await agent.session.startTurn(effectivePrompt, toProviderRunOptions(options));
+      const result = await agent.session.startTurn(
+        effectivePrompt,
+        this.withTurnContextResolver(agent, prompt, toProviderRunOptions(options)),
+      );
       if (pendingRun.settled) {
         this.clearPendingSubmittedPrompt(options);
         throw new Error(`Agent ${agentId} run was canceled before its turn started`);

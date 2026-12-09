@@ -93,6 +93,7 @@ import {
   type ClaudeProviderOptions,
 } from "./options.js";
 import { renderPromptAttachmentAsText } from "../../prompt-attachments.js";
+import { resolveTurnUserContext } from "../../turn-user-context.js";
 import { discoverClaudeModels, killExitingClaudeModelDiscoveries } from "./model-discovery.js";
 import {
   claudeQuery,
@@ -170,6 +171,7 @@ import {
   type ProviderRefreshContext,
   type ResolveAgentDefaultModeInput,
   type ToolCallDetail,
+  AgentTurnStartCanceledError,
   RewindNotAppliedError,
 } from "../../agent-sdk-types.js";
 import { importSessionFromPersistence } from "../../provider-session-import.js";
@@ -2727,6 +2729,8 @@ class ClaudeAgentSession implements AgentSession {
   private readonly turnNamespace = randomUUID();
   private nextTurnOrdinal = 1;
   private cancelCurrentTurn: (() => void) | null = null;
+  /** A turn start waiting on plugin user context; an interrupt marks it canceled. */
+  private pendingTurnStart: { cancel: () => void } | null = null;
   private cachedRuntimeInfo: AgentRuntimeInfo | null = null;
   private lastOptionsModel: string | null = null;
   private lastRuntimeModel: string | null = null;
@@ -2927,6 +2931,33 @@ class ClaudeAgentSession implements AgentSession {
     if (this.closed) {
       throw new Error("Claude session is closed");
     }
+    if (this.activeForegroundTurnId || this.pendingTurnStart) {
+      throw new Error("A foreground turn is already active");
+    }
+    let userContext: string | undefined;
+    if (!this.hasTypedSlashCommand(prompt)) {
+      // Stop rejects the wait at once, so a slow hook neither holds the start nor blocks the next one.
+      let cancelStart!: () => void;
+      const canceled = new Promise<never>((_, reject) => {
+        cancelStart = () => reject(new AgentTurnStartCanceledError());
+      });
+      const pendingStart = {
+        cancel: () => {
+          if (this.pendingTurnStart === pendingStart) this.pendingTurnStart = null;
+          cancelStart();
+        },
+      };
+      this.pendingTurnStart = pendingStart;
+      try {
+        userContext = await Promise.race([resolveTurnUserContext(options), canceled]);
+      } finally {
+        if (this.pendingTurnStart === pendingStart) this.pendingTurnStart = null;
+      }
+      if (this.closed) {
+        throw new Error("Claude session is closed");
+      }
+    }
+    // Checked again after the wait, so no await sits between this check and the turn id.
     if (this.activeForegroundTurnId) {
       throw new Error("A foreground turn is already active");
     }
@@ -2946,7 +2977,7 @@ class ClaudeAgentSession implements AgentSession {
       this.completeAutonomousTurn();
     }
 
-    const sdkMessage = this.toSdkUserMessage(prompt);
+    const sdkMessage = this.toSdkUserMessage(prompt, userContext);
     const sdkUserMessageId =
       typeof sdkMessage.uuid === "string" && sdkMessage.uuid.length > 0 ? sdkMessage.uuid : null;
     this.rememberRewindUserAnchor(sdkUserMessageId);
@@ -3126,6 +3157,7 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   async interrupt(): Promise<void> {
+    this.pendingTurnStart?.cancel();
     if (this.cancelCurrentTurn) {
       this.cancelCurrentTurn();
       return;
@@ -3615,7 +3647,8 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   async canStopRuntime(): Promise<boolean> {
-    return this.isRuntimeSafeToStop();
+    // A start waiting on plugin context is a foreground turn about to begin.
+    return !this.pendingTurnStart && this.isRuntimeSafeToStop();
   }
 
   private isRuntimeSafeToStop(): boolean {
@@ -4640,7 +4673,18 @@ class ClaudeAgentSession implements AgentSession {
     return result;
   }
 
-  private toSdkUserMessage(prompt: AgentPromptInput): SDKUserMessage {
+  /** Claude Code expands a slash command only as the last block, so nothing may follow one. */
+  private hasTypedSlashCommand(prompt: AgentPromptInput): boolean {
+    if (typeof prompt === "string") return this.parseSlashCommandInput(prompt) !== null;
+    return prompt.some(
+      (chunk) =>
+        chunk.type === "text" &&
+        !("mimeType" in chunk) &&
+        this.parseSlashCommandInput(chunk.text) !== null,
+    );
+  }
+
+  private toSdkUserMessage(prompt: AgentPromptInput, userContext?: string): SDKUserMessage {
     const content: Array<
       | { type: "text"; text: string }
       | {
@@ -4688,6 +4732,7 @@ class ClaudeAgentSession implements AgentSession {
       const [slashCommand] = content.splice(typedSlashCommandIndex, 1);
       content.push(slashCommand);
     }
+    if (userContext) content.push({ type: "text", text: userContext });
 
     const messageId = randomUUID();
     this.rememberUserMessageId(messageId);

@@ -31,7 +31,10 @@ import type {
 import { WorkspaceCreateRequestSchema } from "@getpaseo/protocol/messages";
 import type { PersistedWorkspaceRecord } from "../../workspace-registry.js";
 
-export type PluginWireBeforeRequests = Omit<PluginHookRequests, "agent.open.before"> & {
+export type PluginWireBeforeRequests = Omit<
+  PluginHookRequests,
+  "agent.open.before" | "agent.turn.request"
+> & {
   "agent.open.before": SessionOpenWireRequest;
 };
 
@@ -220,7 +223,17 @@ export interface PluginLifecycle {
     name: Name,
     request: PluginWireBeforeRequests[Name],
   ): Promise<PluginWireBeforeRequests[Name]>;
+  /**
+   * Text plugins append to the end of one turn's user message, or undefined when none does. Never
+   * throws: a plugin that is slow, fails, or answers badly adds nothing.
+   */
+  turnContext(
+    request: PluginHookRequests["agent.turn.request"],
+    options?: { timeoutMs?: number },
+  ): Promise<string | undefined>;
 }
+
+export const turnRequestResultSchema = z.object({ appendUserContext: z.string().optional() });
 
 export function validateBeforeRequest<Name extends keyof PluginWireBeforeRequests>(
   name: Name,
@@ -437,8 +450,10 @@ export class PluginHookHandlers implements PluginLifecycleRegistration {
     const controller = new AbortController();
     this.active.set(id, controller);
     try {
+      if (name === "agent.turn.request")
+        return await this.turnRequest(input, controller.signal, paseo);
       if (Object.hasOwn(beforeSchemas, name)) {
-        const hookName = name as keyof PluginHookRequests;
+        const hookName = name as keyof PluginWireBeforeRequests;
         if (hookName === "agent.open.before") {
           return await this.openSession(input, { paseo, signal: controller.signal });
         }
@@ -470,6 +485,21 @@ export class PluginHookHandlers implements PluginLifecycleRegistration {
     } finally {
       this.active.delete(id);
     }
+  }
+
+  private async turnRequest(
+    input: unknown,
+    signal: AbortSignal,
+    paseo: PluginHookContext["paseo"],
+  ): Promise<{ appendUserContext?: string }> {
+    const parts: string[] = [];
+    for (const handler of this.handlers.get("agent.turn.request") ?? []) {
+      signal.throwIfAborted();
+      const result = await handler({ request: structuredClone(input) }, { paseo, signal });
+      const text = turnRequestResultSchema.parse(result ?? {}).appendUserContext;
+      if (text !== undefined && text.trim() !== "") parts.push(text);
+    }
+    return parts.length > 0 ? { appendUserContext: parts.join("\n\n") } : {};
   }
 
   private async openSession(

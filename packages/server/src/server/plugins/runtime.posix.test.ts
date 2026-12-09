@@ -2456,3 +2456,105 @@ describe("open-hook launch wrap across plugins", () => {
     ).rejects.toThrow(/Plugin zerosub agent.open.before failed: .*cannot change a wrap/u);
   });
 });
+
+describe("agent.turn.request across plugins", () => {
+  interface TurnInput {
+    promptText: string;
+  }
+
+  function createTurnChild(
+    name: string,
+    onHook: (input: TurnInput) => { appendUserContext?: string } | "never" | "error",
+  ) {
+    const child = createReloadChild(name, []);
+    const send = child.send.bind(child);
+    child.send = (message, callback) => {
+      if (message.type === "initialize") {
+        callback?.(null);
+        queueMicrotask(() =>
+          child.emitMessage({
+            type: "ready",
+            methods: [],
+            providers: [],
+            hooks: ["agent.turn.request"],
+          }),
+        );
+        return true;
+      }
+      if (message.type === "hook") {
+        callback?.(null);
+        const { requestId, input } = message as unknown as { requestId: string; input: TurnInput };
+        const output = onHook(input);
+        if (output === "never") return true;
+        queueMicrotask(() =>
+          child.emitMessage(
+            output === "error"
+              ? { type: "error", requestId, error: "boom" }
+              : { type: "result", requestId, output },
+          ),
+        );
+        return true;
+      }
+      return send(message, callback);
+    };
+    return child;
+  }
+
+  const request = {
+    agent: {
+      id: "agent",
+      workspaceId: null,
+      parentAgentId: null,
+      provider: "codex",
+      cwd: "/project",
+      title: null,
+      background: false,
+      metadata: {},
+    },
+    promptText: "what next",
+  };
+
+  async function runtimeWith(children: ReturnType<typeof createTurnChild>[]) {
+    const queue = [...children];
+    const runtime = createTestRuntime({ spawnChild: () => queue.shift()! as never });
+    for (const id of ["a-plugin", "b-plugin"].slice(0, children.length)) {
+      await runtime.startPlugin(id, await createPlugin(id, "export default {}"));
+    }
+    return runtime;
+  }
+
+  it("returns the context of every plugin in id order, joined by a blank line", async () => {
+    const runtime = await runtimeWith([
+      createTurnChild("a-plugin", (input) => ({ appendUserContext: `a:${input.promptText}` })),
+      createTurnChild("b-plugin", () => ({ appendUserContext: "b" })),
+    ]);
+    try {
+      await expect(runtime.turnContext(request)).resolves.toBe("a:what next\n\nb");
+    } finally {
+      await runtime.stopAll();
+    }
+  });
+
+  it("returns no context when a plugin does not answer within the budget", async () => {
+    const runtime = await runtimeWith([
+      createTurnChild("a-plugin", () => "never"),
+      createTurnChild("b-plugin", () => ({ appendUserContext: "b" })),
+    ]);
+    try {
+      const started = Date.now();
+      await expect(runtime.turnContext(request, { timeoutMs: 50 })).resolves.toBe("b");
+      expect(Date.now() - started).toBeLessThan(2_000);
+    } finally {
+      await runtime.stopAll();
+    }
+  });
+
+  it("returns no context when a plugin fails", async () => {
+    const runtime = await runtimeWith([createTurnChild("a-plugin", () => "error")]);
+    try {
+      await expect(runtime.turnContext(request)).resolves.toBeUndefined();
+    } finally {
+      await runtime.stopAll();
+    }
+  });
+});

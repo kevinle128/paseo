@@ -27,12 +27,14 @@ import { streamSession } from "../test-utils/session-stream-adapter.js";
 import type {
   ImportableProviderSession,
   AgentPromptInput,
+  AgentRunOptions,
   AgentSession,
   AgentTimelineItem,
   AgentStreamEvent,
 } from "../../agent-sdk-types.js";
 import type { AgentAttachment } from "@getpaseo/protocol/messages";
 import { buildAgentPrompt, renderPromptAttachmentAsText } from "../../prompt-attachments.js";
+import { AgentTurnStartCanceledError } from "../../agent-sdk-types.js";
 import { applyProviderOptionsPatch } from "../../option-controls.js";
 import { mergeProviderOptions } from "../../provider-options.js";
 
@@ -1454,7 +1456,10 @@ describe("ClaudeAgentSession features", () => {
     await session.close();
   });
 
-  async function captureSdkUserMessage(prompt: AgentPromptInput): Promise<SDKUserMessage> {
+  async function captureSdkUserMessage(
+    prompt: AgentPromptInput,
+    options?: AgentRunOptions,
+  ): Promise<SDKUserMessage> {
     const { queryFactory, queryMock } = createQueryMock();
     let resolveSent: ((message: SDKUserMessage) => void) | null = null;
     const sent = new Promise<SDKUserMessage>((resolve) => {
@@ -1475,7 +1480,7 @@ describe("ClaudeAgentSession features", () => {
       resolveBinary: async () => "/test/claude/bin",
     }).createSession({ provider: "claude", cwd: process.cwd() });
     try {
-      await session.startTurn(prompt);
+      await session.startTurn(prompt, options);
       return await sent;
     } finally {
       await session.close();
@@ -1543,6 +1548,83 @@ describe("ClaudeAgentSession features", () => {
       { type: "text", text: renderPromptAttachmentAsText(issueAttachment) },
       { type: "text", text: "/hello please" },
     ]);
+  });
+
+  test("adds the resolved per-turn context as a trailing text part", async () => {
+    const message = await captureSdkUserMessage(
+      buildAgentPrompt("please look at this issue", undefined, [issueAttachment]),
+      { resolveUserContext: async () => "<recall>a</recall>" },
+    );
+
+    expect(message.message.content).toEqual([
+      { type: "text", text: "please look at this issue" },
+      { type: "text", text: renderPromptAttachmentAsText(issueAttachment) },
+      { type: "text", text: "<recall>a</recall>" },
+    ]);
+  });
+
+  test("adds no per-turn context to a typed slash command and never asks for it", async () => {
+    let asked = 0;
+    const resolveUserContext = async () => {
+      asked += 1;
+      return "<recall>a</recall>";
+    };
+    const typed = await captureSdkUserMessage("/hello please", { resolveUserContext });
+    const withAttachment = await captureSdkUserMessage(
+      buildAgentPrompt("/hello please", undefined, [issueAttachment]),
+      { resolveUserContext },
+    );
+
+    expect(typed.message.content).toEqual([{ type: "text", text: "/hello please" }]);
+    expect(withAttachment.message.content).toEqual([
+      { type: "text", text: renderPromptAttachmentAsText(issueAttachment) },
+      { type: "text", text: "/hello please" },
+    ]);
+    expect(asked).toBe(0);
+  });
+
+  test("cancels a turn start interrupted while it waits for per-turn context", async () => {
+    const { queryFactory, queryMock } = createQueryMock();
+    const sent: SDKUserMessage[] = [];
+    queryFactory.mockImplementation((input: { prompt: AsyncIterable<SDKUserMessage> }) => {
+      void (async () => {
+        for await (const message of input.prompt) sent.push(message);
+      })();
+      return queryMock;
+    });
+    const session = await new ClaudeAgentClient({
+      logger,
+      queryFactory,
+      resolveBinary: async () => "/test/claude/bin",
+    }).createSession({ provider: "claude", cwd: process.cwd() });
+    let release!: (value: string) => void;
+    let asked!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    try {
+      const start = session.startTurn("hello", {
+        resolveUserContext: () =>
+          new Promise<string>((resolve) => {
+            release = resolve;
+            asked();
+          }),
+      });
+      await waiting;
+      await expect(session.startTurn("again")).rejects.toThrow(
+        "A foreground turn is already active",
+      );
+      expect(await session.canStopRuntime!()).toBe(false);
+      await session.interrupt();
+      // Stop rejects the start without waiting for the hook.
+      await expect(start).rejects.toBeInstanceOf(AgentTurnStartCanceledError);
+      expect(await session.canStopRuntime!()).toBe(true);
+      release("<recall>a</recall>");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(sent).toEqual([]);
+    } finally {
+      await session.close();
+    }
   });
 
   test("maps Ultracode to xhigh effort and Claude ultracode settings", async () => {

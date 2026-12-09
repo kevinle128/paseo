@@ -73,7 +73,11 @@ import type {
   AgentClientDiagnosticContext,
   ConversationRewindCut,
 } from "./agent-sdk-types.js";
-import { RewindAppliedError, RewindNotAppliedError } from "./agent-sdk-types.js";
+import {
+  AgentTurnStartCanceledError,
+  RewindAppliedError,
+  RewindNotAppliedError,
+} from "./agent-sdk-types.js";
 import {
   resolveProviderLaunch,
   checkProviderLaunchAvailable,
@@ -83,6 +87,7 @@ import {
 } from "./provider-launch-config.js";
 import { ImportedHistory } from "./provider-session-import.js";
 import { readPluginOptionState } from "./plugin-provider-options.js";
+import { resolveTurnUserContext } from "./turn-user-context.js";
 import {
   buildCommandResolutionDiagnosticRows,
   formatProviderDiagnostic,
@@ -1524,6 +1529,8 @@ class PluginAgentSession implements AgentSession {
   /** While `applyOptions` waits on the plugin, its `session.config` answers that call. */
   private applyingOptions = false;
   private currentTurnId: string | null = null;
+  /** Turn starts waiting on plugin user context, before their prompt reaches the provider. */
+  private readonly pendingStarts = new Set<{ cancel: () => void }>();
   private closed = false;
   private closePromise: Promise<void> | null = null;
   private heldDuringClose: AgentStreamEvent[] | null = null;
@@ -1608,10 +1615,18 @@ class PluginAgentSession implements AgentSession {
   ): Promise<{ turnId: string }> {
     this.assertReplayComplete();
     const clientMessageId = options.clientMessageId ?? randomUUID();
+    const mapped = mapPromptInput(prompt, this.bridge.commands);
+    const userContext =
+      mapped.type === "message" ? await this.resolveUserContextBeforeStart(options) : undefined;
+    // The session may have closed during the wait; its provider would never answer the prompt.
+    if (this.closed || this.closePromise) throw new StaleProviderSessionError(this.id);
     const result = await this.bridge.prompt({
       clientMessageId,
       delivery: "auto",
-      input: mapPromptInput(prompt, this.bridge.commands),
+      input:
+        mapped.type === "message" && userContext
+          ? { ...mapped, content: [...mapped.content, { type: "text", text: userContext }] }
+          : mapped,
       ...(options.outputSchema === undefined
         ? {}
         : { outputSchema: toJsonValue(options.outputSchema, "output schema") }),
@@ -1623,6 +1638,28 @@ class PluginAgentSession implements AgentSession {
     this.publish({ type: "turn_started", provider: this.provider, turnId });
     this.publish({ type: "turn_completed", provider: this.provider, turnId });
     return { turnId };
+  }
+
+  /** An interrupt during the wait cancels the start, so the provider never gets the prompt. */
+  private async resolveUserContextBeforeStart(
+    options: AgentRunOptions,
+  ): Promise<string | undefined> {
+    let cancelStart!: () => void;
+    const canceled = new Promise<never>((_, reject) => {
+      cancelStart = () => reject(new AgentTurnStartCanceledError());
+    });
+    const pendingStart = {
+      cancel: () => {
+        this.pendingStarts.delete(pendingStart);
+        cancelStart();
+      },
+    };
+    this.pendingStarts.add(pendingStart);
+    try {
+      return await Promise.race([resolveTurnUserContext(options), canceled]);
+    } finally {
+      this.pendingStarts.delete(pendingStart);
+    }
   }
 
   /** Offered only when the provider negotiated prompt.steer, so callers can ask before steering. */
@@ -1664,7 +1701,7 @@ class PluginAgentSession implements AgentSession {
 
   get canStopRuntime(): (() => Promise<boolean>) | undefined {
     if (!this.bridge.negotiatedCapabilities.includes("session.can_stop_runtime")) return undefined;
-    return () => this.bridge.canStopRuntime();
+    return async () => (this.pendingStarts.size > 0 ? false : this.bridge.canStopRuntime());
   }
 
   async getRuntimeInfo() {
@@ -1717,6 +1754,7 @@ class PluginAgentSession implements AgentSession {
   }
 
   async interrupt(): Promise<void> {
+    for (const pendingStart of [...this.pendingStarts]) pendingStart.cancel();
     await this.bridge.interrupt();
   }
 

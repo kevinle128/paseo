@@ -28,6 +28,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, test } from "vitest";
 import { createTestLogger } from "../../test-utils/test-logger.js";
 import {
+  AgentTurnStartCanceledError,
   RewindNotAppliedError,
   type AgentClient,
   type AgentStreamEvent,
@@ -325,6 +326,159 @@ test("preserves skills in a plugin session's command list", async () => {
   } finally {
     await session.close();
   }
+});
+
+describe("per-turn user context", () => {
+  async function openSession() {
+    const harness = createProviderHarness({ capabilities: [...CAPABILITIES, "prompt.command"] });
+    const registry = new PluginAgentClientRegistry(createTestLogger());
+    registry.replace([harness.registration]);
+    const session = await registry.clients()[harness.registration.id]!.createSession({
+      provider: harness.registration.id,
+      cwd: tmpdir(),
+    });
+    const open = harness.inputs.find((input) => input.type === "session.open")!;
+    harness.emit({
+      type: "session.commands",
+      sessionId: open.sessionId,
+      commands: [{ name: "compact", description: "Compact the conversation" }],
+    });
+    return {
+      harness,
+      session,
+      prompts: () => harness.inputs.filter((input) => input.type === "session.prompt"),
+      done: async () => {
+        await session.close();
+        registry.replace([]);
+      },
+    };
+  }
+
+  test("adds the resolved context as a trailing text part of the message", async () => {
+    const { session, prompts, done } = await openSession();
+    try {
+      await session.startTurn("what next", {
+        resolveUserContext: async () => "<recall>a</recall>",
+      });
+      expect(prompts()[0]).toMatchObject({
+        prompt: {
+          input: {
+            type: "message",
+            content: [
+              { type: "text", text: "what next" },
+              { type: "text", text: "<recall>a</recall>" },
+            ],
+          },
+        },
+      });
+    } finally {
+      await done();
+    }
+  });
+
+  test("adds no context to a provider command and never asks for it", async () => {
+    const { session, prompts, done } = await openSession();
+    let asked = 0;
+    try {
+      await session.startTurn("/compact now", {
+        resolveUserContext: async () => {
+          asked += 1;
+          return "<recall>a</recall>";
+        },
+      });
+      expect(prompts()[0]).toMatchObject({
+        prompt: { input: { type: "command", name: "compact", arguments: "now" } },
+      });
+      expect(asked).toBe(0);
+    } finally {
+      await done();
+    }
+  });
+
+  test("cancels a start interrupted while it waits for context and blocks runtime stop", async () => {
+    const harness = createProviderHarness({
+      capabilities: [...CAPABILITIES, "session.can_stop_runtime"],
+      handleInput: async (input, emit) => {
+        if (input.type === "session.interrupt") {
+          emit({ type: "request.completed", requestId: input.requestId });
+          return true;
+        }
+        if (input.type !== "session.can_stop_runtime") return false;
+        emit({
+          type: "session.can_stop_runtime",
+          requestId: input.requestId,
+          sessionId: input.sessionId,
+          canStop: true,
+        });
+        return true;
+      },
+    });
+    const registry = new PluginAgentClientRegistry(createTestLogger());
+    registry.replace([harness.registration]);
+    const session = await registry.clients()[harness.registration.id]!.createSession({
+      provider: harness.registration.id,
+      cwd: tmpdir(),
+    });
+    let release!: (value: string) => void;
+    let asked!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    try {
+      const start = session.startTurn("what next", {
+        resolveUserContext: () =>
+          new Promise<string>((resolve) => {
+            release = resolve;
+            asked();
+          }),
+      });
+      await waiting;
+      expect(await session.canStopRuntime!()).toBe(false);
+      await session.interrupt();
+      // Stop rejects the start without waiting for the hook.
+      await expect(start).rejects.toBeInstanceOf(AgentTurnStartCanceledError);
+      expect(await session.canStopRuntime!()).toBe(true);
+      release("<recall>a</recall>");
+      await nextTurn();
+      expect(harness.inputs.filter((input) => input.type === "session.prompt")).toEqual([]);
+    } finally {
+      await session.close();
+      registry.replace([]);
+    }
+  });
+
+  test("sends no prompt when the session closes while the start waits for context", async () => {
+    const { session, prompts, done } = await openSession();
+    let release!: (value: string) => void;
+    let asked!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    const start = session.startTurn("what next", {
+      resolveUserContext: () =>
+        new Promise<string>((resolve) => {
+          release = resolve;
+          asked();
+        }),
+    });
+    await waiting;
+    await done();
+    release("<recall>a</recall>");
+    await expect(start).rejects.toBeInstanceOf(StaleProviderSessionError);
+    expect(prompts()).toEqual([]);
+  });
+
+  test("leaves the message unchanged when there is no context", async () => {
+    const { session, prompts, done } = await openSession();
+    try {
+      await session.startTurn("plain", { resolveUserContext: async () => undefined });
+      expect(prompts()[0]).toMatchObject({
+        prompt: { input: { type: "message", content: [{ type: "text", text: "plain" }] } },
+      });
+    } finally {
+      await done();
+    }
+  });
 });
 
 function createRewindProviderHarness(

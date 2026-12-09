@@ -119,7 +119,7 @@ export function createWorkspaceProvisioningService(deps: {
   workspaceGitService: Pick<WorkspaceGitService, "getCheckout" | "getSnapshot">;
   isDirectory: (path: string) => Promise<boolean>;
   logger: Logger;
-  lifecycle?: PluginLifecycle;
+  lifecycle?: Omit<PluginLifecycle, "turnContext">;
   withCheckoutLock?: <T>(root: string, operation: () => Promise<T>) => Promise<T>;
 }): WorkspaceProvisioningService {
   const { serverId, workspaceRegistry, projectRegistry, workspaceGitService, logger } = deps;

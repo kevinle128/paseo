@@ -1,5 +1,5 @@
 import { validateWorktreePath } from "../../utils/worktree-path.js";
-import type { PluginHookPayload } from "@getpaseo/plugin/server";
+import type { PluginHookPayload, PluginHookRequests } from "@getpaseo/plugin/server";
 import type { PluginLifecycleBeforeName, PluginWireBeforeRequests } from "./lifecycle/index.js";
 import { SessionAttachments, type SessionOpenPlugin } from "./session-attachments.js";
 import type { UsageScope } from "@getpaseo/plugin/server/usage";
@@ -30,7 +30,11 @@ import type {
   TunnelTarget,
 } from "@getpaseo/plugin/server";
 import { z } from "zod";
-import { validateBeforeRequest, validateBeforeResult } from "./lifecycle/index.js";
+import {
+  turnRequestResultSchema,
+  validateBeforeRequest,
+  validateBeforeResult,
+} from "./lifecycle/index.js";
 import { fork } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,6 +74,8 @@ import { evaluateBundle } from "./bundle-evaluator.js";
 import { PluginNotificationDispatcher, type ValidatedPluginNotification } from "./notifications.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
+/** Per plugin. The hook runs on every typed turn, so a slow plugin must cost far less than an open. */
+const TURN_REQUEST_TIMEOUT_MS = 2_000;
 const WORKTREE_MANAGER_TIMEOUT_MS = 120_000;
 const TOOL_CALL_TIMEOUT_MS = 10 * 60_000;
 
@@ -901,6 +907,38 @@ export class PluginRuntime {
       }
     }
     return request;
+  }
+
+  async turnContext(
+    request: PluginHookRequests["agent.turn.request"],
+    options: { timeoutMs?: number } = {},
+  ): Promise<string | undefined> {
+    const plugins = [...this.plugins.values()]
+      .filter((loaded) => loaded.hooks.includes("agent.turn.request"))
+      .sort((left, right) => left.id.localeCompare(right.id));
+    const answers = await Promise.all(
+      plugins.map(async (loaded) => {
+        try {
+          const output = await this.request(
+            loaded,
+            { type: "hook", requestId: randomUUID(), name: "agent.turn.request", input: request },
+            { timeoutMs: options.timeoutMs ?? TURN_REQUEST_TIMEOUT_MS },
+          );
+          return turnRequestResultSchema.parse(output).appendUserContext;
+        } catch (error) {
+          this.appendLog(
+            loaded.id,
+            "stderr",
+            `Lifecycle hook agent.turn.request failed: ${describeError(error)}`,
+          );
+          return undefined;
+        }
+      }),
+    );
+    const parts = answers.filter(
+      (text): text is string => text !== undefined && text.trim() !== "",
+    );
+    return parts.length > 0 ? parts.join("\n\n") : undefined;
   }
 
   hasWorktreeManager(options?: {

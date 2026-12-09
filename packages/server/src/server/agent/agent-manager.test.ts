@@ -5,7 +5,7 @@ import {
   formatAgentMessage,
   formatSystemNotificationPrompt,
 } from "./agent-messages/index.js";
-import { expect, test, vi, onTestFinished } from "vitest";
+import { describe, expect, test, vi, onTestFinished } from "vitest";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19047,4 +19047,120 @@ test("initialTimeline preserves outer providerMessageId across split bundled use
     await manager.closeAgent(agent.id);
     rmSync(workdir, { recursive: true, force: true });
   }
+});
+
+describe("per-turn user context", () => {
+  class RecordingSession extends TestAgentSession {
+    readonly startOptions: Array<AgentRunOptions | undefined> = [];
+    override async startTurn(
+      _prompt?: AgentPromptInput,
+      options?: AgentRunOptions,
+    ): Promise<{ turnId: string }> {
+      this.startOptions.push(options);
+      return await super.startTurn();
+    }
+  }
+
+  async function sendHello(input: {
+    internal?: boolean;
+    withLifecycle: boolean;
+    prompt?: AgentPromptInput;
+  }) {
+    const session = new RecordingSession({ provider: "codex", cwd: process.cwd() });
+    const requests: unknown[] = [];
+    const workdir = mkdtempSync(join(tmpdir(), "agent-manager-turn-context-"));
+    const manager = new AgentManager({
+      clients: {
+        codex: new (class extends TestAgentClient {
+          override async createSession(): Promise<AgentSession> {
+            return session;
+          }
+        })(),
+      },
+      logger,
+      ...(input.withLifecycle
+        ? {
+            pluginLifecycle: {
+              emit: () => {},
+              before: async (_name: string, request: unknown) => request,
+              turnContext: async (request: unknown) => {
+                requests.push(request);
+                return "<recall>a</recall>";
+              },
+            } as never,
+          }
+        : {}),
+    });
+    const agent = await manager.createAgent(
+      { provider: "codex", cwd: workdir, internal: input.internal },
+      undefined,
+      { workspaceId: undefined },
+    );
+    try {
+      await startAgentRun(manager, agent.id, input.prompt ?? "hello", logger);
+      await manager.waitForAgentRunStart(agent.id);
+      expect(session.startOptions).toHaveLength(1);
+      return { options: session.startOptions[0], requests, agentId: agent.id };
+    } finally {
+      await manager.closeAgent(agent.id);
+      rmSync(workdir, { recursive: true, force: true });
+    }
+  }
+
+  test("hands the adapter a resolver that asks the plugins with the prompt text", async () => {
+    const { options, requests, agentId } = await sendHello({ withLifecycle: true });
+
+    expect(requests).toEqual([]);
+    await expect(options?.resolveUserContext?.()).resolves.toBe("<recall>a</recall>");
+    expect(requests).toEqual([
+      expect.objectContaining({
+        promptText: "hello",
+        agent: expect.objectContaining({ id: agentId, provider: "codex" }),
+      }),
+    ]);
+  });
+
+  test("hands no resolver to an internal agent or when no plugin lifecycle exists", async () => {
+    expect(
+      (await sendHello({ withLifecycle: true, internal: true })).options?.resolveUserContext,
+    ).toBeUndefined();
+    expect((await sendHello({ withLifecycle: false })).options?.resolveUserContext).toBeUndefined();
+  });
+
+  test("hands no resolver to a marked delivery, whose marker must stay last", async () => {
+    const schedule = await sendHello({
+      withLifecycle: true,
+      prompt: formatSystemNotificationPrompt("scheduled run"),
+    });
+    expect(schedule.options?.resolveUserContext).toBeUndefined();
+    const peer = await sendHello({
+      withLifecycle: true,
+      prompt: formatAgentMessage({
+        id: "m1",
+        source: { kind: "agent-message", agentId: "peer" },
+        text: "from a peer",
+      }),
+    });
+    expect(peer.options?.resolveUserContext).toBeUndefined();
+    expect([...schedule.requests, ...peer.requests]).toEqual([]);
+  });
+
+  test("hands no resolver to an image-only marked delivery with an empty text body", async () => {
+    const imageOnly = await sendHello({
+      withLifecycle: true,
+      prompt: [
+        { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+        {
+          type: "text",
+          text: formatAgentMessage({
+            id: "m1",
+            source: { kind: "agent-message", agentId: "peer" },
+            text: "",
+          }),
+        },
+      ],
+    });
+    expect(imageOnly.options?.resolveUserContext).toBeUndefined();
+    expect(imageOnly.requests).toEqual([]);
+  });
 });

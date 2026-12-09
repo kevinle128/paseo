@@ -54,6 +54,7 @@ interface PluginRuntimePort {
   drainEvents?: PluginRuntime["drainEvents"];
   before?: PluginLifecycle["before"];
   wait?: PluginLifecycle["wait"];
+  turnContext?: PluginLifecycle["turnContext"];
   hasWorktreeManager?: PluginWorktreeManagerRuntime["hasWorktreeManager"];
   createWorktree?: PluginWorktreeManagerRuntime["createWorktree"];
   removeWorktree?: PluginWorktreeManagerRuntime["removeWorktree"];
@@ -219,6 +220,10 @@ export class PluginService {
 
   readonly wait: PluginLifecycle["wait"] = async (name, payload) => {
     await this.runtime.wait?.(name, payload);
+  };
+
+  readonly turnContext: PluginLifecycle["turnContext"] = async (request, options) => {
+    return await this.runtime.turnContext?.(request, options);
   };
 
   async drainEvents(): Promise<void> {

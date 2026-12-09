@@ -54,6 +54,7 @@ import {
   type ConversationRewindResult,
   RewindNotAppliedError,
 } from "../agent-sdk-types.js";
+import { resolveTurnUserContext } from "../turn-user-context.js";
 import { importSessionFromPersistence } from "../provider-session-import.js";
 import { isDefaultAgentCreateConfigUnattended } from "../create-agent-mode.js";
 import { runProviderRefreshActivity } from "../provider-refresh-deadline.js";
@@ -4863,6 +4864,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   private async buildTurnStartParams(
     prompt: CodexPromptInput,
     options?: AgentRunOptions,
+    userContext?: string,
   ): Promise<{
     params: Record<string, unknown>;
     thinkingOptionId?: string;
@@ -4873,6 +4875,7 @@ export class CodexAppServerAgentSession implements AgentSession {
     hasCodexConfig: boolean;
   }> {
     const input = await this.buildUserInput(prompt);
+    if (userContext) input.push(toCodexTextInput(userContext));
     const preset = MODE_PRESETS[this.currentMode] ?? MODE_PRESETS[DEFAULT_CODEX_MODE_ID];
     const params: Record<string, unknown> = {
       threadId: this.currentThreadId,
@@ -5060,11 +5063,13 @@ export class CodexAppServerAgentSession implements AgentSession {
       this.pendingLiteralFollowUpPrompt = null;
 
       let effectivePrompt: CodexPromptInput = prompt;
+      let userContext: string | undefined;
       if (!isLiteralFollowUp) {
         const slashCommand = await this.resolveSlashCommandInvocation(prompt);
         effectivePrompt = slashCommand
           ? await this.buildCommandPromptInput(slashCommand.commandName, slashCommand.args)
           : (await this.resolveMentionedSkills(prompt)).prompt;
+        if (!slashCommand) userContext = await resolveTurnUserContext(options);
       }
 
       if (this.currentThreadId) {
@@ -5074,7 +5079,7 @@ export class CodexAppServerAgentSession implements AgentSession {
         await this.ensureThread();
       }
 
-      const turnStart = await this.buildTurnStartParams(effectivePrompt, options);
+      const turnStart = await this.buildTurnStartParams(effectivePrompt, options, userContext);
       const turnId = this.createTurnId();
       this.activeForegroundTurnId = turnId;
       this.activeClientMessageId = options?.clientMessageId ?? null;

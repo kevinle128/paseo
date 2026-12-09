@@ -61,6 +61,7 @@ Paseo only sees the returned promise, so detached work gets no error reporting a
 | `agent.open.before`       | yes   | `{ request }`                                          | Launch-only `env`, `appendSystemPrompt`, `tools`, `mcpServers`, `wrap` |
 | `agent.close.after`       | no    | `{ agent }`                                            |                                                                        |
 | `agent.archive.after`     | no    | `{ agent, archivedAt }`                                |                                                                        |
+| `agent.turn.request`      | yes   | `{ request: { agent, promptText } }`                   | `appendUserContext`, a trailing text part of this turn's user message  |
 | `agent.turn.before`       | no    | `{ agent, turnId }`                                    |                                                                        |
 | `agent.turn.after`        | no    | `{ agent, turnId, outcome }`                           |                                                                        |
 | `agent.permission.before` | no    | `{ agent, request }`                                   |                                                                        |
@@ -654,6 +655,22 @@ Archive state is saved. Receives `{ agent, archivedAt }`; runtime cleanup can st
 server.addHook("agent.archive.after", async ({ agent, archivedAt }) => {
   console.log(agent, archivedAt);
 });
+```
+
+## agent.turn.request
+
+Receives `{ request: { agent, promptText } }` before a typed turn starts and returns `{ appendUserContext }`. Paseo adds that text to the end of the turn's user message as its own text part. When several plugins answer, the texts join with a blank line in plugin id order.
+
+- The text stays in the conversation history, so a prompt cache keeps hitting the earlier turns. Do not change text you returned for an earlier turn.
+- Each adapter applies it after it parses commands. A slash command, `/rewind`, a steer, and a helper agent get no call and no text.
+- Scheduled runs, messages from other agents, agent notifications, change request updates, and any other marked delivery get no call and no text.
+- Only the Claude, Codex, and plugin provider (for example Antigravity) adapters call it. Other built-in providers (ACP providers such as Copilot and Cursor, OpenCode, Pi, OMP) never call it.
+- Each plugin has 2 seconds. A plugin that is slow, throws, or returns invalid data adds nothing and the turn runs without it. This hook never fails the turn.
+
+```ts
+server.addHook("agent.turn.request", async ({ request }) => ({
+  appendUserContext: await recall(request.agent.id, request.promptText),
+}));
 ```
 
 ## agent.turn.before

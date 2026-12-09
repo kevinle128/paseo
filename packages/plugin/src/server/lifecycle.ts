@@ -153,6 +153,21 @@ export interface PluginSessionOpenRequest {
   wrap?: PluginLaunchWrap;
 }
 
+/** A turn about to start. Sent for typed prompts only; slash commands and steers never reach a hook. */
+export interface PluginTurnRequest {
+  readonly agent: PluginHookAgent;
+  /** The text the user typed, without attachments. */
+  readonly promptText: string;
+}
+
+export interface PluginTurnRequestResult {
+  /**
+   * Added to the end of this turn's user message as its own text part. It stays in the history, so
+   * the same text must not change on a later turn.
+   */
+  appendUserContext?: string;
+}
+
 export type PluginTurnOutcome =
   | { kind: "completed" }
   | { kind: "failed"; error: { message: string; code?: string } }
@@ -195,6 +210,11 @@ export interface PluginHookRequests {
     readonly workspaceId: string | null;
   };
   "agent.open.before": PluginSessionOpenRequest;
+  /**
+   * Waits at most a few seconds per plugin; a slow or failing plugin adds nothing and the turn runs
+   * without it. Only the Claude, Codex, and plugin provider adapters call it.
+   */
+  "agent.turn.request": PluginTurnRequest;
   "workspace.create.before": Omit<WorkspaceCreateRequest, "type" | "requestId">;
   "terminal.create.before": PluginTerminalCreateRequest;
   "command.run.before": PluginCommandRunRequest;
@@ -203,8 +223,9 @@ export interface PluginHookRequests {
 /** What a hook may return. An omitted `metadata` or `workspaceId` stays as it was. */
 type PluginHookRequestResults = Omit<
   PluginHookRequests,
-  "agent.open.before" | "agent.create.before"
+  "agent.open.before" | "agent.create.before" | "agent.turn.request"
 > & {
+  "agent.turn.request": PluginTurnRequestResult;
   // Read-only fields added after the first SDK stay optional in a result; omitted means unchanged.
   "agent.open.before": Omit<PluginSessionOpenRequest, "metadata" | "background"> & {
     readonly background?: boolean;
@@ -276,6 +297,7 @@ export const pluginHookRegistry = {
   "agent.open.before": { waits: true },
   "agent.close.after": { waits: false },
   "agent.archive.after": { waits: false },
+  "agent.turn.request": { waits: true },
   "agent.turn.before": { waits: false },
   "agent.turn.after": { waits: false },
   "agent.permission.before": { waits: false },
