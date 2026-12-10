@@ -4,6 +4,7 @@ import {
   getStructuredAgentResponse,
   generateStructuredAgentResponse,
   generateStructuredAgentResponseWithFallback,
+  StructuredAgentAbortedError,
   StructuredAgentFallbackError,
   StructuredAgentResponseError,
   StructuredAgentTimeoutError,
@@ -19,6 +20,10 @@ function createScriptedCaller(responses: string[]) {
     return responses[index] ?? responses[responses.length - 1] ?? "";
   };
   return { caller, prompts };
+}
+
+function settleMicrotasks(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
 }
 
 describe("getStructuredAgentResponse", () => {
@@ -197,6 +202,111 @@ describe("generateStructuredAgentResponse", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("closes the ephemeral agent when the caller aborts a run in progress", async () => {
+    const { manager, closed, deleted } = createRunnerManager(() => new Promise<never>(() => {}));
+    const controller = new AbortController();
+
+    const generation = generateStructuredAgentResponse({
+      manager,
+      agentConfig: { provider: "claude", cwd: "/tmp/project" },
+      prompt: "Return JSON",
+      schema,
+      signal: controller.signal,
+    });
+    const settled = expect(generation).rejects.toBeInstanceOf(StructuredAgentAbortedError);
+    await Promise.resolve();
+    controller.abort();
+    await settled;
+
+    expect(closed).toEqual(["generator"]);
+    expect(deleted).toEqual(["generator"]);
+  });
+
+  describe("when the agent is slow to start", () => {
+    function createSlowStartManager() {
+      const closed: string[] = [];
+      const deleted: string[] = [];
+      let finishStart: (() => void) | undefined;
+      const manager = {
+        createAgent: () =>
+          new Promise<{ id: string }>((resolve) => {
+            finishStart = () => resolve({ id: "late-agent" });
+          }),
+        runAgent: async () => ({ finalText: '{"summary":"ok"}' }),
+        closeAgent: async (id: string) => {
+          closed.push(id);
+        },
+        deleteAgentState: async (id: string) => {
+          deleted.push(id);
+        },
+      } as unknown as AgentManager;
+      return { manager, closed, deleted, finishStart: () => finishStart?.() };
+    }
+
+    it("times out while the agent is still starting and closes it once it exists", async () => {
+      vi.useFakeTimers();
+      try {
+        const { manager, closed, deleted, finishStart } = createSlowStartManager();
+        const generation = generateStructuredAgentResponse({
+          manager,
+          agentConfig: { provider: "claude", cwd: "/tmp/project" },
+          prompt: "Return JSON",
+          schema,
+          timeoutMs: 25,
+        });
+        const settled = expect(generation).rejects.toBeInstanceOf(StructuredAgentTimeoutError);
+        await vi.advanceTimersByTimeAsync(25);
+        await settled;
+        expect(closed).toEqual([]);
+
+        finishStart();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(closed).toEqual(["late-agent"]);
+        expect(deleted).toEqual(["late-agent"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("stops waiting for the agent when the caller aborts and closes it once it exists", async () => {
+      const { manager, closed, finishStart } = createSlowStartManager();
+      const controller = new AbortController();
+      const generation = generateStructuredAgentResponse({
+        manager,
+        agentConfig: { provider: "claude", cwd: "/tmp/project" },
+        prompt: "Return JSON",
+        schema,
+        signal: controller.signal,
+      });
+      const settled = expect(generation).rejects.toBeInstanceOf(StructuredAgentAbortedError);
+      await Promise.resolve();
+      controller.abort();
+      await settled;
+
+      finishStart();
+      await settleMicrotasks();
+      expect(closed).toEqual(["late-agent"]);
+    });
+  });
+
+  it("does not start an agent when the signal is already aborted", async () => {
+    const { manager, created } = createRunnerManager(async () => ({ finalText: "{}" }));
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      generateStructuredAgentResponse({
+        manager,
+        agentConfig: { provider: "claude", cwd: "/tmp/project" },
+        prompt: "Return JSON",
+        schema,
+        signal: controller.signal,
+      }),
+    ).rejects.toBeInstanceOf(StructuredAgentAbortedError);
+    expect(created).toEqual([]);
   });
 
   it("bounds the whole generation, not each retry", async () => {

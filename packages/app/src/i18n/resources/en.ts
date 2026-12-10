@@ -284,6 +284,10 @@ export const en = {
     },
   },
   agentStream: {
+    recap: {
+      label: "Recap",
+      accessibilityLabel: "Session recap",
+    },
     empty: "Start chatting with this agent...",
     scrollToBottom: "Scroll to bottom",
     historyLoadFailed: "Couldn't load agent history",
@@ -3081,6 +3085,11 @@ export const en = {
         description: "Run the welcome guide again",
         action: "Show",
       },
+      sessionRecap: {
+        label: "Session recap",
+        description: "Show a short recap when you return to an idle chat",
+        hostsFailed: "Not saved on every host. It syncs when a host reconnects.",
+      },
       pluginExecutionBypass: {
         label: "Run plugins without asking",
         description:
@@ -3820,6 +3829,15 @@ export const en = {
       list: {
         add: "Provider",
         updatingTo: "Updating to {{version}}...",
+      },
+      recapModel: {
+        label: "Recap model",
+        hint: "The model this provider uses to write session recaps",
+        notUsed: "Not used",
+        useModel: "Use a model",
+        model: "Model",
+        saveError: "Unable to save the recap model",
+        unsupported: "Recap is not available for this provider",
       },
       detail: {
         backToProviders: "Back to providers",

@@ -73,6 +73,9 @@ export const CLIENT_CAPS = {
   // An agent sender's steer means wait-for-turn-end from clients without it, because older
   // CLIs and connected hosts send an explicit steer for every default agent send.
   agentActiveTurnBehaviors: "agent_active_turn_behaviors",
+  // COMPAT(sessionRecap): added in v0.21.0, remove after 2027-06-30 once client floor >= v0.21.0.
+  // The daemon sends `latestRecap` on agent payloads only to sources that can render it.
+  sessionRecap: "session_recap",
 } as const;
 
 export type ClientCapability = (typeof CLIENT_CAPS)[keyof typeof CLIENT_CAPS];

@@ -219,6 +219,9 @@ import { DaemonPasswordStore } from "./auth/daemon-password-store.js";
 import { deleteLocalCredential, writeLocalCredential } from "./local-credential.js";
 import { createWebUiMiddleware } from "./web-ui.js";
 import { WorkspaceAutoName } from "./workspace-auto-name.js";
+import { keepDefaultRecapModels } from "./agent/session-recap-providers.js";
+import { createSessionRecapPorts } from "./session-recap-ports.js";
+import { SessionRecapService } from "./session-recap-service.js";
 import { createGitMutationService } from "./session/git-mutation/git-mutation-service.js";
 import { workspaceIdsOnCheckout } from "./workspace-directory.js";
 import { configureGitProcessPolicy } from "../utils/run-git-command.js";
@@ -432,6 +435,7 @@ export interface PaseoDaemonConfig {
     }>;
     instructions?: string;
   };
+  sessionRecap?: MutableDaemonConfig["sessionRecap"];
   providerOverrides?: Record<string, ProviderOverride>;
   log?: PersistedConfig["log"];
   onLifecycleIntent?: (intent: DaemonLifecycleIntent) => void;
@@ -460,6 +464,9 @@ export interface PaseoDaemon {
   stop(options?: { keepTerminals?: boolean }): Promise<void>;
   getListenTarget(): ListenTarget | null;
   getServerId(): string;
+  /** Whether any client on any connection is present with this agent open. */
+  isAgentViewed(agentId: string): boolean;
+  lastAgentViewedAtMs(agentId: string): number | null;
 }
 
 export interface PaseoDaemonDependencies {
@@ -580,6 +587,7 @@ function createInitialMutableDaemonConfig(config: ResolvedDaemonSettings): Mutab
     browserTools: { enabled: tools.groups.browser },
     providers,
     metadataGeneration: createInitialMetadataGenerationConfig(config),
+    ...(config.sessionRecap !== undefined ? { sessionRecap: config.sessionRecap } : {}),
     autoArchiveAfterMerge: config.autoArchiveAfterMerge ?? false,
     enableTerminalAgentHooks: config.enableTerminalAgentHooks ?? false,
     idleRuntimeCleanup: config.idleRuntimeCleanup !== false,
@@ -1065,6 +1073,11 @@ async function assemblePaseoDaemon({
     },
   });
   const providerSnapshotManager = agentProviderRuntime.snapshotManager;
+  const stopKeepingDefaultRecapModels = keepDefaultRecapModels({
+    config: daemonConfigStore,
+    snapshotManager: providerSnapshotManager,
+    logger,
+  });
   daemonConfigStore.onFieldChange("catalogRefreshTimeoutMs", (value) => {
     providerSnapshotManager.setRefreshTimeoutMs(typeof value === "number" ? value : undefined);
   });
@@ -1283,6 +1296,21 @@ async function assemblePaseoDaemon({
     },
     logger,
   });
+
+  const sessionRecapService = new SessionRecapService(
+    createSessionRecapPorts({
+      agentManager,
+      agentStorage,
+      readConfig: () => daemonConfigStore.get(),
+      readProviderEntries: () =>
+        providerSnapshotManager.getSnapshot().records.map((record) => record.entry),
+      isAgentViewed: (agentId) => wsServer?.isAgentViewed(agentId) ?? false,
+      lastAgentViewedAtMs: (agentId) => wsServer?.lastAgentViewedAtMs(agentId) ?? null,
+      logger,
+    }),
+    logger,
+  );
+  sessionRecapService.start();
 
   setupAutoArchiveOnMerge({
     lifecycle: pluginRuntime,
@@ -2205,6 +2233,8 @@ async function assemblePaseoDaemon({
       workspaceReconciliation.dispose();
       scriptHealthMonitor.stop();
       unsubscribeIdleRuntimeCleanup();
+      // Abort running recaps first so their internal agents close before the agents close.
+      sessionRecapService.stop();
       await idleRuntimeCleanup.close();
       // Freeze both ingress and registration before taking the agent closure snapshot.
       wsServer?.prepareForShutdown();
@@ -2237,6 +2267,7 @@ async function assemblePaseoDaemon({
       });
       detachAgentStoragePersistence();
       await agentStorage.flush().catch(() => undefined);
+      stopKeepingDefaultRecapModels();
       await agentProviderRuntime.shutdown();
       if (shutdownFlushTimedOut) {
         await withTimeout({
@@ -2316,6 +2347,8 @@ async function assemblePaseoDaemon({
     stop,
     getListenTarget: () => boundListenTarget,
     getServerId: () => serverId,
+    isAgentViewed: (agentId: string) => wsServer?.isAgentViewed(agentId) ?? false,
+    lastAgentViewedAtMs: (agentId: string) => wsServer?.lastAgentViewedAtMs(agentId) ?? null,
   };
 }
 

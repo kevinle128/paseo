@@ -312,6 +312,17 @@ discovery and plugin hooks, and drops their timelines on archive. An archived he
 its exact-ID result briefly to cover completion before a waiter attaches. This internal
 lifecycle is separate from public workspace visibility and is not a public creation option.
 
+## Session recap
+
+When no client has viewed an idle agent for five minutes, the daemon that owns the agent writes a short recap of where the session stands. `session-recap-service.ts` owns the trigger rules; the shape below is the part the code cannot say.
+
+- **The recap is not conversation.** It lives in `latestRecap` on the agent record, never in the timeline or provider history, so it is never sent back to the model. The app renders it after the stream and hides it once newer content exists. Only the latest recap is kept.
+- **The owner daemon decides, from every client's heartbeat.** An agent viewed from another machine, direct or through a relay or routed host, is not away. A client counts as viewing only while its app is visible, the agent is focused, heartbeats keep arriving, and its user was active in the last five minutes, so a window left open on the agent while the person works elsewhere is away. Clients without the `sessionRecap` capability never receive the field.
+- **One recap per away period.** An agent that keeps running unattended, such as a schedule, gets one recap per absence, not one per turn. This bounds quota spend.
+- **Providers fail closed.** A provider is a candidate only when it is enabled, has a recap model in config, and has a known read-only mode (`packages/protocol/src/session-recap-providers.ts`). Candidates are tried in label order and a failure falls through to the next. A provider with no known safe mode is never run: Antigravity's default mode auto-approves tools, so an internal run without an explicit mode would have full access.
+- **A recap run leaves no provider session.** Claude removes the transcript of an internal run, Codex starts an ephemeral thread, and Antigravity uses the ACP [`sessionLaunch`](plugins.md) hook.
+- **One switch for every host.** The switch is in client-wide Settings → General, so it has no host. The app and each daemon store `{ enabled, changedAt }`; on connect the newer `changedAt` wins in both directions, so two devices cannot flip each other back. A host that is offline keeps its old value until a client reaches it.
+
 ## Archive
 
 Archive is a **soft delete**: the agent record stays on disk with `archivedAt` set, the runtime is closed, and the agent disappears from active lists. Archive is **global** — it lives on the server and propagates to every connected client.

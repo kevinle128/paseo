@@ -288,6 +288,10 @@ export const ja: TranslationResources = {
     },
   },
   agentStream: {
+    recap: {
+      label: "要約",
+      accessibilityLabel: "セッションの要約",
+    },
     empty: "このエージェントとチャットを始めましょう...",
     scrollToBottom: "下にスクロール",
     historyLoadFailed: "エージェントの履歴を読み込めませんでした",
@@ -2957,6 +2961,11 @@ export const ja: TranslationResources = {
         description: "ようこそガイドをもう一度開く",
         action: "表示",
       },
+      sessionRecap: {
+        label: "セッションの要約",
+        description: "待機中のチャットに戻ったとき、短い要約を表示します",
+        hostsFailed: "すべてのホストには保存されませんでした。ホストの再接続時に同期されます。",
+      },
       pluginExecutionBypass: {
         label: "確認せずにプラグインを実行",
         description:
@@ -3702,6 +3711,15 @@ export const ja: TranslationResources = {
       list: {
         add: "プロバイダー",
         updatingTo: "{{version}} に更新中...",
+      },
+      recapModel: {
+        label: "要約モデル",
+        hint: "このプロバイダーがセッションの要約を書くために使うモデル",
+        notUsed: "使用しない",
+        useModel: "モデルを使用",
+        model: "モデル",
+        saveError: "要約モデルを保存できません",
+        unsupported: "このプロバイダーでは要約を利用できません",
       },
       detail: {
         backToProviders: "プロバイダーに戻る",

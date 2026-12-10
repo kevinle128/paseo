@@ -714,6 +714,16 @@ only the supplied per-session env for sessions. The direct and ACP examples live
 `plugin-examples/provider-direct`
 and `plugin-examples/provider-acp-transformer`.
 
+ACP has no per-session launch argument, so an ACP provider that must keep a non-persistent session
+out of the agent's shared store cannot do it through the protocol. `acpOptions.sessionLaunch`
+covers that: the shim calls it once when a session opens, with the session config, and appends the
+returned `args` to that session's process only. The hook never runs for catalogue probes or
+listing, so they keep the shared store. `cleanup` runs once, on whichever comes first of session
+close, process exit, or a failed open, so it must tolerate a half-started session. Antigravity uses
+it to run `persist: false` sessions, such as session recaps, against a temporary `--gemini_dir`
+(`plugins/antigravity-provider/server/provider.ts`). The author contract is in the
+[provider guide](../public-docs/plugins/providers.md).
+
 Provider-emitted plugin timeline items use the same renderer registration as transformed and
 daemon-appended plugin items. The direct example includes both sides. The renderer-only
 `plugin-examples/inline-thinking` example shows that timeline presentation remains independent of a

@@ -31,6 +31,7 @@ import {
 import type { Logger } from "pino";
 import type { ToolPolicy } from "@getpaseo/protocol/agent-types";
 import type { ProviderPaseoToolsPolicy } from "@getpaseo/protocol/provider-config";
+import type { AgentLatestRecap } from "@getpaseo/protocol/messages";
 import { z } from "zod";
 import type { TerminalManager } from "../../terminal/terminal-manager.js";
 
@@ -4104,6 +4105,16 @@ export class AgentManager {
     }
     this.touchUpdatedAt(agent);
     await this.persistSnapshot(agent, { title: normalizedTitle });
+    this.emitState(agent, { persist: false });
+  }
+
+  /** Stores the agent's newest session recap and tells subscribers. The history is not touched. */
+  async setLatestRecap(agentId: string, recap: AgentLatestRecap): Promise<void> {
+    const agent = this.requireAgent(agentId);
+    if (!this.registry) {
+      throw new Error("Agent storage is not configured");
+    }
+    await this.registry.setLatestRecap(agentId, recap);
     this.emitState(agent, { persist: false });
   }
 

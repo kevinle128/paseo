@@ -23,6 +23,12 @@ A provider is the contract between Paseo and one external agent CLI: how to laun
 
 Either way, **you install the underlying CLI**. Paseo runs it.
 
+## Session recap
+
+When you return to an idle agent after five minutes away, Paseo shows a short italic recap at the end of the chat: what the session is working on and the next step. It is not part of the conversation, and the agent never sees it. A newer message hides it.
+
+Turn it on or off in **Settings → General → Session recap**. The setting applies to every host you connect to. Each provider writes the recap with its own model, which you choose in **Recap model** on the provider's detail page, or set to **Not used**. Claude, Codex, and Antigravity get a default when you enable them. Other providers do not support recaps. Paseo tries enabled providers with a recap model in label order, and moves to the next when one fails.
+
 ## Where to go next
 
 - [Supported providers](/docs/supported-providers), the full list with install links.

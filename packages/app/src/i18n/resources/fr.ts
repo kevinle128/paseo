@@ -289,6 +289,10 @@ export const fr: TranslationResources = {
     },
   },
   agentStream: {
+    recap: {
+      label: "Récapitulatif",
+      accessibilityLabel: "Récapitulatif de session",
+    },
     empty: "Commencez à discuter avec cet agent…",
     scrollToBottom: "Faire défiler vers le bas",
     historyLoadFailed: "Impossible de charger l’historique de l’agent",
@@ -2990,6 +2994,12 @@ export const fr: TranslationResources = {
         description: "Rouvrir le guide de bienvenue",
         action: "Afficher",
       },
+      sessionRecap: {
+        label: "Récapitulatif de session",
+        description: "Afficher un court récapitulatif au retour dans une conversation inactive",
+        hostsFailed:
+          "Non enregistré sur tous les hôtes. La synchronisation a lieu à la reconnexion de l'hôte.",
+      },
       pluginExecutionBypass: {
         label: "Exécuter les plugins sans demander",
         description:
@@ -3747,6 +3757,15 @@ export const fr: TranslationResources = {
       list: {
         add: "Fournisseur",
         updatingTo: "Mise à jour vers {{version}}…",
+      },
+      recapModel: {
+        label: "Modèle de récapitulatif",
+        hint: "Le modèle que ce fournisseur utilise pour rédiger les récapitulatifs de session",
+        notUsed: "Non utilisé",
+        useModel: "Utiliser un modèle",
+        model: "Modèle",
+        saveError: "Impossible d'enregistrer le modèle de récapitulatif",
+        unsupported: "Le récapitulatif n'est pas disponible pour ce fournisseur",
       },
       detail: {
         backToProviders: "Retour aux fournisseurs",

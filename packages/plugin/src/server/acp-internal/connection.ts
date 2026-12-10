@@ -505,17 +505,28 @@ async function openSession(
   if (state.sessions.has(input.sessionId))
     throw new Error(`Session already exists: ${input.sessionId}`);
   state.discardWarmProbe();
-  const runtime = await AcpRuntime.start({
-    options: state.options,
-    launch: state.launch,
-    clientInfo: state.clientInfo,
-    boundarySessionId: input.sessionId,
-    cwd: input.config.cwd,
-    env: input.config.env,
-    wrap: input.config.wrap,
-    emit: state.emit,
-    onRetired: (error) => state.retireSession(input.sessionId, error),
-  });
+  const sessionLaunch = await state.options.acpOptions?.sessionLaunch?.(input.config);
+  const launchCleanup = runOnce(sessionLaunch?.cleanup);
+  let runtime: AcpRuntime;
+  try {
+    runtime = await AcpRuntime.start({
+      options: state.options,
+      launch: state.launch,
+      clientInfo: state.clientInfo,
+      boundarySessionId: input.sessionId,
+      cwd: input.config.cwd,
+      env: input.config.env,
+      wrap: input.config.wrap,
+      launchArgs: sessionLaunch?.args,
+      launchCleanup,
+      emit: state.emit,
+      onRetired: (error) => state.retireSession(input.sessionId, error),
+    });
+  } catch (error) {
+    // A start that fails after spawning already closed the runtime; the cleanup is idempotent.
+    await launchCleanup();
+    throw error;
+  }
   try {
     const capabilities = await runtime.open(input, state.capabilities, state.isClosed);
     if (state.isClosed()) {
@@ -532,6 +543,14 @@ async function openSession(
     await runtime.close();
     throw error;
   }
+}
+
+function runOnce(operation: (() => void | Promise<void>) | undefined): () => Promise<void> {
+  let result: Promise<void> | null = null;
+  return () => {
+    result ??= Promise.resolve(operation?.());
+    return result;
+  };
 }
 
 async function mutateSession(
@@ -557,6 +576,10 @@ interface StartRuntimeOptions {
   cwd?: string;
   env: Readonly<Record<string, string>>;
   wrap?: readonly [string, ...string[]];
+  /** Appended to the launch arguments of this session's process only. */
+  launchArgs?: readonly string[];
+  /** Runs once, whichever of close, process exit or failed start comes first. */
+  launchCleanup?: () => Promise<void>;
   /** Aborting it during startup closes the runtime and rejects with the abort reason. */
   signal?: AbortSignal;
   emit(event: ProviderEvent): void;
@@ -711,7 +734,7 @@ class AcpRuntime {
         args: options.options.command.slice(1),
         env: process.env,
       };
-      child = spawnProcess(launch.command, launch.args, {
+      child = spawnProcess(launch.command, [...launch.args, ...(options.launchArgs ?? [])], {
         wrap: options.wrap,
         cwd: options.cwd,
         env: { ...launch.env, ...options.env },
@@ -814,6 +837,7 @@ class AcpRuntime {
     });
     child?.once("close", (code, signal) => {
       this.handleUnexpectedExit(`ACP process exited (${signal ?? code ?? "unknown"})`);
+      void options.launchCleanup?.().catch(() => undefined);
     });
   }
 
@@ -1455,6 +1479,18 @@ class AcpRuntime {
   }
 
   private async closeInternal(options?: {
+    force?: boolean;
+    timeoutMs?: number;
+    killGraceMs?: number;
+  }): Promise<void> {
+    try {
+      await this.stopProcess(options);
+    } finally {
+      await this.options.launchCleanup?.();
+    }
+  }
+
+  private async stopProcess(options?: {
     force?: boolean;
     timeoutMs?: number;
     killGraceMs?: number;

@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   computeNotificationPlan,
+  isClientFocusingAgent,
+  isRecentlyActive,
   isPushEligibleAttentionReason,
+  type ClientFocusState,
   type ClientPresenceState,
+  HEARTBEAT_FRESH_MS,
   PRESENCE_THRESHOLD_MS,
 } from "./agent-attention-policy.js";
 
@@ -230,5 +234,56 @@ describe("isPushEligibleAttentionReason", () => {
     expect(isPushEligibleAttentionReason("finished")).toBe(true);
     expect(isPushEligibleAttentionReason("permission")).toBe(true);
     expect(isPushEligibleAttentionReason("error")).toBe(true);
+  });
+});
+
+describe("isClientFocusingAgent", () => {
+  const nowMs = Date.parse("2026-04-19T12:00:00.000Z");
+  const awayMs = 5 * 60_000;
+  const focusing = (overrides: Partial<ClientFocusState> = {}): ClientFocusState => ({
+    appVisible: true,
+    focusedAgentId: "a",
+    lastHeartbeatAtMs: nowMs - 1_000,
+    lastActivityAtMs: nowMs - 10_000,
+    ...overrides,
+  });
+
+  it("is true for a visible client that focuses the agent, sends heartbeats and is in use", () => {
+    expect(isClientFocusingAgent(focusing(), "a", nowMs, awayMs)).toBe(true);
+  });
+
+  it("is false for a visible, focused client with fresh heartbeats whose user went idle", () => {
+    const idle = focusing({ lastActivityAtMs: nowMs - awayMs - 1 });
+    expect(isClientFocusingAgent(idle, "a", nowMs, awayMs)).toBe(false);
+  });
+
+  it("is true again as soon as the idle client reports activity", () => {
+    const back = focusing({ lastActivityAtMs: nowMs - 2_000 });
+    expect(isClientFocusingAgent(back, "a", nowMs, awayMs)).toBe(true);
+  });
+
+  it.each([
+    ["the app is hidden", { appVisible: false }],
+    ["another agent is focused", { focusedAgentId: "b" }],
+    ["no agent is focused", { focusedAgentId: null }],
+    ["the client never sent a heartbeat", { lastHeartbeatAtMs: null }],
+    ["the heartbeats stopped", { lastHeartbeatAtMs: nowMs - HEARTBEAT_FRESH_MS - 1 }],
+    ["the client never reported activity", { lastActivityAtMs: null }],
+  ] as Array<[string, Partial<ClientFocusState>]>)("is false when %s", (_name, overrides) => {
+    expect(isClientFocusingAgent(focusing(overrides), "a", nowMs, awayMs)).toBe(false);
+  });
+});
+
+describe("isRecentlyActive", () => {
+  const nowMs = Date.parse("2026-04-19T12:00:00.000Z");
+
+  it("accepts activity inside the limit and a clock that runs ahead", () => {
+    expect(isRecentlyActive(nowMs - 1_000, nowMs, 5_000)).toBe(true);
+    expect(isRecentlyActive(nowMs + 60_000, nowMs, 5_000)).toBe(true);
+  });
+
+  it("rejects activity outside the limit and missing activity", () => {
+    expect(isRecentlyActive(nowMs - 5_001, nowMs, 5_000)).toBe(false);
+    expect(isRecentlyActive(null, nowMs, 5_000)).toBe(false);
   });
 });

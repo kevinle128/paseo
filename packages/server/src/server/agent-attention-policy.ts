@@ -9,6 +9,46 @@ export interface ClientPresenceState {
   focusedTerminalId: string | null;
 }
 
+/** Clients send a heartbeat every 15 s; three missed beats mean the client is gone or asleep. */
+export const HEARTBEAT_FRESH_MS = 45_000;
+
+export interface ClientFocusState {
+  appVisible: boolean;
+  focusedAgentId: string | null;
+  /** When the daemon last received a heartbeat from this client. */
+  lastHeartbeatAtMs: number | null;
+  /** When the person last used the app, by the client's clock. */
+  lastActivityAtMs: number | null;
+}
+
+/** Whether the person used the app within `withinMs`. A clock that runs ahead counts as now. */
+export function isRecentlyActive(
+  lastActivityAtMs: number | null,
+  nowMs: number,
+  withinMs: number,
+): boolean {
+  return lastActivityAtMs !== null && nowMs - Math.min(lastActivityAtMs, nowMs) <= withinMs;
+}
+
+/**
+ * A client views an agent when the app is in front, the agent is open, heartbeats still arrive, and
+ * the person used the app within `activeWithinMs`. A window left open on the agent while the person
+ * works elsewhere keeps the app visible and the heartbeats flowing, so only the activity time tells
+ * that it is not being looked at.
+ */
+export function isClientFocusingAgent(
+  state: ClientFocusState,
+  agentId: string,
+  nowMs: number,
+  activeWithinMs: number,
+): boolean {
+  if (!state.appVisible || state.focusedAgentId !== agentId || state.lastHeartbeatAtMs === null) {
+    return false;
+  }
+  if (nowMs - Math.min(state.lastHeartbeatAtMs, nowMs) > HEARTBEAT_FRESH_MS) return false;
+  return isRecentlyActive(state.lastActivityAtMs, nowMs, activeWithinMs);
+}
+
 export type AttentionFocusTarget = { kind: "agent"; id: string } | { kind: "terminal"; id: string };
 
 export interface NotificationPlan {

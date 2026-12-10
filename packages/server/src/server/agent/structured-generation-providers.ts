@@ -222,7 +222,7 @@ function resolveNestedProviderModel(
   return null;
 }
 
-function resolveByModelSubstring(
+export function resolveByModelSubstring(
   entries: readonly ProviderSnapshotEntry[],
   identifier: StructuredGenerationProviderIdentifier,
 ): StructuredGenerationProvider | null {
@@ -264,7 +264,7 @@ function selectDefaultModel(models: readonly AgentModelDefinition[]): AgentModel
   return models.find((model) => model.isDefault) ?? models[0] ?? null;
 }
 
-function resolveThinkingOptionId(
+export function resolveThinkingOptionId(
   model: AgentModelDefinition | null | undefined,
   preferredThinkingOptionId: string | null | undefined,
 ): string | undefined {

@@ -242,6 +242,115 @@ test("routed authority isolates simultaneous sessions and preserves ordinary per
   await remote.dispose();
 });
 
+test("the owner daemon counts a routed client that has an agent open as a viewer", async () => {
+  const b = await daemon();
+  const wire = await hostWire(b);
+  const a = await daemon();
+  const admin = await api(a);
+  await admin.paseo.hosts.add({ connection: wire.connection });
+  const serverId = (await online(admin.paseo)).hosts[0]!.serverId!;
+  const origin = await api(a);
+  const peer = await RoutePeer.open(origin.client, serverId);
+
+  expect(b.daemon.isAgentViewed("agent-routed")).toBe(false);
+  peer.send({
+    type: "client_heartbeat",
+    deviceType: "web",
+    focusedAgentId: "agent-routed",
+    focusedTerminalId: null,
+    lastActivityAt: new Date().toISOString(),
+    appVisible: true,
+  });
+  await expect.poll(() => b.daemon.isAgentViewed("agent-routed")).toBe(true);
+  expect(b.daemon.isAgentViewed("agent-other")).toBe(false);
+
+  peer.send({
+    type: "client_heartbeat",
+    deviceType: "web",
+    focusedAgentId: "agent-routed",
+    focusedTerminalId: null,
+    lastActivityAt: new Date().toISOString(),
+    appVisible: false,
+  });
+  await expect.poll(() => b.daemon.isAgentViewed("agent-routed")).toBe(false);
+  // The view time is stored when the heartbeat arrives, so it survives the viewer leaving.
+  expect(b.daemon.lastAgentViewedAtMs("agent-routed")).toBeGreaterThan(0);
+  expect(b.daemon.lastAgentViewedAtMs("agent-other")).toBeNull();
+  await peer.close();
+});
+
+test("a routed client that is focused on an agent but idle does not count as a viewer", async () => {
+  const b = await daemon();
+  const wire = await hostWire(b);
+  const a = await daemon();
+  const admin = await api(a);
+  await admin.paseo.hosts.add({ connection: wire.connection });
+  const serverId = (await online(admin.paseo)).hosts[0]!.serverId!;
+  const origin = await api(a);
+  const peer = await RoutePeer.open(origin.client, serverId);
+
+  const idleSince = new Date(Date.now() - 10 * 60_000).toISOString();
+  peer.send({
+    type: "client_heartbeat",
+    deviceType: "web",
+    focusedAgentId: "agent-idle",
+    focusedTerminalId: null,
+    lastActivityAt: idleSince,
+    appVisible: true,
+  });
+  // Heartbeats of one client arrive in order, so the marker proves the idle one was handled.
+  peer.send({
+    type: "client_heartbeat",
+    deviceType: "web",
+    focusedAgentId: "agent-marker",
+    focusedTerminalId: null,
+    lastActivityAt: new Date().toISOString(),
+    appVisible: true,
+  });
+  await expect.poll(() => b.daemon.isAgentViewed("agent-marker")).toBe(true);
+  expect(b.daemon.lastAgentViewedAtMs("agent-idle")).toBeNull();
+
+  peer.send({
+    type: "client_heartbeat",
+    deviceType: "web",
+    focusedAgentId: "agent-idle",
+    focusedTerminalId: null,
+    lastActivityAt: new Date().toISOString(),
+    appVisible: true,
+  });
+  await expect.poll(() => b.daemon.isAgentViewed("agent-idle")).toBe(true);
+  await peer.close();
+});
+
+test("the view time of a focused client is its last activity, so later heartbeats do not move it", async () => {
+  const b = await daemon();
+  const wire = await hostWire(b);
+  const a = await daemon();
+  const admin = await api(a);
+  await admin.paseo.hosts.add({ connection: wire.connection });
+  const serverId = (await online(admin.paseo)).hosts[0]!.serverId!;
+  const origin = await api(a);
+  const peer = await RoutePeer.open(origin.client, serverId);
+
+  const activityMs = Date.now() - 2 * 60_000;
+  const heartbeat = (focusedAgentId: string) =>
+    peer.send({
+      type: "client_heartbeat",
+      deviceType: "web",
+      focusedAgentId,
+      focusedTerminalId: null,
+      lastActivityAt: new Date(activityMs).toISOString(),
+      appVisible: true,
+    });
+  heartbeat("agent-reading");
+  await expect.poll(() => b.daemon.lastAgentViewedAtMs("agent-reading")).toBe(activityMs);
+  heartbeat("agent-reading");
+  heartbeat("agent-marker");
+  await expect.poll(() => b.daemon.isAgentViewed("agent-marker")).toBe(true);
+  expect(b.daemon.lastAgentViewedAtMs("agent-reading")).toBe(activityMs);
+  await peer.close();
+});
+
 test("distinct origin sessions cannot collide through a caller-selected route scope, including terminal binary output", async () => {
   const b = await daemon();
   const wire = await hostWire(b);

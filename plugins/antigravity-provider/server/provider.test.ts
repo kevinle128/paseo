@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { runAcpProvider } from "@getpaseo/plugin/server/acp";
@@ -138,6 +138,81 @@ it("decorates discovered and session modes with explicit permissionTier, icons, 
   } finally {
     await connection.close();
   }
+});
+
+describe("conversation store isolation", () => {
+  const sessionRecordingAgent = `
+    const { appendFileSync, existsSync } = require("node:fs");
+    const { createInterface } = require("node:readline");
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    const flag = process.argv.find((argument) => argument.startsWith("--gemini_dir="));
+    const store = flag ? flag.slice("--gemini_dir=".length) : null;
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method } = JSON.parse(line);
+      if (method === "initialize") send({ id, result: { protocolVersion: 1 } });
+      else if (method === "session/new") {
+        appendFileSync(process.env.CAPTURE, JSON.stringify({ args: process.argv.slice(3), store, storeExists: store ? existsSync(store) : null }) + "\\n");
+        const configOptions = [{ id: "mode", name: "Mode", category: "mode", type: "select",
+          currentValue: "default", options: [{ value: "default", name: "Default" }] }];
+        send({ id, result: { sessionId: "native", configOptions } });
+        send({ method: "session/update", params: { sessionId: "native", update: {
+          sessionUpdate: "available_commands_update", availableCommands: [] } } });
+      } else if (method === "session/close") send({ id, result: {} });
+    });
+  `;
+
+  async function runSession(persist: boolean) {
+    const { launch } = await launchAgent(sessionRecordingAgent);
+    const connection = await createAntigravityProvider().connect({
+      launch,
+      versions: [1],
+      capabilities: [],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    let launches: Array<{ args: string[]; store: string | null; storeExists: boolean | null }> = [];
+    try {
+      await connection.send({
+        type: "session.open",
+        requestId: "open",
+        sessionId: "test",
+        history: "skip",
+        config: { cwd: process.cwd(), env: {}, mcpServers: {}, settings: {}, persist },
+      });
+      await expect
+        .poll(() =>
+          events.find((event) => event.type === "session.ready" || event.type === "request.failed"),
+        )
+        .toMatchObject({ type: "session.ready" });
+      launches = (await readFile(launch.env.CAPTURE, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      await connection.send({ type: "session.close", requestId: "close", sessionId: "test" });
+      await expect
+        .poll(() => events.find((event) => event.type === "request.completed"))
+        .toMatchObject({ type: "request.completed" });
+    } finally {
+      await connection.close();
+    }
+    return launches;
+  }
+
+  it("runs a session that does not persist against its own conversation store, deleted on close", async () => {
+    const launches = await runSession(false);
+    expect(launches).toHaveLength(1);
+    const [{ args, store, storeExists }] = launches;
+    expect(args).toEqual([`--gemini_dir=${store}`]);
+    expect(path.basename(store!)).toMatch(/^paseo-agy-/);
+    expect(path.dirname(store!)).toBe(tmpdir());
+    expect(storeExists).toBe(true);
+    await expect(stat(store!)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("leaves the conversation store alone for a session that persists", async () => {
+    const launches = await runSession(true);
+    expect(launches).toEqual([{ args: [], store: null, storeExists: null }]);
+  });
 });
 
 it("rejects agy versions older than 1.5.1 without spawning agy acp", async () => {
@@ -1106,7 +1181,7 @@ child.on("exit", (code) => process.exit(code ?? 1));
         env: { HOOK_ENV: "final" },
         mcpServers: {},
         settings: {},
-        persist: false,
+        persist: true,
         wrap: [process.execPath, launcher, record],
       },
     });

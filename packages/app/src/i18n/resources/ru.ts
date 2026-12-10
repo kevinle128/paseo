@@ -288,6 +288,10 @@ export const ru: TranslationResources = {
     },
   },
   agentStream: {
+    recap: {
+      label: "Сводка",
+      accessibilityLabel: "Сводка сессии",
+    },
     empty: "Начните общаться с этим агентом...",
     scrollToBottom: "Прокрутить вниз",
     historyLoadFailed: "Не удалось загрузить историю агента",
@@ -2975,6 +2979,12 @@ export const ru: TranslationResources = {
         description: "Открыть приветственное руководство снова",
         action: "Показать",
       },
+      sessionRecap: {
+        label: "Сводка сессии",
+        description: "Показывать краткую сводку при возвращении в неактивный чат",
+        hostsFailed:
+          "Сохранено не на всех хостах. Синхронизация произойдёт при повторном подключении хоста.",
+      },
       pluginExecutionBypass: {
         label: "Запускать плагины без запроса",
         description:
@@ -3729,6 +3739,15 @@ export const ru: TranslationResources = {
       list: {
         add: "Провайдер",
         updatingTo: "Обновление до {{version}}...",
+      },
+      recapModel: {
+        label: "Модель для сводок",
+        hint: "Модель, которую этот провайдер использует для написания сводок сессий",
+        notUsed: "Не используется",
+        useModel: "Использовать модель",
+        model: "Модель",
+        saveError: "Не удалось сохранить модель для сводок",
+        unsupported: "Сводка недоступна для этого провайдера",
       },
       detail: {
         backToProviders: "Назад к провайдерам",

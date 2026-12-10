@@ -1279,3 +1279,29 @@ describe("notification preferences storage", () => {
     });
   });
 });
+
+describe("session recap switch storage", () => {
+  it("defaults to enabled with no change time", async () => {
+    const settings = await loadAppSettingsFromStorage(makeDeps());
+    expect(settings.sessionRecap).toEqual({ enabled: true, changedAt: null });
+  });
+
+  it("persists and reloads the switch with its change time", async () => {
+    const deps = makeDeps();
+    const queryClient = new QueryClient();
+    const sessionRecap = { enabled: false, changedAt: "2026-12-10T10:00:00.000Z" };
+
+    await saveAppSettings({ queryClient, deps, updates: { sessionRecap } });
+    expect((await loadAppSettingsFromStorage(deps)).sessionRecap).toEqual(sessionRecap);
+  });
+
+  it("falls back to the default when the stored value is malformed", async () => {
+    const storage = createInMemoryKeyValueStorage();
+    await storage.setItem(APP_SETTINGS_KEY, JSON.stringify({ sessionRecap: "off" }));
+    const deps = makeDeps({ storage });
+    expect((await loadAppSettingsFromStorage(deps)).sessionRecap).toEqual({
+      enabled: true,
+      changedAt: null,
+    });
+  });
+});

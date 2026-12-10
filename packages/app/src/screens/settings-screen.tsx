@@ -40,6 +40,7 @@ import { SidebarHeaderRow } from "@/components/sidebar/sidebar-header-row";
 import { HostPicker as SharedHostPicker } from "@/components/hosts/host-picker";
 import { HostStatusIcon } from "@/hosts/host-status-icon";
 import type { SurfaceBackdrop } from "@/styles/surface-backdrop";
+import { useSessionRecapSwitch } from "@/session-recap/use-session-recap-switch";
 import { SettingsCard, SettingsRow, SettingsSection, SettingsSwitch } from "@/components/settings";
 import { AppearanceSection } from "@/screens/settings/appearance/appearance-section";
 import { OpenLocationSection } from "@/screens/settings/open-location/open-location-section";
@@ -358,6 +359,7 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
           </DropdownMenu>
         </View>
         {isNative ? null : <ShowSetupAgainRow />}
+        <SessionRecapRow />
         <PluginExecutionBypassRow />
         {getExternalProtocolApprovalsHandle() ? <ExternalAppLinksRow /> : null}
       </SettingsCard>
@@ -378,6 +380,51 @@ function ShowSetupAgainRow() {
         {t("settings.general.setup.action")}
       </Button>
     </View>
+  );
+}
+
+function SessionRecapRow() {
+  const { t } = useTranslation();
+  const recap = useSessionRecapSwitch();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const handleChange = useCallback(
+    async (enabled: boolean) => {
+      setSaving(true);
+      setSaveError(null);
+      try {
+        const { failedServerIds } = await recap.apply(enabled);
+        if (mountedRef.current && failedServerIds.length > 0) {
+          setSaveError(t("settings.general.sessionRecap.hostsFailed"));
+        }
+      } catch {
+        if (mountedRef.current) setSaveError(t("common.errors.unableToSave"));
+      } finally {
+        if (mountedRef.current) setSaving(false);
+      }
+    },
+    [recap, t],
+  );
+
+  return (
+    <SettingsSwitch
+      label={t("settings.general.sessionRecap.label")}
+      hint={t("settings.general.sessionRecap.description")}
+      value={recap.value.enabled}
+      onValueChange={handleChange}
+      disabled={saving}
+      error={saveError ?? undefined}
+      testID="settings-session-recap-row"
+    />
   );
 }
 

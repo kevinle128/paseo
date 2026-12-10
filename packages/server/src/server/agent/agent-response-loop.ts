@@ -57,6 +57,14 @@ export class StructuredAgentTimeoutError extends Error {
   }
 }
 
+/** The caller aborted the run, as when the user focuses the agent a recap was written for. */
+export class StructuredAgentAbortedError extends Error {
+  constructor() {
+    super("Structured generation was aborted");
+    this.name = "StructuredAgentAbortedError";
+  }
+}
+
 export class StructuredAgentFallbackError extends Error {
   readonly attempts: StructuredGenerationAttempt[];
 
@@ -102,6 +110,8 @@ export interface StructuredAgentGenerationOptions<T> {
   maxRetries?: number;
   schemaName?: string;
   timeoutMs?: number;
+  /** Stops the run and closes its agent as soon as it aborts. */
+  signal?: AbortSignal;
 }
 
 export interface StructuredAgentGenerationWithFallbackOptions<T> {
@@ -379,53 +389,95 @@ export async function getStructuredAgentResponse<T>(
 export async function generateStructuredAgentResponse<T>(
   options: StructuredAgentGenerationOptions<T>,
 ): Promise<T> {
-  const { manager, agentConfig, agentId, persistSession, prompt, schema, maxRetries, schemaName } =
-    options;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_STRUCTURED_GENERATION_TIMEOUT_MS;
-  const agent = await manager.createAgent(agentConfig, agentId, {
+  const {
+    manager,
+    agentConfig,
+    agentId,
     persistSession,
-    workspaceId: undefined,
-  });
+    prompt,
+    schema,
+    maxRetries,
+    schemaName,
+    signal,
+  } = options;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_STRUCTURED_GENERATION_TIMEOUT_MS;
+  if (signal?.aborted) {
+    throw new StructuredAgentAbortedError();
+  }
+  // Starting the agent sits inside the same deadline and abort race as the run, so a start that
+  // hangs cannot outlive them. An agent that appears after the race is over is closed right away.
+  let startedAgentId: string | undefined;
+  const starting = manager
+    .createAgent(agentConfig, agentId, { persistSession, workspaceId: undefined })
+    .then((agent) => {
+      startedAgentId = agent.id;
+      return agent;
+    });
+  const closeStartedAgent = async (id: string): Promise<void> => {
+    try {
+      await manager.closeAgent(id);
+    } catch {
+      // ignore cleanup errors
+    } finally {
+      await manager.deleteAgentState(id).catch(() => undefined);
+    }
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timedOut = false;
+  let onAbort: (() => void) | undefined;
   try {
-    const caller: AgentCaller = async (nextPrompt) => {
-      if (timedOut) {
-        throw new StructuredAgentTimeoutError(timeoutMs);
-      }
-      const result = await manager.runAgent(agent.id, nextPrompt);
-      if (typeof result.finalText === "string" && result.finalText.length > 0) {
-        return result.finalText;
-      }
-      // Fallback for providers that may not populate finalText consistently.
-      const lastAssistant = result.timeline.findLast((item) => item.type === "assistant_message");
-      return lastAssistant?.text ?? "";
-    };
-    // One deadline covers every retry, so a model that stalls or keeps returning
-    // invalid JSON cannot extend the run past the bound.
-    return await Promise.race([
-      getStructuredAgentResponse({
+    const run = async (): Promise<T> => {
+      const agent = await starting;
+      const caller: AgentCaller = async (nextPrompt) => {
+        if (timedOut) {
+          throw new StructuredAgentTimeoutError(timeoutMs);
+        }
+        if (signal?.aborted) {
+          throw new StructuredAgentAbortedError();
+        }
+        const result = await manager.runAgent(agent.id, nextPrompt);
+        if (typeof result.finalText === "string" && result.finalText.length > 0) {
+          return result.finalText;
+        }
+        // Fallback for providers that may not populate finalText consistently.
+        const lastAssistant = result.timeline.findLast((item) => item.type === "assistant_message");
+        return lastAssistant?.text ?? "";
+      };
+      return await getStructuredAgentResponse({
         caller,
         prompt,
         schema,
         maxRetries,
         schemaName,
-      }),
+      });
+    };
+    // One deadline covers every retry, so a model that stalls or keeps returning
+    // invalid JSON cannot extend the run past the bound.
+    return await Promise.race([
+      run(),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           timedOut = true;
           reject(new StructuredAgentTimeoutError(timeoutMs));
         }, timeoutMs);
       }),
+      new Promise<never>((_, reject) => {
+        if (!signal) return;
+        onAbort = () => reject(new StructuredAgentAbortedError());
+        if (signal.aborted) onAbort();
+        else signal.addEventListener("abort", onAbort, { once: true });
+      }),
     ]);
   } finally {
     clearTimeout(timer);
-    try {
-      await manager.closeAgent(agent.id);
-    } catch {
-      // ignore cleanup errors
-    } finally {
-      await manager.deleteAgentState(agent.id).catch(() => undefined);
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+    if (startedAgentId) {
+      await closeStartedAgent(startedAgentId);
+    } else {
+      starting.then(
+        (agent) => closeStartedAgent(agent.id),
+        () => undefined,
+      );
     }
   }
 }

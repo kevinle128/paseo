@@ -239,6 +239,24 @@ const MutableMetadataGenerationConfigPatchSchema = z
   })
   .passthrough();
 
+const MutableSessionRecapProviderSchema = z
+  .object({
+    // null means the user chose "Not used" for this provider; a missing entry means not chosen yet.
+    model: z.string().min(1).nullable(),
+    thinkingOptionId: z.string().min(1).optional(),
+  })
+  .passthrough();
+
+const MutableSessionRecapConfigSchema = z
+  .object({
+    // Missing means enabled.
+    enabled: z.boolean().optional(),
+    // ISO time of the last change of `enabled`; the newer value wins when a client and a host differ.
+    changedAt: z.string().optional(),
+    providers: z.record(z.string(), MutableSessionRecapProviderSchema).optional(),
+  })
+  .passthrough();
+
 const MutableBrowserToolsConfigSchema = z
   .object({
     enabled: z.boolean().default(false),
@@ -322,6 +340,8 @@ export const MutableDaemonConfigSchema = z
     browserTools: MutableBrowserToolsConfigSchema.default({ enabled: false }),
     providers: z.record(z.string(), MutableDaemonProviderConfigSchema).default({}),
     metadataGeneration: MutableMetadataGenerationConfigSchema.default({ providers: [] }),
+    // COMPAT(sessionRecap): added in v0.21.0, remove optionality after 2027-06-30 once daemon floor >= v0.21.0.
+    sessionRecap: MutableSessionRecapConfigSchema.optional(),
     autoArchiveAfterMerge: z.boolean().default(false),
     enableTerminalAgentHooks: z.boolean().default(false),
     // COMPAT(idleRuntimeCleanupSetting): added in v0.13.0, keep optional while old daemons are supported.
@@ -357,6 +377,8 @@ export const MutableDaemonConfigPatchSchema = z
       .optional(),
     removeProviders: z.array(z.string().min(1)).optional(),
     metadataGeneration: MutableMetadataGenerationConfigPatchSchema.optional(),
+    // COMPAT(sessionRecap): added in v0.21.0, older daemons ignore the key; remove after 2027-06-30.
+    sessionRecap: MutableSessionRecapConfigSchema.optional(),
     autoArchiveAfterMerge: z.boolean().optional(),
     enableTerminalAgentHooks: z.boolean().optional(),
     idleRuntimeCleanup: z.boolean().optional(),
@@ -1033,6 +1055,23 @@ export const AgentBackgroundWorkSummarySchema = z.object({
 
 export type AgentBackgroundWorkSummary = z.infer<typeof AgentBackgroundWorkSummarySchema>;
 
+/**
+ * The newest session recap of an agent. It is not part of the agent's history: it is never a
+ * timeline row and never reaches the model. `afterSeq` and `epoch` name the last conversation row
+ * it covers, so a client hides it once newer rows exist.
+ */
+export const AgentLatestRecapSchema = z.object({
+  text: z.string(),
+  provider: z.string(),
+  model: z.string().nullable(),
+  modelLabel: z.string().nullable(),
+  createdAt: z.string(),
+  afterSeq: z.number().int().nonnegative(),
+  epoch: z.string(),
+});
+
+export type AgentLatestRecap = z.infer<typeof AgentLatestRecapSchema>;
+
 export const AgentSnapshotPayloadSchema = z.object({
   id: z.string(),
   provider: AgentProviderSchema,
@@ -1070,6 +1109,8 @@ export const AgentSnapshotPayloadSchema = z.object({
   attentionReason: z.enum(["finished", "error", "permission"]).nullable().optional(),
   attentionTimestamp: z.string().nullable().optional(),
   archivedAt: z.string().nullable().optional(),
+  // COMPAT(sessionRecap): added in v0.21.0, sent only to clients that declare the sessionRecap capability; remove optionality after 2027-06-30.
+  latestRecap: AgentLatestRecapSchema.optional(),
   providerUnavailable: z.boolean().optional(),
   // Private helper marker, retained for exact-ID snapshots and older wire messages.
   internal: z.boolean().optional(),
@@ -4415,6 +4456,8 @@ export const ServerInfoStatusPayloadSchema = z
         resumeOnStartupSetting: z.boolean().optional(),
         // COMPAT(metadataGenerationInstructions): added in v0.18.0, remove gate after 2027-06-01.
         metadataGenerationInstructions: z.boolean().optional(),
+        // COMPAT(sessionRecap): added in v0.21.0, remove gate after 2027-06-30.
+        sessionRecap: z.boolean().optional(),
         // COMPAT(terminalRestoreModes): added in v0.1.81, remove gate after 2026-11-23.
         "terminal-restore-modes": z.boolean().optional(),
         // COMPAT(terminalInputModeReplay): added in v0.2.6, remove gate after 2027-02-02.

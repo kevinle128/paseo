@@ -1,7 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import diagnosticsChannel from "node:diagnostics_channel";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -256,6 +256,49 @@ lines.on("line", (line) => {
   else if (message.method === "session/new") setTimeout(() => send({ jsonrpc: "2.0", id: message.id, result: { sessionId: "native-1", modes: null, configOptions: [] } }), 150);
   else if (message.method === "session/prompt") send({ jsonrpc: "2.0", id: message.id, result: { stopReason: "end_turn" } });
 });`;
+
+const argvRecordingAgent = `const fs = require("node:fs");
+const path = require("node:path");
+const readline = require("node:readline");
+fs.writeFileSync(path.join(__dirname, "argv-" + process.pid + ".json"), JSON.stringify(process.argv.slice(2)));
+const lines = readline.createInterface({ input: process.stdin });
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+lines.on("line", (line) => {
+const message = JSON.parse(line);
+if (message.method === "initialize") send({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: message.params.protocolVersion, agentCapabilities: {} } });
+else if (message.method === "session/new") {
+if (process.argv.includes("--exit-after-open")) setTimeout(() => process.exit(3), 20);
+if (process.argv.includes("--fail-open")) send({ jsonrpc: "2.0", id: message.id, error: { code: -32000, message: "open refused" } });
+else send({ jsonrpc: "2.0", id: message.id, result: { sessionId: "native-1", modes: null, configOptions: [] } });
+}
+else if (message.method === "session/close") send({ jsonrpc: "2.0", id: message.id, result: {} });
+});`;
+
+async function connectWithSessionLaunch(
+  sessionLaunch: NonNullable<Parameters<typeof runAcpProvider>[0]["acpOptions"]>["sessionLaunch"],
+) {
+  const executable = await fakeAcp(argvRecordingAgent);
+  const registration = runAcpProvider({
+    id: "session-launch-acp",
+    label: "Session launch ACP",
+    command: [process.execPath, executable],
+    acpOptions: { sessionLaunch },
+  });
+  const connection = await registration.connect({
+    versions: [1],
+    capabilities: ["prompt.message"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  return { connection, events, directory: path.dirname(executable) };
+}
+
+async function recordedArgv(directory: string): Promise<string[][]> {
+  const names = (await readdir(directory)).filter((name) => name.startsWith("argv-"));
+  return Promise.all(
+    names.map(async (name) => JSON.parse(await readFile(path.join(directory, name), "utf8"))),
+  );
+}
 
 describe("runAcpProvider", () => {
   it.each(["replay", "skip"] as const)(
@@ -979,6 +1022,80 @@ lines.on("line", (line) => {
       expect(await waitForEvent(events, (event) => event.type === "session.config")).toMatchObject({
         config: { models: [{ id: "resolved", label: "session" }] },
       });
+    } finally {
+      await connection.close();
+    }
+  });
+
+  it("per-session launch appends the launch arguments to that session's process and cleans up when the session closes", async () => {
+    const cleanups: string[] = [];
+    const { connection, events, directory } = await connectWithSessionLaunch((config) =>
+      config.persist
+        ? undefined
+        : { args: ["--store=isolated"], cleanup: () => void cleanups.push("closed") },
+    );
+    try {
+      const input = openInput();
+      input.config.persist = false;
+      await connection.send(input);
+      await waitForEvent(events, (event) => event.type === "session.ready");
+      // The catalogue probe that starts with the connection runs without the session's arguments.
+      const launches = await recordedArgv(directory);
+      expect(launches.filter((argv) => argv.length > 0)).toEqual([["--store=isolated"]]);
+      expect(cleanups).toEqual([]);
+
+      await connection.send({
+        type: "session.close",
+        requestId: "close-1",
+        sessionId: "session-1",
+      });
+      await waitForEvent(events, (event) => event.type === "request.completed");
+      expect(cleanups).toEqual(["closed"]);
+    } finally {
+      await connection.close();
+    }
+    expect(cleanups).toEqual(["closed"]);
+  });
+
+  it("per-session launch adds no arguments for a session that the hook leaves alone", async () => {
+    const { connection, events, directory } = await connectWithSessionLaunch(() => undefined);
+    try {
+      await connection.send(openInput());
+      await waitForEvent(events, (event) => event.type === "session.ready");
+      const launches = await recordedArgv(directory);
+      expect(launches.filter((argv) => argv.length > 0)).toEqual([]);
+      expect(launches.length).toBeGreaterThan(0);
+    } finally {
+      await connection.close();
+    }
+  });
+
+  it("per-session launch cleans up once when the process exits on its own and the connection closes later", async () => {
+    const cleanups: string[] = [];
+    const { connection, events } = await connectWithSessionLaunch(() => ({
+      args: ["--exit-after-open"],
+      cleanup: () => void cleanups.push("exited"),
+    }));
+    try {
+      await connection.send(openInput());
+      await waitForEvent(events, (event) => event.type === "session.runtime_failed");
+      await expect.poll(() => cleanups, { timeout: 3_000 }).toEqual(["exited"]);
+    } finally {
+      await connection.close();
+    }
+    expect(cleanups).toEqual(["exited"]);
+  });
+
+  it("per-session launch cleans up when the session fails to open", async () => {
+    const cleanups: string[] = [];
+    const { connection, events } = await connectWithSessionLaunch(() => ({
+      args: ["--fail-open"],
+      cleanup: () => void cleanups.push("failed"),
+    }));
+    try {
+      await connection.send(openInput());
+      await waitForEvent(events, (event) => event.type === "request.failed");
+      expect(cleanups).toEqual(["failed"]);
     } finally {
       await connection.close();
     }
