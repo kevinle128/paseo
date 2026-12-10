@@ -28,6 +28,7 @@ export type { MutableDaemonConfig, MutableDaemonConfigPatch } from "@getpaseo/pr
 type MutableDaemonConfig = import("@getpaseo/protocol/messages").MutableDaemonConfig;
 type MutableDaemonConfigPatch = import("@getpaseo/protocol/messages").MutableDaemonConfigPatch;
 type ProviderOverride = import("./agent/provider-launch-config.js").ProviderOverride;
+type SessionRecapConfig = NonNullable<MutableDaemonConfig["sessionRecap"]>;
 
 interface SupportedMutableConfigPatch {
   relay?: { enabled?: boolean; requireProtectedSecurity?: boolean };
@@ -48,6 +49,7 @@ interface SupportedMutableConfigPatch {
   providers?: MutableDaemonConfig["providers"];
   removeProviders?: string[];
   metadataGeneration?: Partial<MutableDaemonConfig["metadataGeneration"]>;
+  sessionRecap?: SessionRecapConfig;
   autoArchiveAfterMerge?: boolean;
   enableTerminalAgentHooks?: boolean;
   idleRuntimeCleanup?: boolean;
@@ -172,6 +174,42 @@ function omitMetadataGenerationProvidersFromConfig<
       providers: nextProviders,
     },
   } as T;
+}
+
+/** Whether the patch carries an older switch value than the stored one, which the newer value wins over. */
+function isStaleSwitchPatch(
+  base: SessionRecapConfig | undefined,
+  patch: SessionRecapConfig,
+): boolean {
+  if (!base?.changedAt || !patch.changedAt) return false;
+  const stored = Date.parse(base.changedAt);
+  const incoming = Date.parse(patch.changedAt);
+  return !Number.isNaN(stored) && !Number.isNaN(incoming) && incoming < stored;
+}
+
+/**
+ * A provider's recap entry is replaced as a whole, so a stale thinking option never survives a
+ * model change. The switch follows the newer `changedAt`, so a client that read the host long ago
+ * cannot overwrite a newer value written by another client.
+ */
+function mergeSessionRecap(
+  base: SessionRecapConfig | undefined,
+  patch: SessionRecapConfig,
+): SessionRecapConfig {
+  const providers = patch.providers ? { ...base?.providers, ...patch.providers } : base?.providers;
+  const { enabled: _enabled, changedAt: _changedAt, ...withoutSwitch } = patch;
+  const accepted = isStaleSwitchPatch(base, patch) ? withoutSwitch : patch;
+  return { ...base, ...accepted, ...(providers ? { providers } : {}) };
+}
+
+function omitSessionRecapProviders(
+  config: SessionRecapConfig | undefined,
+  removedProviders: readonly string[],
+): SessionRecapConfig | undefined {
+  if (!config?.providers || removedProviders.length === 0) return config;
+  const providers = { ...config.providers };
+  for (const provider of removedProviders) delete providers[provider];
+  return { ...config, providers };
 }
 
 function normalizeMetadataGeneration<
@@ -325,6 +363,7 @@ const RELOADABLE_PATHS = [
   "agents.providers",
   "agents.catalogRefreshTimeoutMs",
   "agents.metadataGeneration",
+  "agents.sessionRecap",
   "agents.skills.selection",
   "pluginsEnabled",
 ] as const;
@@ -358,6 +397,7 @@ const PERSISTED_TO_MUTABLE_PATH = new Map<string, string>([
   ["agents.providers", "providers"],
   ["agents.catalogRefreshTimeoutMs", "catalogRefreshTimeoutMs"],
   ["agents.metadataGeneration", "metadataGeneration"],
+  ["agents.sessionRecap", "sessionRecap"],
   ["agents.skills.selection", "skills.selection"],
   ["pluginsEnabled", "pluginsEnabled"],
 ]);
@@ -432,6 +472,32 @@ function pickMetadataGenerationPatch(
       : {}),
   };
   return Object.keys(picked).length > 0 ? { metadataGeneration: picked } : {};
+}
+
+/** Keeps the fields this daemon knows, so a newer client's extra field cannot fail the whole write. */
+function pickSessionRecapPatch(
+  sessionRecap: MutableDaemonConfigPatch["sessionRecap"],
+): Pick<SupportedMutableConfigPatch, "sessionRecap"> {
+  if (!sessionRecap) return {};
+  const providers = sessionRecap.providers
+    ? Object.fromEntries(
+        Object.entries(sessionRecap.providers).map(([provider, choice]) => [
+          provider,
+          {
+            model: choice.model,
+            ...(choice.thinkingOptionId !== undefined
+              ? { thinkingOptionId: choice.thinkingOptionId }
+              : {}),
+          },
+        ]),
+      )
+    : undefined;
+  const picked: SessionRecapConfig = {
+    ...(sessionRecap.enabled !== undefined ? { enabled: sessionRecap.enabled } : {}),
+    ...(sessionRecap.changedAt !== undefined ? { changedAt: sessionRecap.changedAt } : {}),
+    ...(providers ? { providers } : {}),
+  };
+  return Object.keys(picked).length > 0 ? { sessionRecap: picked } : {};
 }
 
 function mergePatchedToolGroups(
@@ -533,6 +599,7 @@ function pickSupportedPatchFields(patch: MutableDaemonConfigPatch): SupportedMut
     ...(patch.providers !== undefined ? { providers: patch.providers } : {}),
     ...(patch.removeProviders !== undefined ? { removeProviders: patch.removeProviders } : {}),
     ...pickMetadataGenerationPatch(patch.metadataGeneration),
+    ...pickSessionRecapPatch(patch.sessionRecap),
     ...(patch.autoArchiveAfterMerge !== undefined
       ? { autoArchiveAfterMerge: patch.autoArchiveAfterMerge }
       : {}),
@@ -704,12 +771,13 @@ export class DaemonConfigStore {
       merged.skills = { selection: parsedPatch.skills.selection };
     }
     if (parsedPatch.plugins !== undefined) merged.plugins = parsedPatch.plugins;
+    const withoutRemoved = omitMetadataGenerationProvidersFromConfig(
+      omitProvidersFromConfig(merged, removedProviders),
+      removedProviders,
+    );
     const next = MutableDaemonConfigSchema.parse(
       normalizeMetadataGeneration(
-        omitMetadataGenerationProvidersFromConfig(
-          omitProvidersFromConfig(merged, removedProviders),
-          removedProviders,
-        ),
+        withSessionRecapPatch(withoutRemoved, this.current.sessionRecap, patch, removedProviders),
       ),
     );
 
@@ -1128,6 +1196,7 @@ function mergeMutableAgentPatch(
   if (
     patch.providers === undefined &&
     patch.metadataGeneration === undefined &&
+    patch.sessionRecap === undefined &&
     patch.skills === undefined &&
     !hasRestartRecoveryPatch(patch) &&
     patch.idleRuntimeCleanup === undefined &&
@@ -1155,6 +1224,14 @@ function mergeMutableAgentPatch(
   );
   if (nextMetadataGeneration) next["metadataGeneration"] = nextMetadataGeneration;
   else delete next["metadataGeneration"];
+
+  const nextSessionRecap = mergePersistedSessionRecap(
+    persistedAgents?.sessionRecap,
+    patch.sessionRecap,
+    removeProviders,
+  );
+  if (nextSessionRecap) next["sessionRecap"] = nextSessionRecap;
+  else delete next["sessionRecap"];
 
   if (patch.skills?.selection !== undefined) {
     next["skills"] = { selection: patch.skills.selection };
@@ -1192,6 +1269,29 @@ function mergeMutableDaemonPatch(
   if (patch.terminalProfiles !== undefined) next.terminalProfiles = patch.terminalProfiles;
   if (patch.agentProfiles !== undefined) next.agentProfiles = patch.agentProfiles;
   return Object.keys(next).length > 0 ? next : undefined;
+}
+
+function withSessionRecapPatch<T extends { sessionRecap?: SessionRecapConfig }>(
+  config: T,
+  current: SessionRecapConfig | undefined,
+  patch: { sessionRecap?: SessionRecapConfig },
+  removedProviders: readonly string[],
+): T {
+  const merged = patch.sessionRecap ? mergeSessionRecap(current, patch.sessionRecap) : current;
+  const sessionRecap = omitSessionRecapProviders(merged, removedProviders);
+  const { sessionRecap: _previous, ...rest } = config;
+  return { ...rest, ...(sessionRecap ? { sessionRecap } : {}) } as T;
+}
+
+function mergePersistedSessionRecap(
+  persisted: SessionRecapConfig | undefined,
+  patch: SessionRecapConfig | undefined,
+  removeProviders: readonly string[],
+): SessionRecapConfig | undefined {
+  if (patch === undefined && removeProviders.length === 0) return persisted;
+  const merged = patch ? mergeSessionRecap(persisted, patch) : persisted;
+  const next = omitSessionRecapProviders(merged, removeProviders);
+  return next && Object.keys(next).length > 0 ? next : undefined;
 }
 
 function mergeMetadataGenerationPatch(

@@ -286,6 +286,10 @@ export const ar: TranslationResources = {
     },
   },
   agentStream: {
+    recap: {
+      label: "ملخص",
+      accessibilityLabel: "ملخص الجلسة",
+    },
     empty: "ابدأ الدردشة مع هذا الوكيل...",
     scrollToBottom: "قم بالتمرير إلى الأسفل",
     historyLoadFailed: "تعذر تحميل سجل الوكيل",
@@ -2963,6 +2967,11 @@ export const ar: TranslationResources = {
         description: "أعد تشغيل دليل الترحيب",
         action: "عرض",
       },
+      sessionRecap: {
+        label: "ملخص الجلسة",
+        description: "عرض ملخص قصير عند العودة إلى محادثة خاملة",
+        hostsFailed: "لم يُحفظ على كل مضيف. ستتم المزامنة عند إعادة اتصال المضيف.",
+      },
       pluginExecutionBypass: {
         label: "تشغيل الإضافات دون سؤال",
         description:
@@ -3699,6 +3708,15 @@ export const ar: TranslationResources = {
       list: {
         add: "مزود",
         updatingTo: "جارٍ التحديث إلى {{version}}...",
+      },
+      recapModel: {
+        label: "نموذج الملخص",
+        hint: "النموذج الذي يستخدمه هذا المزوّد لكتابة ملخصات الجلسات",
+        notUsed: "غير مستخدم",
+        useModel: "استخدام نموذج",
+        model: "النموذج",
+        saveError: "تعذّر حفظ نموذج الملخص",
+        unsupported: "الملخص غير متاح لهذا المزود",
       },
       detail: {
         backToProviders: "العودة إلى المزودين",

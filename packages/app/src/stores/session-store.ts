@@ -39,6 +39,7 @@ import type {
 } from "@getpaseo/protocol/agent-types";
 import type {
   AgentBackgroundWorkSummary,
+  AgentLatestRecap,
   ServerInfoStatusPayload,
   ProjectPlacementPayload,
   ServerCapabilities,
@@ -109,6 +110,8 @@ export interface Agent {
   attentionReason?: "finished" | "error" | "permission" | null;
   attentionTimestamp?: Date | null;
   archivedAt?: Date | null;
+  /** The newest session recap. It is not part of the timeline. */
+  latestRecap?: AgentLatestRecap;
   /** Background agents stay out of tabs, the subagent track and agent lists. Open them by id. */
   background?: boolean;
   parentAgentId: string | null;

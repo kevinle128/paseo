@@ -2223,3 +2223,203 @@ test("usage policy persists across restart and live reload", async () => {
     rmSync(paseoHome, { recursive: true, force: true });
   }
 });
+
+describe("DaemonConfigStore session recap", () => {
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tempDirs) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function createStore(initial: Partial<MutableDaemonConfig> = {}) {
+    const paseoHome = mkdtempSync(path.join(tmpdir(), "paseo-daemon-config-store-"));
+    tempDirs.push(paseoHome);
+    writeFileSync(
+      path.join(paseoHome, "config.json"),
+      JSON.stringify({
+        version: 1,
+        ...(initial.sessionRecap ? { agents: { sessionRecap: initial.sessionRecap } } : {}),
+      }),
+    );
+    const store = new DaemonConfigStore(paseoHome, {
+      mcp: { injectIntoAgents: false },
+      browserTools: { enabled: false },
+      providers: {},
+      metadataGeneration: { providers: [] },
+      autoArchiveAfterMerge: false,
+      enableTerminalAgentHooks: false,
+      appendSystemPrompt: "",
+      ...initial,
+    });
+    return { store, paseoHome };
+  }
+
+  test("patch persists the switch and its change time under agents.sessionRecap", async () => {
+    const { store, paseoHome } = createStore();
+
+    await store.patch({ sessionRecap: { enabled: false, changedAt: "2026-12-10T13:00:00.000Z" } });
+
+    expect(store.get().sessionRecap).toEqual({
+      enabled: false,
+      changedAt: "2026-12-10T13:00:00.000Z",
+    });
+    expect(loadPersistedConfig(paseoHome).agents?.sessionRecap).toEqual({
+      enabled: false,
+      changedAt: "2026-12-10T13:00:00.000Z",
+    });
+  });
+
+  test("patch keeps the other providers and replaces the patched provider entry as a whole", async () => {
+    const { store, paseoHome } = createStore({
+      sessionRecap: {
+        providers: {
+          claude: { model: "haiku" },
+          codex: { model: "gpt-6-luna", thinkingOptionId: "low" },
+        },
+      },
+    });
+
+    await store.patch({ sessionRecap: { providers: { codex: { model: "gpt-6-terra" } } } });
+
+    expect(store.get().sessionRecap?.providers).toEqual({
+      claude: { model: "haiku" },
+      codex: { model: "gpt-6-terra" },
+    });
+    expect(loadPersistedConfig(paseoHome).agents?.sessionRecap?.providers).toEqual({
+      claude: { model: "haiku" },
+      codex: { model: "gpt-6-terra" },
+    });
+  });
+
+  test("patch accepts a recap patch with fields this daemon does not know and stores the known ones", async () => {
+    const { store, paseoHome } = createStore();
+
+    await store.patch({
+      sessionRecap: {
+        enabled: false,
+        changedAt: "2026-12-10T13:00:00.000Z",
+        awayMinutes: 10,
+        providers: { claude: { model: "haiku", futureField: true } },
+      },
+    });
+
+    expect(store.get().sessionRecap).toEqual({
+      enabled: false,
+      changedAt: "2026-12-10T13:00:00.000Z",
+      providers: { claude: { model: "haiku" } },
+    });
+    expect(loadPersistedConfig(paseoHome).agents?.sessionRecap).toEqual({
+      enabled: false,
+      changedAt: "2026-12-10T13:00:00.000Z",
+      providers: { claude: { model: "haiku" } },
+    });
+  });
+
+  test("patch ignores a switch value that is older than the stored one and keeps the provider choices", async () => {
+    const { store } = createStore({
+      sessionRecap: { enabled: false, changedAt: "2026-12-10T13:00:00.000Z" },
+    });
+
+    await store.patch({
+      sessionRecap: {
+        enabled: true,
+        changedAt: "2026-12-10T12:00:00.000Z",
+        providers: { claude: { model: "haiku" } },
+      },
+    });
+
+    expect(store.get().sessionRecap).toEqual({
+      enabled: false,
+      changedAt: "2026-12-10T13:00:00.000Z",
+      providers: { claude: { model: "haiku" } },
+    });
+  });
+
+  test("patch applies a switch value that is newer than the stored one", async () => {
+    const { store } = createStore({
+      sessionRecap: { enabled: false, changedAt: "2026-12-10T13:00:00.000Z" },
+    });
+
+    await store.patch({ sessionRecap: { enabled: true, changedAt: "2026-12-10T14:00:00.000Z" } });
+
+    expect(store.get().sessionRecap).toEqual({
+      enabled: true,
+      changedAt: "2026-12-10T14:00:00.000Z",
+    });
+  });
+
+  test("patch stores Not used as a null model and keeps it", async () => {
+    const { store, paseoHome } = createStore();
+
+    await store.patch({ sessionRecap: { providers: { claude: { model: null } } } });
+    await store.patch({ sessionRecap: { enabled: true, changedAt: "2026-12-10T13:00:00.000Z" } });
+
+    expect(store.get().sessionRecap?.providers).toEqual({ claude: { model: null } });
+    expect(loadPersistedConfig(paseoHome).agents?.sessionRecap?.providers).toEqual({
+      claude: { model: null },
+    });
+  });
+
+  test("removing a provider drops its recap entry in memory and on disk", async () => {
+    const { store, paseoHome } = createStore({
+      providers: { gemini: {} },
+      sessionRecap: {
+        providers: { gemini: { model: "flash" }, claude: { model: "haiku" } },
+      },
+    });
+    await store.patch({ removeProviders: ["gemini"] });
+
+    expect(store.get().sessionRecap?.providers).toEqual({ claude: { model: "haiku" } });
+    expect(loadPersistedConfig(paseoHome).agents?.sessionRecap?.providers).toEqual({
+      claude: { model: "haiku" },
+    });
+  });
+
+  test("a function patch reads the latest config, so a choice made first is never overwritten", async () => {
+    const { store } = createStore();
+
+    const userChoice = store.patch({ sessionRecap: { providers: { claude: { model: null } } } });
+    const defaultFill = store.patch((current) =>
+      current.sessionRecap?.providers?.claude
+        ? {}
+        : { sessionRecap: { providers: { claude: { model: "haiku" } } } },
+    );
+    await Promise.all([userChoice, defaultFill]);
+
+    expect(store.get().sessionRecap?.providers).toEqual({ claude: { model: null } });
+  });
+
+  test("reload applies a recap model edited in config.json", async () => {
+    const paseoHome = mkdtempSync(path.join(tmpdir(), "paseo-daemon-config-store-"));
+    tempDirs.push(paseoHome);
+    writeFileSync(path.join(paseoHome, "config.json"), JSON.stringify({ version: 1 }));
+    const persisted = loadPersistedConfig(paseoHome);
+    const withRecap = (source: PersistedConfig): MutableDaemonConfig => ({
+      ...reloadableConfig(source),
+      ...(source.agents?.sessionRecap ? { sessionRecap: source.agents.sessionRecap } : {}),
+    });
+    const store = new DaemonConfigStore(paseoHome, withRecap(persisted), undefined, {
+      startupPersisted: persisted,
+      reloadSource: {
+        resolve: (nextPersisted) => ({
+          mutable: withRecap(nextPersisted),
+          overrideControlledPaths: [],
+        }),
+      },
+    });
+
+    writeFileSync(
+      path.join(paseoHome, "config.json"),
+      JSON.stringify({
+        version: 1,
+        agents: { sessionRecap: { providers: { claude: { model: "haiku" } } } },
+      }),
+    );
+    const result = await store.reload();
+
+    expect(result.appliedPaths).toEqual(["agents.sessionRecap"]);
+    expect(store.get().sessionRecap?.providers).toEqual({ claude: { model: "haiku" } });
+  });
+});

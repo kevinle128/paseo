@@ -485,6 +485,59 @@ describe("AgentStorage", () => {
     expect(recordAfterSnapshot?.archivedAt).toBe(archivedAt);
   });
 
+  describe("latest recap", () => {
+    const recap = {
+      text: "Wiring the recap row. Next, run the app tests.",
+      provider: "claude",
+      model: "haiku",
+      modelLabel: "Haiku",
+      createdAt: "2026-12-10T10:00:00.000Z",
+      afterSeq: 12,
+      epoch: "epoch-1",
+    };
+
+    test("is kept across later snapshots and a reload", async () => {
+      const agentId = "agent-recap";
+      await storage.applySnapshot(createManagedAgent({ id: agentId, lifecycle: "idle" }));
+      await storage.setLatestRecap(agentId, recap);
+
+      await storage.applySnapshot(
+        createManagedAgent({
+          id: agentId,
+          lifecycle: "running",
+          updatedAt: new Date("2025-01-04T00:00:00.000Z"),
+        }),
+      );
+      expect((await storage.get(agentId))?.latestRecap).toEqual(recap);
+
+      const reloaded = new AgentStorage(storagePath, logger);
+      expect((await reloaded.get(agentId))?.latestRecap).toEqual(recap);
+    });
+
+    test("a new recap replaces the old one", async () => {
+      const agentId = "agent-recap-replace";
+      await storage.applySnapshot(createManagedAgent({ id: agentId, lifecycle: "idle" }));
+      await storage.setLatestRecap(agentId, recap);
+      await storage.setLatestRecap(agentId, { ...recap, text: "Newer.", afterSeq: 20 });
+      expect((await storage.get(agentId))?.latestRecap?.text).toBe("Newer.");
+    });
+
+    test("a stored recap longer than the text the generator writes still loads", async () => {
+      const agentId = "agent-recap-long";
+      const longText = "word ".repeat(1_000);
+      await storage.applySnapshot(createManagedAgent({ id: agentId, lifecycle: "idle" }));
+      await storage.setLatestRecap(agentId, { ...recap, text: longText });
+
+      const reloaded = new AgentStorage(storagePath, logger);
+      expect((await reloaded.get(agentId))?.latestRecap?.text).toBe(longText);
+      expect(await reloaded.get(agentId)).not.toBeNull();
+    });
+
+    test("rejects an unknown agent", async () => {
+      await expect(storage.setLatestRecap("missing", recap)).rejects.toThrow(/not found/);
+    });
+  });
+
   test("stores titles independently of snapshots", async () => {
     await storage.applySnapshot(
       createManagedAgent({

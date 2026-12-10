@@ -141,10 +141,13 @@ import type { SpeechReadinessSnapshot, SpeechService } from "./speech/speech-run
 import type { VoiceCallerContext, VoiceSpeakHandler } from "./voice-types.js";
 import {
   computeNotificationPlan,
+  isClientFocusingAgent,
+  isRecentlyActive,
   isPushEligibleAttentionReason,
   type ClientPresenceState,
   type NotificationPlan,
 } from "./agent-attention-policy.js";
+import { RECAP_AWAY_MS } from "./session-recap-service.js";
 import {
   buildAgentAttentionNotificationPayload,
   findLatestPermissionRequest,
@@ -789,6 +792,7 @@ export class VoiceAssistantWebSocketServer {
   private readonly workspaceArchiveOperations: WorkspaceArchiveOperations;
   private readonly providerSnapshotManager: ProviderSnapshotManager;
   private onLifecycleIntent!: ((intent: SessionLifecycleIntent) => void) | null;
+  private readonly agentViewedAtMs = new Map<string, number>();
   private onBranchChanged!:
     | ((workspaceId: string, oldBranch: string | null, newBranch: string | null) => void)
     | null;
@@ -2009,6 +2013,18 @@ export class VoiceAssistantWebSocketServer {
       onBinaryMessageToSource: options.onBinaryMessageToSource,
       getTransportBufferedAmount: options.getTransportBufferedAmount,
       onLifecycleIntent: options.onLifecycleIntent,
+      onAgentFocused: (agentId, lastActivityAt) => {
+        // The view ends with the person's last activity, not with the last heartbeat: an idle
+        // client keeps sending heartbeats, and none of them is a view.
+        const nowMs = Date.now();
+        if (isRecentlyActive(lastActivityAt.getTime(), nowMs, RECAP_AWAY_MS)) {
+          const viewedAtMs = Math.min(lastActivityAt.getTime(), nowMs);
+          this.agentViewedAtMs.set(
+            agentId,
+            Math.max(viewedAtMs, this.agentViewedAtMs.get(agentId) ?? 0),
+          );
+        }
+      },
       logger: options.connectionLogger.child({ module: "session" }),
       publishWorkspaceArchiveUpdates: (workspaceIds) => this.publishWorkspaceUpdates(workspaceIds),
       onWorkspaceRecovered: async (workspace) => {
@@ -2602,6 +2618,8 @@ export class VoiceAssistantWebSocketServer {
         resumeOnStartupSetting: true,
         // COMPAT(metadataGenerationInstructions): added in v0.18.0, remove gate after 2027-06-01.
         metadataGenerationInstructions: true,
+        // COMPAT(sessionRecap): added in v0.21.0, remove gate after 2027-06-30.
+        sessionRecap: true,
         // COMPAT(terminalRestoreModes): added in v0.1.81, remove gate after 2026-11-23.
         "terminal-restore-modes": true,
         // COMPAT(terminalInputModeReplay): added in v0.2.6, remove gate after 2027-02-02.
@@ -3691,6 +3709,43 @@ export class VoiceAssistantWebSocketServer {
       focusedTerminalId: activity.focusedTerminalId,
       lastActivityAtMs: activity.lastActivityAt.getTime(),
     };
+  }
+
+  /**
+   * Whether any connected client has this agent open now. Direct, relay and routed connections all
+   * live in `sessions`, so a viewer on another machine counts.
+   */
+  isAgentViewed(agentId: string): boolean {
+    const nowMs = Date.now();
+    for (const [ws, connection] of this.sessions) {
+      const activity = connection.session.getClientActivity(ws);
+      if (
+        activity &&
+        isClientFocusingAgent(
+          {
+            appVisible: activity.appVisible,
+            focusedAgentId: activity.focusedAgentId,
+            lastHeartbeatAtMs: activity.receivedAt.getTime(),
+            lastActivityAtMs: activity.lastActivityAt.getTime(),
+          },
+          agentId,
+          nowMs,
+          RECAP_AWAY_MS,
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * When a person last used a client that had this agent open. A view shorter than a scheduler
+   * tick still counts, because the time is stored when the heartbeat arrives. Null when no client
+   * has had it open since this daemon started.
+   */
+  lastAgentViewedAtMs(agentId: string): number | null {
+    return this.agentViewedAtMs.get(agentId) ?? null;
   }
 
   private async broadcastAgentAttention(params: AgentAttentionEvent): Promise<void> {

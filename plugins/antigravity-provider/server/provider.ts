@@ -1,12 +1,19 @@
 import { createHash } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { execCommand } from "@getpaseo/plugin/server";
-import { runAcpProvider, type AcpTransformer } from "@getpaseo/plugin/server/acp";
+import {
+  runAcpProvider,
+  type AcpSessionLaunch,
+  type AcpTransformer,
+} from "@getpaseo/plugin/server/acp";
 import type {
   ProviderInstallationLaunch,
   ProviderLaunch,
   ProviderMode,
   ProviderRegistration,
+  ProviderSessionConfig,
 } from "@getpaseo/plugin/server/provider";
 import { z } from "zod";
 import { mapToolCall } from "./tool-calls.js";
@@ -234,6 +241,19 @@ function describeSignIn(env: Readonly<Record<string, string>>): string {
 const relayedSubagentToolCallId =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:.+$/i;
 
+// agy keeps every conversation in one shared store. A session that must leave no trace runs
+// against its own store, which is deleted when the session's process ends.
+async function isolatedConversationStore(
+  config: ProviderSessionConfig,
+): Promise<AcpSessionLaunch | undefined> {
+  if (config.persist) return undefined;
+  const geminiDir = await mkdtemp(path.join(tmpdir(), "paseo-agy-"));
+  return {
+    args: [`--gemini_dir=${geminiDir}`],
+    cleanup: () => rm(geminiDir, { recursive: true, force: true }),
+  };
+}
+
 export function createAntigravityProvider(): ProviderRegistration {
   const provider = runAcpProvider({
     id: "antigravity",
@@ -242,6 +262,7 @@ export function createAntigravityProvider(): ProviderRegistration {
     icon: "icon.svg",
     command: ["agy", "acp"],
     acpOptions: {
+      sessionLaunch: isolatedConversationStore,
       // agy 1.5.14 lists thinking options for the selected model only, and none for Orchestrator.
       perModelThinkingOptions: true,
       waitForInitialCommands: true,

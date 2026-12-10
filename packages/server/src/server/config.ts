@@ -627,6 +627,7 @@ export type ResolvedDaemonSettings = Pick<
   | "resumePrompt"
   | "providerCatalogRefreshTimeoutMs"
   | "metadataGeneration"
+  | "sessionRecap"
   | "providerOverrides"
 >;
 
@@ -688,6 +689,19 @@ export function resolveConfigFromPersisted(
   };
 }
 
+function resolveAgentGenerationSettings(
+  persisted: PersistedConfig,
+): Pick<
+  ResolvedDaemonSettings,
+  "providerCatalogRefreshTimeoutMs" | "metadataGeneration" | "sessionRecap"
+> {
+  return {
+    providerCatalogRefreshTimeoutMs: persisted.agents?.catalogRefreshTimeoutMs,
+    metadataGeneration: persisted.agents?.metadataGeneration,
+    sessionRecap: persisted.agents?.sessionRecap,
+  };
+}
+
 export function resolveReloadableConfig(
   persisted: PersistedConfig,
   options?: ResolveConfigFromPersistedOptions,
@@ -714,8 +728,7 @@ export function resolveReloadableConfig(
     relayRequireProtectedSecurity: relay.requireProtectedSecurity,
     idleRuntimeCleanup: persisted.agents?.idleRuntimeCleanup ?? true,
     ...resolveRestartRecoveryConfig(persisted.agents),
-    providerCatalogRefreshTimeoutMs: persisted.agents?.catalogRefreshTimeoutMs,
-    metadataGeneration: persisted.agents?.metadataGeneration,
+    ...resolveAgentGenerationSettings(persisted),
     providerOverrides: extractProviderOverrides(
       persisted.agents?.providers as Record<string, unknown> | undefined,
     ),

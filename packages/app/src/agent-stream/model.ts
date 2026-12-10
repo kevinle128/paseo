@@ -24,6 +24,8 @@ export interface StreamHistoryBoundary {
 export interface StreamRenderAuxiliary {
   pendingPermissions: ReactNode;
   turnFooter: ReactNode;
+  /** The recap note after the last row. It is not a timeline row. */
+  sessionRecap: ReactNode;
 }
 
 export interface AgentStreamRenderModel {
@@ -48,6 +50,7 @@ const EMPTY_STREAM_ITEMS: StreamItem[] = [];
 const EMPTY_AUXILIARY: StreamRenderAuxiliary = {
   pendingPermissions: null,
   turnFooter: null,
+  sessionRecap: null,
 };
 
 const orderedTailCache = new WeakMap<StreamItem[], Map<string, StreamItem[]>>();

@@ -288,6 +288,10 @@ export const es: TranslationResources = {
     },
   },
   agentStream: {
+    recap: {
+      label: "Resumen",
+      accessibilityLabel: "Resumen de sesión",
+    },
     empty: "Comience a chatear con este agente...",
     scrollToBottom: "Desplazarse hacia abajo",
     historyLoadFailed: "No se pudo cargar el historial del agente",
@@ -2989,6 +2993,11 @@ export const es: TranslationResources = {
         description: "Volver a abrir la guía de bienvenida",
         action: "Mostrar",
       },
+      sessionRecap: {
+        label: "Resumen de sesión",
+        description: "Mostrar un resumen breve al volver a un chat inactivo",
+        hostsFailed: "No se guardó en todos los hosts. Se sincroniza cuando un host se reconecta.",
+      },
       pluginExecutionBypass: {
         label: "Ejecutar plugins sin preguntar",
         description:
@@ -3738,6 +3747,15 @@ export const es: TranslationResources = {
       list: {
         add: "Proveedor",
         updatingTo: "Actualizando a {{version}}...",
+      },
+      recapModel: {
+        label: "Modelo de resumen",
+        hint: "El modelo que este proveedor usa para escribir resúmenes de sesión",
+        notUsed: "No se usa",
+        useModel: "Usar un modelo",
+        model: "Modelo",
+        saveError: "No se pudo guardar el modelo de resumen",
+        unsupported: "El resumen no está disponible para este proveedor",
       },
       detail: {
         backToProviders: "Volver a proveedores",

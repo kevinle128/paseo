@@ -27,6 +27,7 @@ import { DiagnosticSheet } from "./diagnostic-sheet";
 import { useProviderConfigActions, type ProviderEntry } from "./provider-config";
 import { ProviderModels } from "./provider-models";
 import { ProviderNotice } from "./provider-notice";
+import { RecapModelCard } from "./recap-model-card";
 import { ProviderRefreshButton, useCheckedLabel, type ProviderRefresh } from "./provider-refresh";
 
 export interface ProviderDetailState {
@@ -122,6 +123,7 @@ export function ProviderDetail({
     <View testID="provider-detail">
       {sections.error !== null ? <ProviderErrorAlert label={label} error={sections.error} /> : null}
       <EnabledCard serverId={serverId} entry={entry} />
+      <RecapModelCard serverId={serverId} entry={entry} />
       <ProviderInstallationSection
         state={shownInstallation}
         updates={installation.updates}

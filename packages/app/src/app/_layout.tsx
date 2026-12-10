@@ -121,6 +121,7 @@ import { KeyboardShiftProvider } from "@/keyboard/shift";
 import { useCompactWebViewportZoomLock } from "@/hooks/use-compact-web-viewport-zoom-lock";
 import { useOpenProject } from "@/hooks/use-open-project";
 import { useAppSettings } from "@/hooks/use-settings";
+import { useSessionRecapSwitchSync } from "@/session-recap/use-session-recap-switch";
 import { useOpenAgentListGesture } from "@/mobile-panels/gestures";
 import { MobilePanelsProvider, useIsMobilePanelActive } from "@/mobile-panels/provider";
 import { CoreActionsProvider, useAppShellActions, useCoreKeyboardShortcuts } from "@/core-actions";
@@ -187,8 +188,20 @@ function ManagedDaemonSession({ daemon }: { daemon: HostProfile }) {
     <SessionProvider key={daemon.serverId} serverId={daemon.serverId} client={client}>
       <LegacyFavoriteProfileMigrationBootstrap serverId={daemon.serverId} client={client} />
       <PluginCatalogSync serverId={daemon.serverId} client={client} />
+      <SessionRecapSwitchSync serverId={daemon.serverId} client={client} />
     </SessionProvider>
   );
+}
+
+function SessionRecapSwitchSync({
+  serverId,
+  client,
+}: {
+  serverId: string;
+  client: NonNullable<ReturnType<typeof useHostRuntimeClient>>;
+}) {
+  useSessionRecapSwitchSync(serverId, client);
+  return null;
 }
 
 function LegacyFavoriteProfileMigrationBootstrap({

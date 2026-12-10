@@ -821,6 +821,13 @@ The adapter selects an unambiguous ACP `allow_once` action without opening a Pas
 Set `default: true` to make this the default for new sessions. The adapter requires an idle
 session without pending approvals before it switches to or from this mode.
 
+Set `acpOptions.sessionLaunch` to give one session's process extra launch arguments, for example to
+keep a session that does not persist (`config.persist === false`) out of the agent's shared
+conversation store. The hook receives the session config when the session opens and returns
+`{ args, cleanup }`, or `undefined` to leave the launch alone. `args` follow the provider's own
+arguments for that process only; catalogue probes and listing do not call the hook. `cleanup` runs
+once when the session closes, its process exits, or the open fails.
+
 Set `acpOptions.includeToolCall` for an agent that sends tool calls on the session's stream that
 are not the session's own, such as a subagent's calls relayed to ask for approval. Paseo asks the
 predicate once per call, on its first update. An excluded call still gets its approval prompt, with

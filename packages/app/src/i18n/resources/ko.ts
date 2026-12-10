@@ -286,6 +286,10 @@ export const ko: TranslationResources = {
     },
   },
   agentStream: {
+    recap: {
+      label: "요약",
+      accessibilityLabel: "세션 요약",
+    },
     empty: "이 에이전트와 대화를 시작하세요...",
     scrollToBottom: "맨 아래로 스크롤",
     historyLoadFailed: "에이전트 기록을 로드할 수 없습니다.",
@@ -3004,6 +3008,11 @@ export const ko: TranslationResources = {
         description: "시작 가이드를 다시 엽니다",
         action: "보기",
       },
+      sessionRecap: {
+        label: "세션 요약",
+        description: "유휴 상태의 채팅으로 돌아오면 짧은 요약을 표시합니다",
+        hostsFailed: "모든 호스트에 저장되지 않았습니다. 호스트가 다시 연결되면 동기화됩니다.",
+      },
       pluginExecutionBypass: {
         label: "확인 없이 플러그인 실행",
         description:
@@ -3749,6 +3758,15 @@ export const ko: TranslationResources = {
       list: {
         add: "프로바이더",
         updatingTo: "{{version}}(으)로 업데이트 중...",
+      },
+      recapModel: {
+        label: "요약 모델",
+        hint: "이 제공자가 세션 요약을 작성하는 데 사용하는 모델",
+        notUsed: "사용 안 함",
+        useModel: "모델 사용",
+        model: "모델",
+        saveError: "요약 모델을 저장할 수 없습니다",
+        unsupported: "이 제공자에서는 요약을 사용할 수 없습니다",
       },
       detail: {
         backToProviders: "프로바이더로 돌아가기",

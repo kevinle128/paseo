@@ -79,6 +79,23 @@ describe("normalizeAgentSnapshot", () => {
     });
   });
 
+  it("round-trips the latest recap through the canonical snapshot boundary", () => {
+    const latestRecap = {
+      text: "Fixing the relay. Next, deploy.",
+      provider: "claude",
+      model: "haiku",
+      modelLabel: "Haiku 5.5",
+      createdAt: "2026-04-20T00:05:00.000Z",
+      afterSeq: 7,
+      epoch: "epoch-1",
+    };
+    const agent = normalizeAgentSnapshot({ ...createSnapshot(), latestRecap }, "server-1");
+
+    expect(agent.latestRecap).toEqual(latestRecap);
+    expect(projectAgentSnapshot(agent).latestRecap).toEqual(latestRecap);
+    expect(normalizeAgentSnapshot(createSnapshot(), "server-1").latestRecap).toBeUndefined();
+  });
+
   it("round-trips session metrics through the canonical snapshot boundary", () => {
     const sessionMetrics = [{ label: "Cost", value: "$0.42", tone: "warning" as const }];
 

@@ -3,6 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { Logger } from "pino";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
+import { AgentLatestRecapSchema, type AgentLatestRecap } from "@getpaseo/protocol/messages";
 
 import { writeJsonFileAtomic } from "../atomic-file.js";
 import {
@@ -91,6 +92,7 @@ const RAW_STORED_AGENT_SCHEMA = z.object({
   background: z.boolean().optional(),
   archivedAt: z.string().nullable().optional(),
   owner: AgentOwnerSchema.optional(),
+  latestRecap: AgentLatestRecapSchema.optional(),
 });
 
 export type SerializableAgentConfig = Pick<
@@ -185,6 +187,9 @@ function mergeStoredAgentSnapshot(
   }
   if (existing?.background) {
     record.background = true;
+  }
+  if (existing?.latestRecap) {
+    record.latestRecap = existing.latestRecap;
   }
   const previousSessions = overrides.hasPreviousSessionsOverride
     ? overrides.options?.previousSessions
@@ -500,6 +505,17 @@ export class AgentStorage {
         options,
       }),
     );
+  }
+
+  /** Replaces the agent's newest recap. Snapshots keep it; it is not rebuilt from the live agent. */
+  async setLatestRecap(agentId: string, latestRecap: AgentLatestRecap): Promise<void> {
+    await this.load();
+    await this.queueRecordMutation(agentId, (existing) => {
+      if (!existing) {
+        throw new Error(`Agent ${agentId} not found`);
+      }
+      return { ...existing, latestRecap };
+    });
   }
 
   async setTitle(agentId: string, title: string): Promise<void> {

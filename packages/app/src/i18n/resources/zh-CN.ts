@@ -286,6 +286,10 @@ export const zhCN: TranslationResources = {
     },
   },
   agentStream: {
+    recap: {
+      label: "回顾",
+      accessibilityLabel: "会话回顾",
+    },
     empty: "开始和这个 Agent 对话...",
     scrollToBottom: "滚动到底部",
     historyLoadFailed: "无法加载智能体历史记录",
@@ -2898,6 +2902,11 @@ export const zhCN: TranslationResources = {
         description: "重新打开欢迎指南",
         action: "显示",
       },
+      sessionRecap: {
+        label: "会话回顾",
+        description: "回到空闲的聊天时显示简短回顾",
+        hostsFailed: "未保存到所有主机。主机重新连接时会同步。",
+      },
       pluginExecutionBypass: {
         label: "无需询问直接运行插件",
         description: "任何已连接的主机都可以在 Paseo 内运行插件代码，并访问您的其他主机",
@@ -3619,6 +3628,15 @@ export const zhCN: TranslationResources = {
       list: {
         add: "Provider",
         updatingTo: "正在更新到 {{version}}...",
+      },
+      recapModel: {
+        label: "回顾模型",
+        hint: "此提供商用于撰写会话回顾的模型",
+        notUsed: "不使用",
+        useModel: "使用模型",
+        model: "模型",
+        saveError: "无法保存回顾模型",
+        unsupported: "此提供商不支持会话摘要",
       },
       detail: {
         backToProviders: "返回 Provider 列表",

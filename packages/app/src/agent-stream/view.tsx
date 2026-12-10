@@ -55,6 +55,8 @@ import type {
 } from "@getpaseo/protocol/agent-types";
 import type { AgentScreenAgent } from "@/hooks/use-agent-screen-state-machine";
 import { useSessionStore } from "@/stores/session-store";
+import { SessionRecapRow } from "@/session-recap/session-recap-row";
+import { useVisibleSessionRecap } from "@/session-recap/use-visible-session-recap";
 import { useRevealedText } from "@/hooks/use-revealed-text";
 import { useFidelityGatedSelector } from "@/agent-stream/use-agent-stream-tail";
 import { useFileExplorerActions } from "@/hooks/use-file-explorer-actions";
@@ -128,9 +130,15 @@ import { PluginTimelineItemView, useInstalledTimelineTransform } from "@/plugins
 function renderLiveAuxiliaryNode(input: {
   pendingPermissions: ReactNode;
   turnFooter: ReactNode;
+  sessionRecap: ReactNode;
   bottomOverlayInset: number;
 }): ReactNode {
-  if (!input.pendingPermissions && !input.turnFooter && input.bottomOverlayInset === 0) {
+  if (
+    !input.pendingPermissions &&
+    !input.turnFooter &&
+    !input.sessionRecap &&
+    input.bottomOverlayInset === 0
+  ) {
     return null;
   }
   return (
@@ -140,6 +148,9 @@ function renderLiveAuxiliaryNode(input: {
         <View style={stylesheet.contentWrapper}>
           <View style={stylesheet.listHeaderContent}>{input.pendingPermissions}</View>
         </View>
+      ) : null}
+      {input.sessionRecap ? (
+        <View style={stylesheet.contentWrapper}>{input.sessionRecap}</View>
       ) : null}
       {input.bottomOverlayInset > 0 ? (
         <BottomOverlayInset height={input.bottomOverlayInset} />
@@ -1045,6 +1056,17 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         }),
       [client, pendingPermissionItems],
     );
+    const visibleRecap = useVisibleSessionRecap({
+      serverId: resolvedServerId,
+      agentId,
+      streamItems: effectiveStreamItems,
+      streamHead,
+      hasPendingSubmission: pendingMessageSubmissions.length > 0,
+    });
+    const sessionRecapNode = useMemo(
+      () => (visibleRecap ? <SessionRecapRow recap={visibleRecap} /> : null),
+      [visibleRecap],
+    );
     const turnFooterNode = useMemo(
       () =>
         isTurnActive || bottomTurnFooterHost ? (
@@ -1076,9 +1098,10 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         auxiliary: {
           pendingPermissions: pendingPermissionsNode,
           turnFooter: turnFooterNode,
+          sessionRecap: sessionRecapNode,
         },
       };
-    }, [baseRenderModel, pendingPermissionsNode, turnFooterNode]);
+    }, [baseRenderModel, pendingPermissionsNode, sessionRecapNode, turnFooterNode]);
 
     const emptyStateStyle = useMemo(() => [stylesheet.emptyState, stylesheet.contentWrapper], []);
     const scrollToBottomOffset = resolveBottomOverlayControlOffset(bottomOverlayControlClearance);
@@ -1159,9 +1182,15 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       return renderLiveAuxiliaryNode({
         pendingPermissions: auxiliary.pendingPermissions,
         turnFooter: auxiliary.turnFooter,
+        sessionRecap: auxiliary.sessionRecap,
         bottomOverlayInset,
       });
-    }, [auxiliary.pendingPermissions, auxiliary.turnFooter, bottomOverlayTailClearance]);
+    }, [
+      auxiliary.pendingPermissions,
+      auxiliary.sessionRecap,
+      auxiliary.turnFooter,
+      bottomOverlayTailClearance,
+    ]);
 
     const renderers = useMemo<StreamSegmentRenderers>(
       () => ({

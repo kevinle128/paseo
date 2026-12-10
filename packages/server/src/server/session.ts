@@ -561,6 +561,8 @@ export interface SessionOptions {
   getTransportBufferedAmount?: (source?: object) => number | null;
   getConnectedHostBufferedAmount?: () => number | null;
   onLifecycleIntent?: (intent: SessionLifecycleIntent) => void;
+  /** Called for every heartbeat of a visible client that has an agent open. */
+  onAgentFocused?: (agentId: string, lastActivityAt: Date) => void;
   publishWorkspaceArchiveUpdates?: (workspaceIds: Iterable<string>) => Promise<void>;
   onWorkspaceRecovered?: (workspace: PersistedWorkspaceRecord) => Promise<void>;
   publishScriptStatusUpdate?: (message: ScriptStatusUpdateMessage) => void;
@@ -828,6 +830,8 @@ interface ClientActivity {
   lastActivityAt: Date;
   appVisible: boolean;
   appVisibilityChangedAt: Date;
+  /** When the daemon received the heartbeat, by the daemon's clock. */
+  receivedAt: Date;
 }
 
 function resolveAgentSubscriptionSnapshotIds(
@@ -909,6 +913,7 @@ export class Session {
     | null;
   private readonly getTransportBufferedAmount: (source?: object) => number | null;
   private readonly onLifecycleIntent: ((intent: SessionLifecycleIntent) => void) | null;
+  private readonly onAgentFocused: ((agentId: string, lastActivityAt: Date) => void) | null;
   private readonly onWorkspaceArchiveUpdate: SessionOptions["publishWorkspaceArchiveUpdates"];
   private readonly onWorkspaceRecovered:
     | ((workspace: PersistedWorkspaceRecord) => Promise<void>)
@@ -1028,6 +1033,7 @@ export class Session {
       onBinaryMessageToSource,
       getTransportBufferedAmount,
       onLifecycleIntent,
+      onAgentFocused,
       onWorkspaceRecovered,
       publishScriptStatusUpdate,
       logger,
@@ -1097,6 +1103,7 @@ export class Session {
       : null;
     this.getTransportBufferedAmount = getTransportBufferedAmount ?? (() => 0);
     this.onLifecycleIntent = onLifecycleIntent ?? null;
+    this.onAgentFocused = onAgentFocused ?? null;
     this.onWorkspaceArchiveUpdate = options.publishWorkspaceArchiveUpdates;
     this.onWorkspaceRecovered = onWorkspaceRecovered ?? null;
     this.pushNotifications = pushNotifications;
@@ -2602,8 +2609,21 @@ export class Session {
     const storedRecord = await this.agentStorage.get(payload.id);
     payload.title = storedRecord?.title ?? null;
     payload.archivedAt = storedRecord?.archivedAt ?? null;
+    this.attachLatestRecap(payload, storedRecord);
     if (!payload.internal && !storedRecord?.internal && !payload.archivedAt) {
       payload.backgroundWork = this.agentManager.getAgentBackgroundWorkSummary(payload.id);
+    }
+    return payload;
+  }
+
+  /** Only a source that declared the capability gets the recap; older clients never see the field. */
+  private attachLatestRecap(
+    payload: AgentSnapshotPayload,
+    record: StoredAgentRecord | null | undefined,
+  ): AgentSnapshotPayload {
+    // COMPAT(sessionRecap): added in v0.21.0, remove the gate after 2027-06-30.
+    if (record?.latestRecap && this.supports(CLIENT_CAPS.sessionRecap)) {
+      payload.latestRecap = record.latestRecap;
     }
     return payload;
   }
@@ -2629,11 +2649,14 @@ export class Session {
     record: StoredAgentRecord,
     registeredProviderIds = new Set(this.providerSnapshotManager.listRegisteredProviderIds()),
   ): AgentSnapshotPayload {
-    return buildStoredAgentPayload(
+    return this.attachLatestRecap(
+      buildStoredAgentPayload(
+        record,
+        registeredProviderIds,
+        (provider, own) => this.agentManager.effectiveOptionsFor(provider, own),
+        this.agentManager.getAgentBackgroundWorkSummary(record.id),
+      ),
       record,
-      registeredProviderIds,
-      (provider, own) => this.agentManager.effectiveOptionsFor(provider, own),
-      this.agentManager.getAgentBackgroundWorkSummary(record.id),
     );
   }
 
@@ -5999,7 +6022,11 @@ export class Session {
       lastActivityAt: new Date(msg.lastActivityAt),
       appVisible: msg.appVisible,
       appVisibilityChangedAt,
+      receivedAt: new Date(),
     };
+    if (msg.appVisible && msg.focusedAgentId) {
+      this.onAgentFocused?.(msg.focusedAgentId, metadata.activity.lastActivityAt);
+    }
     if (msg.appVisible && focusedTerminalId) {
       void this.clearFocusedTerminalAttention(focusedTerminalId);
     }

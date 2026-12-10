@@ -1319,6 +1319,7 @@ test("advertises client capabilities in hello", async () => {
       agent_active_turn_behaviors: true,
       all_providers: true,
       selective_agent_timeline: true,
+      session_recap: true,
       timeline_replacement_invalidation: true,
       timeline_rewind_operations: true,
       provider_snapshot_references: true,

@@ -11,6 +11,7 @@ import type {
   ProviderNotice,
   ProviderPersistence,
   ProviderRegistration,
+  ProviderSessionConfig,
   ProviderTimelineItem,
   ProviderToolCallDetail,
 } from "./provider.js";
@@ -49,6 +50,14 @@ export interface AcpStream {
 
 export type AcpConnector = () => AcpStream | Promise<AcpStream>;
 
+/** Arguments and cleanup for one session's process, decided when the session opens. */
+export interface AcpSessionLaunch {
+  /** Appended after the provider's launch arguments, for this session's process only. */
+  args?: readonly string[];
+  /** Runs once when the session's process ends: session close, process exit, or a failed open. */
+  cleanup?: () => void | Promise<void>;
+}
+
 export interface AcpOptions {
   protocol?: "auto" | "v1";
   startupTimeoutMs?: number;
@@ -63,6 +72,13 @@ export interface AcpOptions {
    * model in turn and records the thinking options the agent lists for it, or none.
    */
   perModelThinkingOptions?: boolean;
+  /**
+   * Decides extra launch arguments for the process of one session, for example to isolate its
+   * storage when `config.persist` is false. Catalogue probes and listing do not call it.
+   */
+  sessionLaunch?: (
+    config: ProviderSessionConfig,
+  ) => AcpSessionLaunch | undefined | Promise<AcpSessionLaunch | undefined>;
   waitForInitialCommands?: boolean;
   initialCommandsTimeoutMs?: number;
   /**

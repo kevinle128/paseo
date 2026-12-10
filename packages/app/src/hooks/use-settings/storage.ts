@@ -136,7 +136,20 @@ export interface AppSettings {
   openInSidePane: OpenInSidePanePreferences;
   pullRequestOpenLocation: PullRequestOpenLocation;
   notifications: NotificationPreferences;
+  /** Client-wide recap switch; the hosts follow whichever side changed last. */
+  sessionRecap: SessionRecapSwitch;
 }
+
+export interface SessionRecapSwitch {
+  enabled: boolean;
+  /** ISO time of the last change made by the user; null before the first change. */
+  changedAt: string | null;
+}
+
+export const DEFAULT_SESSION_RECAP_SWITCH: SessionRecapSwitch = {
+  enabled: true,
+  changedAt: null,
+};
 
 export type AppSettingsUpdate =
   | Partial<AppSettings>
@@ -195,6 +208,7 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
   openInSidePane: DEFAULT_OPEN_IN_SIDE_PANE_PREFERENCES,
   pullRequestOpenLocation: "explorer",
   notifications: DEFAULT_NOTIFICATION_PREFERENCES,
+  sessionRecap: DEFAULT_SESSION_RECAP_SWITCH,
 };
 
 export const DEFAULT_APP_SETTINGS: Settings = {
@@ -329,6 +343,12 @@ const StoredAppSettingsSchema = z
       .unknown()
       .transform((value) => normalizeNotificationPreferences(value))
       .catch(DEFAULT_NOTIFICATION_PREFERENCES),
+    sessionRecap: z
+      .object({
+        enabled: z.boolean().catch(true),
+        changedAt: z.string().nullable().catch(null),
+      })
+      .catch(DEFAULT_SESSION_RECAP_SWITCH),
     // COMPAT(explorerSidebarRouting): replaced by source-specific side-pane preferences in v0.6.
     openSupportingTabsInSidePanel: z.boolean().optional().catch(undefined),
     // COMPAT(rendererDesktopSettings): these fields used to share this renderer-owned key.

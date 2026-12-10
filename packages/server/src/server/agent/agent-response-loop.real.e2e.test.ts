@@ -2,8 +2,8 @@ import { describe, test, expect, beforeEach, afterEach, beforeAll, afterAll } fr
 import { createServer } from "http";
 import { createServer as createSocketServer, type Socket } from "net";
 import { execFileSync } from "child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
-import { tmpdir } from "os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "fs";
+import { homedir, tmpdir } from "os";
 import path from "path";
 import { randomUUID } from "crypto";
 import { z } from "zod";
@@ -19,6 +19,8 @@ import { AgentStorage } from "./agent-storage.js";
 import { createAgentMcpServer } from "./mcp-server.js";
 import { shutdownProviders } from "./provider-registry.js";
 import { ClaudeAgentClient } from "./providers/claude/agent.js";
+import { CodexAppServerAgentClient } from "./providers/codex-app-server-agent.js";
+import { generateSessionRecap } from "./session-recap-generator.js";
 import { isCommandAvailable } from "../../executable-resolution/executable-resolution.js";
 import {
   canRunRealProvider,
@@ -418,4 +420,137 @@ describe("generateStructuredAgentResponse process cleanup (e2e)", () => {
     expect(spawned.size).toBeGreaterThan(0);
     expect([...spawned].filter((pid) => after.has(pid))).toEqual([]);
   }, 120_000);
+});
+
+function countFilesUnder(directory: string): number {
+  if (!existsSync(directory)) {
+    return 0;
+  }
+  return readdirSync(directory, { recursive: true }).length;
+}
+
+describe("generateStructuredAgentResponse provider history (e2e)", () => {
+  const logger = pino({ level: "silent" });
+  let cwd: string;
+  let codexInstalled = false;
+
+  beforeAll(async () => {
+    codexInstalled = await isCommandAvailable("codex");
+  });
+
+  beforeEach(() => {
+    cwd = mkdtempSync(path.join(tmpdir(), "agent-response-loop-history-"));
+  });
+
+  afterEach(async () => {
+    rmSync(cwd, { recursive: true, force: true });
+    await shutdownProviders(logger);
+  }, 60000);
+
+  test("leaves no Codex session file for a run that does not persist", async (context) => {
+    if (!codexInstalled) {
+      context.skip();
+    }
+    const sessionsDirectory = path.join(
+      process.env.CODEX_HOME ?? path.join(homedir(), ".codex"),
+      "sessions",
+    );
+    const manager = new AgentManager({
+      clients: { codex: new CodexAppServerAgentClient(logger) },
+      logger,
+    });
+
+    const before = countFilesUnder(sessionsDirectory);
+    const result = await generateStructuredAgentResponse({
+      manager,
+      agentConfig: {
+        provider: "codex",
+        model: "gpt-6-luna",
+        thinkingOptionId: "low",
+        modeId: "read-only",
+        cwd,
+        title: "Ephemeral Run Test",
+        internal: true,
+      },
+      persistSession: false,
+      prompt: 'Respond with exactly this JSON: {"message":"hello"}',
+      schema: z.object({ message: z.string() }),
+      maxRetries: 1,
+    });
+
+    expect(result.message.trim().toLowerCase()).toBe("hello");
+    expect(countFilesUnder(sessionsDirectory)).toBe(before);
+  }, 180000);
+});
+
+function listSessionFiles(directory: string): string[] {
+  const entries = readdirSync(directory, { recursive: true }) as string[];
+  return entries.filter((entry) => entry.endsWith(".jsonl"));
+}
+
+describe("generateSessionRecap (e2e)", () => {
+  const logger = pino({ level: "silent" });
+  let cwd: string;
+  let claudeInstalled = false;
+
+  beforeAll(async () => {
+    claudeInstalled = await isCommandAvailable("claude");
+  });
+
+  beforeEach(() => {
+    cwd = mkdtempSync(path.join(tmpdir(), "session-recap-"));
+  });
+
+  afterEach(async () => {
+    rmSync(cwd, { recursive: true, force: true });
+    await shutdownProviders(logger);
+  }, 60000);
+
+  test("falls through to the first working provider and leaves no Claude session file", async (context) => {
+    if (!claudeInstalled) {
+      context.skip();
+    }
+    const projectsDirectory = path.join(
+      process.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), ".claude"),
+      "projects",
+    );
+    const manager = new AgentManager({
+      clients: { claude: new ClaudeAgentClient({ logger }) },
+      logger,
+    });
+
+    const projectDirectoriesForCwd = () =>
+      existsSync(projectsDirectory)
+        ? readdirSync(projectsDirectory)
+            .filter((name) => name.includes(path.basename(cwd)))
+            .map((name) => path.join(projectsDirectory, name))
+        : [];
+    const result = await generateSessionRecap({
+      manager,
+      cwd,
+      transcript: [
+        "[User] Add a retry to the upload helper and cover it with a test.",
+        "[Assistant] I added three retries with backoff and a test that fails twice, then passes.",
+        "[User] Now update the docs for the new option.",
+        "[Assistant] The docs page lists the option. The remaining work is the changelog entry.",
+      ].join("\n"),
+      // The first candidate is not a registered provider, so the run must fall through.
+      providers: [
+        { provider: "not-installed-provider", model: "none" },
+        { provider: "claude", model: "haiku" },
+      ],
+      signal: new AbortController().signal,
+    });
+
+    expect(result?.provider).toBe("claude");
+    expect(result?.model).toBe("haiku");
+    expect(result?.text.length).toBeGreaterThan(0);
+    // Claude names a project directory after the working directory, which is unique to this run.
+    // It may create an empty memory directory, but no session file may exist.
+    const sessionFiles = projectDirectoriesForCwd().flatMap(listSessionFiles);
+    expect(sessionFiles).toEqual([]);
+    for (const directory of projectDirectoriesForCwd()) {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 180000);
 });
