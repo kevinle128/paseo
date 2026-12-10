@@ -97,6 +97,38 @@ describe("generateSessionRecap", () => {
     expect(created).toEqual([]);
   });
 
+  it("reports every failed attempt, including the ones before an answer", async () => {
+    const { manager } = createManager({ antigravity: "fail", claude: "answer" });
+    const failures: string[] = [];
+    await generateSessionRecap({
+      manager,
+      cwd: "/tmp/project",
+      transcript: "[User] hi",
+      providers,
+      signal: new AbortController().signal,
+      onProviderFailure: (provider) => failures.push(provider),
+    });
+    expect(failures).toEqual(["antigravity"]);
+  });
+
+  it("does not report an attempt that stopped because of an abort", async () => {
+    const { manager } = createManager({ antigravity: "hang" });
+    const controller = new AbortController();
+    const failures: string[] = [];
+    const run = generateSessionRecap({
+      manager,
+      cwd: "/tmp/project",
+      transcript: "[User] hi",
+      providers: [providers[0]],
+      signal: controller.signal,
+      onProviderFailure: (provider) => failures.push(provider),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    controller.abort();
+    await expect(run).rejects.toThrow();
+    expect(failures).toEqual([]);
+  });
+
   it("falls through a failing provider and reports the one that answered", async () => {
     const { manager, created, persistFlags } = createManager({
       antigravity: "fail",

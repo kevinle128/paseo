@@ -464,8 +464,6 @@ export interface PaseoDaemon {
   stop(options?: { keepTerminals?: boolean }): Promise<void>;
   getListenTarget(): ListenTarget | null;
   getServerId(): string;
-  /** Whether any client on any connection is present with this agent open. */
-  isAgentViewed(agentId: string): boolean;
   lastAgentViewedAtMs(agentId: string): number | null;
 }
 
@@ -1304,7 +1302,6 @@ async function assemblePaseoDaemon({
       readConfig: () => daemonConfigStore.get(),
       readProviderEntries: () =>
         providerSnapshotManager.getSnapshot().records.map((record) => record.entry),
-      isAgentViewed: (agentId) => wsServer?.isAgentViewed(agentId) ?? false,
       lastAgentViewedAtMs: (agentId) => wsServer?.lastAgentViewedAtMs(agentId) ?? null,
       logger,
     }),
@@ -2347,7 +2344,6 @@ async function assemblePaseoDaemon({
     stop,
     getListenTarget: () => boundListenTarget,
     getServerId: () => serverId,
-    isAgentViewed: (agentId: string) => wsServer?.isAgentViewed(agentId) ?? false,
     lastAgentViewedAtMs: (agentId: string) => wsServer?.lastAgentViewedAtMs(agentId) ?? null,
   };
 }

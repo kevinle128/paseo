@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { MutableDaemonConfig } from "@getpaseo/protocol/messages";
 import type { AgentModelDefinition, ProviderSnapshotEntry } from "./agent-sdk-types.js";
 import {
+  RECAP_PROVIDER_COOLDOWN_MS,
+  RecapProviderCooldown,
   UnsafeRecapProviderError,
   ensureDefaultRecapModels,
   resolveSessionRecapProviders,
@@ -219,5 +221,20 @@ describe("resolveSessionRecapProviders", () => {
 
   it("has no candidates when the recap config is absent", () => {
     expect(resolveSessionRecapProviders({ entries, config: {} })).toEqual([]);
+  });
+});
+
+describe("RecapProviderCooldown", () => {
+  it("leaves a provider out for thirty minutes after a failure, and only that provider", () => {
+    let now = 1_000;
+    const cooldown = new RecapProviderCooldown(() => now);
+    expect(cooldown.isCoolingDown("antigravity")).toBe(false);
+    cooldown.start("antigravity");
+    expect(cooldown.isCoolingDown("antigravity")).toBe(true);
+    expect(cooldown.isCoolingDown("claude")).toBe(false);
+    now += RECAP_PROVIDER_COOLDOWN_MS - 1;
+    expect(cooldown.isCoolingDown("antigravity")).toBe(true);
+    now += 1;
+    expect(cooldown.isCoolingDown("antigravity")).toBe(false);
   });
 });

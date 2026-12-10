@@ -57,7 +57,7 @@ export class StructuredAgentTimeoutError extends Error {
   }
 }
 
-/** The caller aborted the run, as when the user focuses the agent a recap was written for. */
+/** The caller aborted the run, as when the daemon stops during a recap. */
 export class StructuredAgentAbortedError extends Error {
   constructor() {
     super("Structured generation was aborted");
