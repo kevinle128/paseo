@@ -81,6 +81,8 @@ export interface GenerateSessionRecapInput {
   signal: AbortSignal;
   logger?: StructuredGenerationLogger;
   attemptTimeoutMs?: number;
+  /** Called for every attempt that failed, whatever the reason; never for an abort. */
+  onProviderFailure?: (provider: string, error: unknown) => void;
 }
 
 /**
@@ -103,12 +105,20 @@ export async function generateSessionRecap(
   const runner = async <T>(options: StructuredAgentGenerationOptions<T>): Promise<T> => {
     if (input.signal.aborted) throw new StructuredAgentAbortedError();
     const agentConfig = withInternalSafeMode(options.agentConfig);
-    const result = await generateStructuredAgentResponse<T>({
-      ...options,
-      agentConfig,
-      timeoutMs: Math.min(options.timeoutMs ?? attemptTimeoutMs, attemptTimeoutMs),
-      signal: input.signal,
-    });
+    let result: T;
+    try {
+      result = await generateStructuredAgentResponse<T>({
+        ...options,
+        agentConfig,
+        timeoutMs: Math.min(options.timeoutMs ?? attemptTimeoutMs, attemptTimeoutMs),
+        signal: input.signal,
+      });
+    } catch (error) {
+      if (!input.signal.aborted && !(error instanceof StructuredAgentAbortedError)) {
+        input.onProviderFailure?.(agentConfig.provider, error);
+      }
+      throw error;
+    }
     answered = { provider: agentConfig.provider, model: agentConfig.model ?? null };
     return result;
   };

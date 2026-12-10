@@ -25,7 +25,7 @@ Either way, **you install the underlying CLI**. Paseo runs it.
 
 ## Session recap
 
-When you return to an idle agent after five minutes away, Paseo shows a short italic recap at the end of the chat: what the session is working on and the next step. It is not part of the conversation, and the agent never sees it. A newer message hides it.
+Five minutes after an agent's last message, Paseo adds a short italic recap at the end of the chat: what the session is working on and the next step. It is not part of the conversation, and the agent never sees it. A newer message hides it. A provider that fails is skipped for 30 minutes.
 
 Turn it on or off in **Settings → General → Session recap**. The setting applies to every host you connect to. Each provider writes the recap with its own model, which you choose in **Recap model** on the provider's detail page, or set to **Not used**. Claude, Codex, and Antigravity get a default when you enable them. Other providers do not support recaps. Paseo tries enabled providers with a recap model in label order, and moves to the next when one fails.
 

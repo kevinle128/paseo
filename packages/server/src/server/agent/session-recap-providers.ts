@@ -144,3 +144,31 @@ export function keepDefaultRecapModels(options: {
     snapshotManager.off("change", fill);
   };
 }
+
+/** How long a provider that failed a recap attempt is left out of recap runs. */
+export const RECAP_PROVIDER_COOLDOWN_MS = 30 * 60_000;
+
+/**
+ * Remembers, in memory only, which providers failed lately. A failure can be a quota, auth, model
+ * or timeout error, and some providers report these as a bad answer, so every failure counts.
+ */
+export class RecapProviderCooldown {
+  private readonly until = new Map<string, number>();
+
+  constructor(
+    private readonly now: () => number = Date.now,
+    private readonly cooldownMs: number = RECAP_PROVIDER_COOLDOWN_MS,
+  ) {}
+
+  start(provider: string): void {
+    this.until.set(provider, this.now() + this.cooldownMs);
+  }
+
+  isCoolingDown(provider: string): boolean {
+    const until = this.until.get(provider);
+    if (until === undefined) return false;
+    if (until > this.now()) return true;
+    this.until.delete(provider);
+    return false;
+  }
+}

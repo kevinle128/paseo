@@ -141,7 +141,6 @@ import type { SpeechReadinessSnapshot, SpeechService } from "./speech/speech-run
 import type { VoiceCallerContext, VoiceSpeakHandler } from "./voice-types.js";
 import {
   computeNotificationPlan,
-  isClientFocusingAgent,
   isRecentlyActive,
   isPushEligibleAttentionReason,
   type ClientPresenceState,
@@ -3709,34 +3708,6 @@ export class VoiceAssistantWebSocketServer {
       focusedTerminalId: activity.focusedTerminalId,
       lastActivityAtMs: activity.lastActivityAt.getTime(),
     };
-  }
-
-  /**
-   * Whether any connected client has this agent open now. Direct, relay and routed connections all
-   * live in `sessions`, so a viewer on another machine counts.
-   */
-  isAgentViewed(agentId: string): boolean {
-    const nowMs = Date.now();
-    for (const [ws, connection] of this.sessions) {
-      const activity = connection.session.getClientActivity(ws);
-      if (
-        activity &&
-        isClientFocusingAgent(
-          {
-            appVisible: activity.appVisible,
-            focusedAgentId: activity.focusedAgentId,
-            lastHeartbeatAtMs: activity.receivedAt.getTime(),
-            lastActivityAtMs: activity.lastActivityAt.getTime(),
-          },
-          agentId,
-          nowMs,
-          RECAP_AWAY_MS,
-        )
-      ) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /**
