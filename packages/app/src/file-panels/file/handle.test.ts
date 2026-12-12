@@ -520,6 +520,35 @@ describe("FileHandle bounded reads", () => {
     }
   });
 
+  it("keeps the current URL when a refresh aborts while its answer settles", async () => {
+    // Each count aborts in a later microtask turn after the new URL is made; before the fix,
+    // some turns rejected the refresh after it had already released the current URL.
+    for (let ticks = 0; ticks < 6; ticks += 1) {
+      const { session, file } = await openFile("12345");
+      const current = await file.url();
+      const releaseCreate = session.holdCreateUrl();
+      const controller = new AbortController();
+
+      const refresh = file.url({ refresh: true, signal: controller.signal }).then(
+        (url) => url,
+        (error: unknown) => error,
+      );
+      await until(() => session.createUrlWaiting === 1);
+      releaseCreate();
+      for (let tick = 0; tick < ticks; tick += 1) await Promise.resolve();
+      controller.abort();
+
+      const answer = await refresh;
+      if (answer instanceof Error) {
+        expect(answer).toMatchObject({ name: "AbortError" });
+        expect(session.releasedUrls).not.toContain(current);
+        expect(await file.url()).toBe(current);
+      } else {
+        expect(session.releasedUrls).toEqual([current]);
+      }
+    }
+  });
+
   it("releases a URL made after its caller aborted, and keeps none of it", async () => {
     const { session, file } = await openFile("12345");
     const release = session.holdCreateUrl();

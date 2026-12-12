@@ -155,8 +155,11 @@ export class FileHandle {
     maxBytes: number | undefined;
     joinable: boolean;
   } | null = null;
-  /** The newest request's answer, kept after it settles for older requests that finish later. */
-  private latestUrl: Promise<PublishedUrl> | null = null;
+  /**
+   * The newest request's public answer, kept after it settles for older requests that finish
+   * later. It fulfills only when that request's URL, or the one it answered with, is published.
+   */
+  private latestUrl: Promise<string> | null = null;
 
   constructor(
     private readonly session: FileSession,
@@ -442,12 +445,9 @@ export class FileHandle {
     const result = this.makeUrl(request, options);
     // Promise adoption between the checks in makeUrl and here leaves microtask turns in which a
     // dispose can release the URL or this caller can abort, so both are checked again as the
-    // public promise settles. An aborted caller only rejects: the URL stays published.
-    const url = result.then((answer) => {
-      this.assertOpen();
-      if (options?.signal?.aborted) throw abortReason(options.signal);
-      return answer.url;
-    });
+    // public promise settles. A new URL is published only after these checks, in the same turn,
+    // so an aborted caller never releases the URL a preview still shows.
+    const url = result.then((answer) => this.settleUrl(request, answer, options));
     const pending = {
       key: this.stat ? versionKey(this.stat) : null,
       url,
@@ -455,7 +455,7 @@ export class FileHandle {
       joinable: !options?.signal,
     };
     this.pendingUrl = pending;
-    this.latestUrl = result;
+    this.latestUrl = url;
     const settle = () => {
       if (this.pendingUrl === pending) this.pendingUrl = null;
     };
@@ -463,7 +463,32 @@ export class FileHandle {
     return url;
   }
 
-  private async makeUrl(request: number, options?: PluginFileUrlOptions): Promise<PublishedUrl> {
+  private settleUrl(request: number, answer: UrlAnswer, options?: PluginFileUrlOptions): string {
+    const signal = options?.signal;
+    if (!("own" in answer)) {
+      this.assertOpen();
+      if (signal?.aborted) throw abortReason(signal);
+      return answer.url;
+    }
+    const { own } = answer;
+    if (this.disposed) {
+      own.created.release();
+      throw new Error("The file tab was closed.");
+    }
+    if (signal?.aborted) {
+      own.created.release();
+      throw abortReason(signal);
+    }
+    if (request > this.publishedUrlRequest) return this.publishUrl(request, own).url;
+    // A newer request published while this one settled: answer with its URL.
+    own.created.release();
+    const published = this.currentUrl;
+    if (!published) throw new Error("The file tab was closed.");
+    assertWithinCap(published.size, options?.maxBytes);
+    return published.url;
+  }
+
+  private async makeUrl(request: number, options?: PluginFileUrlOptions): Promise<UrlAnswer> {
     const contents = await this.readContents(options);
     const key = versionKey(contents);
     const created = await this.session.createUrl({
@@ -484,7 +509,7 @@ export class FileHandle {
     if (request !== this.urlRequest && this.latestUrl) {
       return this.answerWithNewerRequest(request, own, this.latestUrl, options);
     }
-    return this.publishUrl(request, own);
+    return { own };
   }
 
   /**
@@ -496,9 +521,9 @@ export class FileHandle {
   private async answerWithNewerRequest(
     request: number,
     own: OwnUrl,
-    newer: Promise<PublishedUrl>,
+    newer: Promise<string>,
     options?: PluginFileUrlOptions,
-  ): Promise<PublishedUrl> {
+  ): Promise<UrlAnswer> {
     const signal = options?.signal;
     try {
       await abortable(newer, signal);
@@ -511,7 +536,7 @@ export class FileHandle {
         own.created.release();
         throw new Error("The file tab was closed.");
       }
-      if (request > this.publishedUrlRequest) return this.publishUrl(request, own);
+      if (request > this.publishedUrlRequest) return { own };
       own.created.release();
       const published = this.currentUrl;
       if (!published) throw new Error("The file tab was closed.");
@@ -613,6 +638,9 @@ interface PublishedUrl {
   /** Bytes behind the URL, so a caller that joins another request can check its own cap. */
   size: number;
 }
+
+/** Either a published URL, or this request's own URL that settleUrl still has to publish. */
+type UrlAnswer = PublishedUrl | { own: OwnUrl };
 
 interface OwnUrl {
   key: string;
