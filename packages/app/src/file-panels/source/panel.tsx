@@ -21,11 +21,14 @@ import { confirmDialog } from "@/utils/confirm-dialog";
 import { formatFileSize } from "@/utils/format-file-size";
 import type { Theme } from "@/styles/theme";
 import { FilePanelLoading } from "../loading";
+import { previewDownloadFailure, previewFailure } from "../preview/preview-failure";
 import type { FileConflictAlertState } from "./conflict-alert";
 import { FileEditorModel, getFileConflictCallout } from "./editor/model";
 import { FileEditorView } from "./editor/view";
 import { selectSourcePresentation } from "./readonly/presentation";
 import { FileSourceView } from "./readonly/view";
+import { ReadCapFailure } from "./read-cap-failure";
+import { SourceDownloadButton } from "./source-download-button";
 import { TextFileToolbar, type TextFileView } from "./toolbar";
 
 // CodeMirror and native source rendering consume appearance as props. Subscribe at the
@@ -61,6 +64,8 @@ export interface TextFilePreviewProps {
 type TextFilePanelProps = BuiltinFilePanelProps & {
   /** The panel's Preview; with one, the toolbar switches between Preview and Source. */
   preview?: ComponentType<TextFilePreviewProps>;
+  /** The cap on the panel's read and its Load anyway; without it the read has no cap. */
+  readCap?: { maxBytes: number; loadAnyway: () => void };
 };
 
 /**
@@ -74,7 +79,17 @@ type TextFilePanelProps = BuiltinFilePanelProps & {
 export function TextFilePanel(props: TextFilePanelProps) {
   const size = props.file.size;
   const presentation = selectSourcePresentation({ size });
-  if (presentation === "unsupported") return <TooLargeTextFile size={size} />;
+  if (presentation === "unsupported") {
+    return (
+      <TooLargeTextFile
+        size={size}
+        file={props.file}
+        params={props.params}
+        workspaceId={props.workspaceId}
+        host={props.host}
+      />
+    );
+  }
   if (isWeb && size <= MAX_EDITABLE_BYTES) return <EditableTextFile {...props} />;
   return <ReadonlyTextFile {...props} presentation={presentation} />;
 }
@@ -97,12 +112,19 @@ function useTextFileView(
   return [view, setView];
 }
 
-function TooLargeTextFile({ size }: { size: number }) {
+function TooLargeTextFile({
+  size,
+  file,
+  params,
+  workspaceId,
+  host,
+}: Pick<BuiltinFilePanelProps, "file" | "params" | "workspaceId" | "host"> & { size: number }) {
   const { t } = useTranslation();
   return (
     <View style={styles.centerState} testID="file-source-too-large">
       <Text style={styles.mutedText}>{t("panels.file.tooLargeToDisplay")}</Text>
       <Text style={styles.mutedText}>{formatFileSize(size)}</Text>
+      <SourceDownloadButton file={file} params={params} workspaceId={workspaceId} host={host} />
     </View>
   );
 }
@@ -114,9 +136,10 @@ function ReadonlyTextFile({
   workspaceId,
   host,
   preview: Preview,
+  readCap,
   presentation,
 }: TextFilePanelProps & { presentation: "highlighted" | "plain" }) {
-  const text = useFileText(file);
+  const text = useFileText(file, readCap ? { maxBytes: readCap.maxBytes } : undefined);
   const { t } = useTranslation();
   const [view, setView] = useTextFileView(params, revision);
   const sourceLocation = useMemo(
@@ -125,9 +148,22 @@ function ReadonlyTextFile({
   );
   if (text.status === "loading") return <FilePanelLoading />;
   if (text.status === "error") {
+    if (readCap && previewDownloadFailure(text.error)) {
+      return (
+        <ReadCapFailure
+          file={file}
+          params={params}
+          workspaceId={workspaceId}
+          host={host}
+          failure={previewFailure(text.error, "fileLoadFailed")}
+          onLoadAnyway={readCap.loadAnyway}
+        />
+      );
+    }
     return (
       <View style={styles.centerState}>
         <Text style={styles.errorText}>{text.error.message || t("panels.file.failedToLoad")}</Text>
+        <SourceDownloadButton file={file} params={params} workspaceId={workspaceId} host={host} />
       </View>
     );
   }
@@ -218,6 +254,7 @@ function EditableTextFile({
         <Button variant="outline" onPress={handleRetry}>
           {t("common.actions.retry")}
         </Button>
+        <SourceDownloadButton file={file} params={params} workspaceId={workspaceId} host={host} />
       </View>
     );
   }

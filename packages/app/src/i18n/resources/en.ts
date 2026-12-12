@@ -2521,6 +2521,7 @@ export const en = {
           pdf: "PDF",
           audio: "Audio",
           video: "Video",
+          rtf: "Rich text",
           source: "Source",
         },
       },
@@ -2552,6 +2553,27 @@ export const en = {
           audioUnsupported: "This audio format can't be played here",
           audioLoadFailed: "Unable to load audio",
           videoUnplayable: "This video can't be played on this device",
+          rtfInvalid: "This is not a valid rich text document",
+          rtfTooManyPages: "Rich text preview limited to 500 pages",
+          rtfTooMuchContent: "This rich text document has too much content to preview",
+          rtfTooDeep: "This rich text document is nested too deeply",
+          rtfDamaged: "This rich text document is damaged",
+          rtfByteEscape: "Invalid rich text byte escape",
+          rtfBinaryData: "Invalid rich text binary data",
+          rtfCodePage: "This rich text code page is not supported",
+        },
+        document: {
+          notice: "Text and images. Layout and embedded objects may differ from the original.",
+          pageTitle: "Page {{number}}",
+          pagePosition: "Page {{page}} of {{count}}",
+          previousPage: "Previous page",
+          nextPage: "Next page",
+          zoomOut: "Decrease reading size",
+          zoomIn: "Increase reading size",
+          zoomReset: "Reset reading size",
+          pages: "{{count}} pages",
+          pages_one: "{{count}} page",
+          pages_other: "{{count}} pages",
         },
         audio: {
           play: "Play",
@@ -4101,5 +4123,13 @@ export type TranslationResources = TranslationResourcesBase & {
       Partial<Record<DurationPluralKey, string>>;
     timing: TranslationResourcesBase["providerUsage"]["timing"] &
       Partial<Record<AgoPluralKey, string>>;
+  };
+  panels: TranslationResourcesBase["panels"] & {
+    file: TranslationResourcesBase["panels"]["file"] & {
+      preview: TranslationResourcesBase["panels"]["file"]["preview"] & {
+        document: TranslationResourcesBase["panels"]["file"]["preview"]["document"] &
+          Partial<Record<`pages_${PluralCategory}`, string>>;
+      };
+    };
   };
 };
