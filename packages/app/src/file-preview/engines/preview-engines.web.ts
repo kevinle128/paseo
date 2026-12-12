@@ -1,3 +1,4 @@
+import { EngineLoadError } from "./engine-load-error";
 import type { PreviewEngineHost, SqlJsStatic } from "./preview-engine-types";
 
 // Metro rejects `import(<variable>)`, so the engines cannot be imported from app source. A static
@@ -53,7 +54,10 @@ export function ensurePreviewEngines(): Promise<PreviewEngineHost> {
     .catch((error: unknown) => {
       hostPromise = null;
       loaderAttempt += 1;
-      throw error;
+      // A viewer tells a host that did not load from its own failures by this type.
+      throw new EngineLoadError(error instanceof Error ? error.message : String(error), {
+        cause: error,
+      });
     });
   return hostPromise;
 }

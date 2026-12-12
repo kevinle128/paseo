@@ -115,7 +115,8 @@ buildNpmPackage {
     npm run build --workspace=@getpaseo/expo-two-way-audio
 
     # Preview engines (Office, PDF and SQLite WASM, fonts) are served from
-    # packages/app/public by the export below; the copy reads node_modules only.
+    # packages/app/public by the export below; the copy reads node_modules and also bundles the
+    # app's worker sources with esbuild.
     npm run build:preview-engines --workspace=@getpaseo/app
 
     # Expo web export for the Electron renderer
