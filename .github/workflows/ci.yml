@@ -508,7 +508,7 @@ jobs:
 
       - name: Upload desktop browser diagnostics
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ failure() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
         with:
           name: desktop-browser-e2e
           path: ${{ runner.temp }}/desktop-browser-e2e

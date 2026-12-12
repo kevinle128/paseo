@@ -1,9 +1,14 @@
 import {
   FileRangeError,
+  FileTooLargeError,
   type DaemonClient,
   type FileReadResult,
 } from "@getpaseo/client/internal/daemon-client";
-import { PluginFileConflictError, PluginFileDeletedError } from "@getpaseo/plugin/client";
+import {
+  PluginFileConflictError,
+  PluginFileDeletedError,
+  PluginFileTooLargeError,
+} from "@getpaseo/plugin/client";
 import type { FileVersion } from "@getpaseo/protocol/messages";
 import { retainAttachmentForGarbageCollection } from "@/attachments/gc-retention";
 import {
@@ -64,8 +69,20 @@ export function createDaemonFileSession(
         },
       };
     },
-    async read(target) {
-      return client.readFile(target.cwd, target.path);
+    async read(target, { maxBytes, signal, defaultTimeout } = {}) {
+      const cap = maxBytes === Infinity ? undefined : maxBytes;
+      // A read with a cap, or with the cap lifted, has no request time limit: the cap bounds
+      // memory, the caller's signal ends the read, and a disconnect still rejects. A read without
+      // `maxBytes`, and the handle's own deletion check, keep the default limit.
+      const timeout = maxBytes !== undefined && !defaultTimeout ? 0 : undefined;
+      try {
+        return await client.readFile(target.cwd, target.path, undefined, cap, timeout, signal);
+      } catch (error) {
+        if (error instanceof FileTooLargeError && cap !== undefined) {
+          throw new PluginFileTooLargeError(error.size, cap);
+        }
+        throw error;
+      }
     },
     async readRange({ target, offset, length, expectedRevision, signal }) {
       if (!features.fileReadRange) throw new Error("Update the host to read large files.");

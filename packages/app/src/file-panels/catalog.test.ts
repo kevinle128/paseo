@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { filePanelCatalog } from "./catalog";
-import { resolveFilePanel, type FilePanelCandidate, type FilePanelFile } from "./resolve";
+import {
+  asksForFilePanel,
+  resolveFilePanel,
+  type FilePanelCandidate,
+  type FilePanelFile,
+} from "./resolve";
 
 const builtins = filePanelCatalog([]);
 
@@ -12,6 +17,10 @@ const richMarkdown: FilePanelCandidate = {
 
 function textFile(path: string): FilePanelFile {
   return { path, kind: "text" };
+}
+
+function binaryFile(path: string): FilePanelFile {
+  return { path, kind: "binary" };
 }
 
 function candidateIds(file: FilePanelFile, candidates: readonly FilePanelCandidate[] = builtins) {
@@ -108,5 +117,59 @@ describe("built-in file panels", () => {
     expect(
       resolveFilePanel({ file, candidates, associations: { "ext:pdf": pluginPdf.id } }).panel?.id,
     ).toBe(pluginPdf.id);
+  });
+});
+
+describe("video panel", () => {
+  const extensions = ["mp4", "webm", "mov", "m4v", "mkv", "avi", "ogv"];
+
+  it("opens each video extension, in any case, with the video panel when the file is binary", () => {
+    for (const path of [...extensions.map((extension) => `clips/clip.${extension}`), "clip.MP4"]) {
+      expect(candidateIds(binaryFile(path))).toEqual(["builtin:video"]);
+      expect(panelId(binaryFile(path))).toBe("builtin:video");
+    }
+  });
+
+  it("opens an empty or text-like .webm from an old daemon with Source", () => {
+    expect(candidateIds(textFile("empty.webm"))).toEqual(["builtin:source"]);
+  });
+
+  it("gives a binary file with a TypeScript name no panel", () => {
+    expect(candidateIds(binaryFile("clamp.ts"))).toEqual([]);
+  });
+
+  it("offers a plugin video panel after the built-in one and asks which to open", () => {
+    const pluginVideo: FilePanelCandidate = {
+      id: "plugin:video-panel/video",
+      builtin: false,
+      files: { extensions: ["mp4"] },
+    };
+    const candidates = filePanelCatalog([pluginVideo]);
+    const file = binaryFile("clip.mp4");
+    const resolved = resolveFilePanel({ file, candidates, associations: {} });
+    expect(resolved.candidates.map((candidate) => candidate.id)).toEqual([
+      "builtin:video",
+      pluginVideo.id,
+    ]);
+    expect(asksForFilePanel(resolved.candidates)).toBe(true);
+  });
+});
+
+describe("audio panel", () => {
+  const extensions = ["mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "opus", "aiff", "weba"];
+
+  it("opens each audio extension, in any case, with the audio panel when the file is binary", () => {
+    for (const extension of extensions) {
+      const file: FilePanelFile = { path: `clips/TONE.${extension.toUpperCase()}`, kind: "binary" };
+      expect(candidateIds(file)).toEqual(["builtin:audio"]);
+      expect(panelId(file)).toBe("builtin:audio");
+    }
+  });
+
+  it("keeps a text file with an audio name on Source and gives an image kind no panel", () => {
+    for (const extension of extensions) {
+      expect(candidateIds({ path: `tone.${extension}`, kind: "text" })).toEqual(["builtin:source"]);
+      expect(candidateIds({ path: `tone.${extension}`, kind: "image" })).toEqual([]);
+    }
   });
 });

@@ -171,6 +171,7 @@ export default {
       withAndroidSplashWindowBackground,
       ...buildProfile.notificationPlugins,
       "expo-audio",
+      "expo-video",
       [
         "expo-gradle-jvmargs",
         {

@@ -883,6 +883,20 @@ export interface FileRangeResult {
   revision: string;
 }
 
+/** The daemon's refusal of a file past `maxBytes`. The client raises `FileTooLargeError` for it. */
+const FILE_TOO_LARGE_MESSAGE = "File is too large to display";
+
+/** The file is larger than the read's `maxBytes`. `size` is unknown when the daemon refused it before streaming. */
+export class FileTooLargeError extends Error {
+  readonly size: number | undefined;
+
+  constructor(size?: number) {
+    super(FILE_TOO_LARGE_MESSAGE);
+    this.name = "FileTooLargeError";
+    this.size = size;
+  }
+}
+
 /**
  * A range the daemon refused. `file_changed` carries the file's new version, so the caller can
  * restart from its first range.
@@ -1355,6 +1369,8 @@ interface BinaryFileTransferState extends PendingBinaryFileRead {
   modifiedAt: string;
   revision?: string;
   chunks: Uint8Array[];
+  /** Bytes collected in `chunks`. */
+  received: number;
 }
 
 /** The frames of one range read, collected until its response arrives. */
@@ -1532,10 +1548,21 @@ function decodeBase64ToBytes(base64: string): Uint8Array {
   return bytes;
 }
 
+/** The host sent no content for a binary file; updating the host fixes it. */
+export class FileBytesUnavailableError extends Error {
+  constructor(path: string) {
+    super(`The host sent no bytes for ${path}. Update the host to open this file.`);
+    this.name = "FileBytesUnavailableError";
+  }
+}
+
 function legacyExplorerFileToBytes(
   file: LegacyFileExplorerFilePayload,
   requireBytes: boolean,
+  maxBytes?: number,
 ): FileReadResult {
+  // The JSON message is already in memory; refusing here avoids decoding it as well.
+  if (maxBytes && file.size > maxBytes) throw new FileTooLargeError(file.size);
   let bytes: Uint8Array;
   if (file.encoding === "base64" && file.content) {
     bytes = decodeBase64ToBytes(file.content);
@@ -1544,10 +1571,11 @@ function legacyExplorerFileToBytes(
   } else if (file.encoding === "none" && file.size > 0 && requireBytes) {
     // The daemon omits a binary file's content when the binary channel is off. Empty bytes would
     // look like an empty file to every viewer, so a read fails; a stat needs only the metadata.
-    throw new Error(`The host sent no bytes for ${file.path}. Update the host to open this file.`);
+    throw new FileBytesUnavailableError(file.path);
   } else {
     bytes = new Uint8Array();
   }
+  if (maxBytes && bytes.byteLength > maxBytes) throw new FileTooLargeError();
 
   return {
     bytes,
@@ -6386,6 +6414,10 @@ export class DaemonClientCore {
    * `timeout` bounds the whole transfer, not each frame. `0` disables the timer (as
    * `workspace.create` does) for files that legitimately take longer than the default over a
    * slow link; a dead connection still rejects on disconnect.
+   *
+   * A `maxBytes` read rejects with `FileTooLargeError` when the file is larger, and never collects
+   * more than `maxBytes` bytes. Aborting `signal` rejects the call and drops the read's frames; the
+   * daemon has no cancel message, so it sends the rest of the file to this socket.
    */
   async readFile(
     cwd: string,
@@ -6393,8 +6425,17 @@ export class DaemonClientCore {
     requestId?: string,
     maxBytes?: number,
     timeout?: number,
+    signal?: AbortSignal,
   ): Promise<FileReadResult> {
-    return this.loadFile({ cwd, path, requestId, maxBytes, timeout, requireBytes: true });
+    return this.loadFile({
+      cwd,
+      path,
+      requestId,
+      maxBytes,
+      timeout,
+      signal,
+      requireBytes: true,
+    });
   }
 
   /**
@@ -6411,39 +6452,104 @@ export class DaemonClientCore {
     requestId?: string;
     maxBytes?: number;
     timeout?: number;
+    signal?: AbortSignal;
     requireBytes: boolean;
   }): Promise<FileReadResult> {
-    const { cwd, path, maxBytes, timeout } = input;
-    const resolvedRequestId = this.createRequestId(input.requestId);
+    const { cwd, path, maxBytes, timeout, signal } = input;
+    // React Native's AbortSignal has no throwIfAborted().
+    if (signal?.aborted) throw abortReason(signal);
+    // A send queued while connecting cannot be taken back, so a read with a signal waits for the
+    // connection first and is never sent once its caller has aborted. The read's timeout covers
+    // this wait too: one deadline from the call to the response.
+    let responseTimeout = timeout;
+    if (signal && this.connectionState.status === "connecting") {
+      const budget = timeout ?? DEFAULT_SESSION_RPC_TIMEOUT_MS;
+      const startedAt = perfNow();
+      const timedOut = () =>
+        new DaemonConnectionError(
+          `No response to file_explorer_request after ${budget}ms`,
+          "DAEMON_REQUEST_TIMEOUT",
+        );
+      let onAbort = () => {};
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const stopped = new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(abortReason(signal));
+        signal.addEventListener("abort", onAbort, { once: true });
+        if (budget > 0) timer = setTimeout(() => reject(timedOut()), budget);
+      });
+      stopped.catch(() => {});
+      try {
+        await Promise.race([this.whenConnected(), stopped]);
+      } finally {
+        signal.removeEventListener("abort", onAbort);
+        if (timer) clearTimeout(timer);
+      }
+      if (signal.aborted) throw abortReason(signal);
+      if (budget > 0) {
+        const left = budget - (perfNow() - startedAt);
+        if (left <= 0) throw timedOut();
+        responseTimeout = left;
+      }
+    }
+    // A fresh id with a signal: frames carry only the id, so the late frames of an aborted read
+    // never match a later read.
+    const resolvedRequestId = signal
+      ? this.createRequestId()
+      : this.createRequestId(input.requestId);
     this.pendingBinaryFileReads.set(resolvedRequestId, {
       cwd,
       path,
       maxBytes,
       metadataOnly: !input.requireBytes,
     });
+    let onAbort: (() => void) | undefined;
     try {
-      const payload = await this.requestFileExplorer(
+      const response = this.requestFileExplorer(
         cwd,
         path,
         "file",
         resolvedRequestId,
         true,
         maxBytes,
-        timeout,
+        responseTimeout,
       );
+      // The abort listener attaches before any await, so an abort after the send is not lost.
+      const aborted = new Promise<never>((_resolve, reject) => {
+        if (!signal) return;
+        onAbort = () => {
+          // The late frames are dropped, so no response would ever settle this waiter, and with
+          // `timeout: 0` no timer would remove it before a disconnect.
+          const abortError = new Error("The operation was aborted.");
+          abortError.name = "AbortError";
+          this.rejectWaitersForRequestId(resolvedRequestId, abortError);
+          this.pendingBinaryFileReads.delete(resolvedRequestId);
+          this.activeBinaryFileTransfers.delete(resolvedRequestId);
+          this.completedBinaryFileReads.delete(resolvedRequestId);
+          reject(abortReason(signal));
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      // The loser of the race may reject later; its outcome is discarded either way.
+      response.catch(() => {});
+      const payload = await Promise.race([response, aborted]);
       if (payload.error) {
-        throw new Error(payload.error);
+        throw payload.error === FILE_TOO_LARGE_MESSAGE
+          ? new FileTooLargeError()
+          : new Error(payload.error);
       }
       const binaryResult = this.completedBinaryFileReads.get(resolvedRequestId);
       if (binaryResult) {
         this.completedBinaryFileReads.delete(resolvedRequestId);
+        if (maxBytes && binaryResult.size > maxBytes)
+          throw new FileTooLargeError(binaryResult.size);
         return binaryResult;
       }
       if (!payload.file) {
         throw new Error("File unavailable.");
       }
-      return legacyExplorerFileToBytes(payload.file, input.requireBytes);
+      return legacyExplorerFileToBytes(payload.file, input.requireBytes, maxBytes);
     } finally {
+      if (onAbort) signal?.removeEventListener("abort", onAbort);
       this.pendingBinaryFileReads.delete(resolvedRequestId);
       this.activeBinaryFileTransfers.delete(resolvedRequestId);
     }
@@ -8781,6 +8887,11 @@ export class DaemonClientCore {
       if (!pending) {
         return;
       }
+      if (pending.maxBytes && frame.metadata.size > pending.maxBytes) {
+        // No transfer is created, so the chunks that follow find none and are dropped.
+        this.rejectWaitersForRequestId(frame.requestId, new FileTooLargeError(frame.metadata.size));
+        return;
+      }
       this.activeBinaryFileTransfers.set(frame.requestId, {
         ...pending,
         mime: frame.metadata.mime,
@@ -8789,6 +8900,7 @@ export class DaemonClientCore {
         modifiedAt: frame.metadata.modifiedAt,
         revision: frame.metadata.revision,
         chunks: [],
+        received: 0,
       });
       return;
     }
@@ -8802,34 +8914,31 @@ export class DaemonClientCore {
       if (transfer.metadataOnly) {
         return;
       }
-      // COMPAT(fileReadByteBudget): added in v0.5.0, remove after 2027-02-21 once daemon floor >= v0.5.0.
-      // Old daemons stream despite maxBytes; discard before client-side accumulation.
-      if (transfer.maxBytes && transfer.size > transfer.maxBytes) {
+      // The daemon checks the cap on a stat before it opens the stream, so a file that grows in
+      // between, or an old daemon that ignores maxBytes, reaches the client; the cap is enforced
+      // here for every daemon, before the chunk is kept.
+      const total = transfer.received + frame.payload.byteLength;
+      if (transfer.maxBytes && total > transfer.maxBytes) {
+        this.activeBinaryFileTransfers.delete(frame.requestId);
+        this.rejectWaitersForRequestId(frame.requestId, new FileTooLargeError());
+        return;
+      }
+      if (total > transfer.size) {
+        this.activeBinaryFileTransfers.delete(frame.requestId);
+        this.rejectWaitersForRequestId(
+          frame.requestId,
+          new Error(
+            `File transfer incomplete: expected ${transfer.size} bytes, received ${total}.`,
+          ),
+        );
         return;
       }
       transfer.chunks.push(frame.payload);
+      transfer.received = total;
       return;
     }
 
-    // COMPAT(fileReadByteBudget): added in v0.5.0, remove after 2027-02-21 once daemon floor >= v0.5.0.
-    if (transfer.maxBytes && transfer.size > transfer.maxBytes) {
-      this.activeBinaryFileTransfers.delete(frame.requestId);
-      this.handleSessionMessage({
-        type: "file_explorer_response",
-        payload: {
-          cwd: transfer.cwd,
-          path: transfer.path,
-          mode: "file",
-          directory: null,
-          file: null,
-          error: "File is too large to display",
-          requestId: frame.requestId,
-        },
-      });
-      return;
-    }
-
-    const received = transfer.chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
+    const received = transfer.received;
     if (!transfer.metadataOnly && received !== transfer.size) {
       this.activeBinaryFileTransfers.delete(frame.requestId);
       this.rejectWaitersForRequestId(

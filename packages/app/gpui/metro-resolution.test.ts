@@ -116,6 +116,14 @@ const CASES = [
     web: path.join(APP_DIR, "src/file-panels/html-preview.web.tsx"),
   },
   {
+    label: "video player",
+    origin: path.join(APP_DIR, "src/file-panels/preview/video/video-panel.tsx"),
+    specifier: "./video-player",
+    gpui: path.join(APP_DIR, "src/file-panels/preview/video/video-player.gpui.tsx"),
+    native: path.join(APP_DIR, "src/file-panels/preview/video/video-player.tsx"),
+    web: path.join(APP_DIR, "src/file-panels/preview/video/video-player.web.tsx"),
+  },
+  {
     label: "document frame",
     origin: path.join(APP_DIR, "src/plugins/react-native/ui.ts"),
     specifier: "@/file-panels/document-frame",

@@ -12,6 +12,7 @@ import {
   type DaemonTestContext,
   DaemonClient,
 } from "./test-utils/index.js";
+import { FileTooLargeError } from "@getpaseo/client/internal/daemon-client";
 import { createTestPaseoDaemon } from "./test-utils/paseo-daemon.js";
 import { resolveDaemonVersion } from "./daemon-version.js";
 import { createTestAgentClients } from "./test-utils/fake-agent-client.js";
@@ -2546,3 +2547,51 @@ test("supports git and file operations", async () => {
   await ctx.client.deleteAgent(agent.id);
   rmSync(cwd, { recursive: true, force: true });
 }, 120000);
+
+test("refuses a file past maxBytes before it streams", async () => {
+  const cwd = tmpCwd();
+  try {
+    const contents = Buffer.alloc(2 * 1024 * 1024, 7);
+    writeFileSync(path.join(cwd, "two-mib.bin"), contents);
+
+    const refused = await ctx.client.readFile(cwd, "two-mib.bin", undefined, 1024 * 1024).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(FileTooLargeError);
+    // The daemon's refusal carries no size; a stream the client stopped at FileBegin would.
+    expect((refused as FileTooLargeError).size).toBeUndefined();
+
+    const whole = await ctx.client.readFile(cwd, "two-mib.bin", undefined, 4 * 1024 * 1024);
+    expect(Buffer.from(whole.bytes).equals(contents)).toBe(true);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}, 60000);
+
+test("an aborted read rejects and the next read of the same file succeeds", async () => {
+  const cwd = tmpCwd();
+  try {
+    const contents = Buffer.alloc(8 * 1024 * 1024, 3);
+    writeFileSync(path.join(cwd, "eight-mib.bin"), contents);
+
+    const controller = new AbortController();
+    const aborted = ctx.client.readFile(
+      cwd,
+      "eight-mib.bin",
+      undefined,
+      undefined,
+      0,
+      controller.signal,
+    );
+    const reason = new Error("cancelled by the viewer");
+    controller.abort(reason);
+    await expect(aborted).rejects.toBe(reason);
+
+    const whole = await ctx.client.readFile(cwd, "eight-mib.bin");
+    expect(whole.bytes.byteLength).toBe(contents.byteLength);
+    expect(Buffer.from(whole.bytes).equals(contents)).toBe(true);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}, 60000);

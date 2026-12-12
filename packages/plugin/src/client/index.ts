@@ -75,14 +75,17 @@ export type {
   PluginFileBytesState,
   PluginFileEvent,
   PluginFileRange,
+  PluginFileReadOptions,
   PluginFileReadRangeOptions,
   PluginFileTextState,
+  PluginFileUrlOptions,
   PluginFileUrlState,
   PluginFileWriteOptions,
 } from "./file.js";
 export {
   PluginFileConflictError,
   PluginFileDeletedError,
+  PluginFileTooLargeError,
   useFileBytes,
   useFileText,
   useFileUrl,

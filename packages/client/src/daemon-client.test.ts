@@ -7,6 +7,8 @@ import {
   DaemonConnectionError,
   DaemonHelloRejectedError,
   getDaemonAuthFailureReason,
+  FileBytesUnavailableError,
+  FileTooLargeError,
   getDaemonHelloRejection,
   normalizeHelloRejection,
   supportsUsageReports,
@@ -4448,6 +4450,7 @@ test("readFile fails when the daemon sends no bytes for a binary file", async ()
 
   expect(result.status).toBe("rejected");
   if (result.status === "rejected") {
+    expect(result.error).toBeInstanceOf(FileBytesUnavailableError);
     expect(String(result.error)).toContain("report.docx");
   }
 });
@@ -4593,7 +4596,7 @@ test("readFile resolves from binary file frames when the daemon supports them", 
   expect(new TextDecoder().decode(result.bytes)).toBe("hello");
 });
 
-test("readFile drops an old daemon's over-budget binary chunks and reports the refusal", async () => {
+test("rejects at FileBegin when the advertised size passes maxBytes, and drops the later frames", async () => {
   const mock = createMockTransport();
   const client = new DaemonClient({
     url: "ws://test",
@@ -4609,6 +4612,10 @@ test("readFile drops an old daemon's over-budget binary chunks and reports the r
   await connectPromise;
 
   const responsePromise = client.readFile("/tmp/project", "large.txt", "req-budget", 10);
+  const settled = responsePromise.then(
+    () => null,
+    (error: unknown) => error,
+  );
   expect(JSON.parse(assertStr(mock.sent[0]))).toEqual({
     type: "session",
     message: {
@@ -4634,6 +4641,11 @@ test("readFile drops an old daemon's over-budget binary chunks and reports the r
       },
     }),
   );
+  // The read rejects on the header alone, before any chunk is sent.
+  const error = await settled;
+  expect(error).toBeInstanceOf(FileTooLargeError);
+  expect(error).toMatchObject({ size: 100, message: "File is too large to display" });
+
   mock.triggerMessage(
     encodeFileTransferFrame({
       opcode: FileTransferOpcode.FileChunk,
@@ -4645,7 +4657,249 @@ test("readFile drops an old daemon's over-budget binary chunks and reports the r
     encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: "req-budget" }),
   );
 
-  await expect(responsePromise).rejects.toThrow("File is too large to display");
+  const next = client.readFile("/tmp/project", "small.txt", "req-next", 10);
+  sendBinaryFile(mock, "req-next", 5, ["hello"]);
+  mock.triggerMessage(
+    encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: "req-next" }),
+  );
+  expect(new TextDecoder().decode((await next).bytes)).toBe("hello");
+});
+
+test("stops a stream whose chunks pass maxBytes", async () => {
+  const { mock, client } = await connectFileClient("clsk_file_stream_cap");
+
+  const responsePromise = client.readFile("/tmp/project", "grow.bin", "req-grow", 10);
+  const settled = responsePromise.then(
+    () => null,
+    (error: unknown) => error,
+  );
+  sendBinaryFile(mock, "req-grow", 8, ["abcdef"]);
+  mock.triggerMessage(
+    encodeFileTransferFrame({
+      opcode: FileTransferOpcode.FileChunk,
+      requestId: "req-grow",
+      payload: new TextEncoder().encode("ghijkl"),
+    }),
+  );
+
+  // No FileEnd is needed: the second chunk crosses the cap.
+  const error = await settled;
+  expect(error).toBeInstanceOf(FileTooLargeError);
+  expect((error as FileTooLargeError).size).toBeUndefined();
+});
+
+test("a stream past its announced size but under the cap is incomplete", async () => {
+  const { mock, client } = await connectFileClient("clsk_file_under_cap");
+
+  const responsePromise = client.readFile("/tmp/project", "odd.bin", "req-odd", 10);
+  const settled = responsePromise.then(
+    () => null,
+    (error: unknown) => error,
+  );
+  sendBinaryFile(mock, "req-odd", 8, ["abcdef", "ghi"]);
+
+  expect(await settled).toMatchObject({
+    message: "File transfer incomplete: expected 8 bytes, received 9.",
+  });
+});
+
+test("maps the daemon's refusal to FileTooLargeError with no size", async () => {
+  const { mock, client } = await connectFileClient("clsk_file_refused");
+
+  const responsePromise = client.readFile("/tmp/project", "huge.bin", "req-refused", 10);
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "file_explorer_response",
+      payload: {
+        cwd: "/tmp/project",
+        path: "huge.bin",
+        mode: "file",
+        directory: null,
+        file: null,
+        error: "File is too large to display",
+        requestId: "req-refused",
+      },
+    }),
+  );
+
+  const error = await responsePromise.then(
+    () => null,
+    (cause: unknown) => cause,
+  );
+  expect(error).toBeInstanceOf(FileTooLargeError);
+  expect((error as FileTooLargeError).size).toBeUndefined();
+});
+
+test("a legacy JSON file is refused from its reported size before it is decoded", async () => {
+  const { mock, client } = await connectFileClient("clsk_file_legacy_cap");
+
+  const responsePromise = client.readFile("/tmp/project", "legacy.bin", "req-legacy", 10);
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "file_explorer_response",
+      payload: {
+        cwd: "/tmp/project",
+        path: "legacy.bin",
+        mode: "file",
+        directory: null,
+        file: {
+          path: "legacy.bin",
+          kind: "binary",
+          encoding: "base64",
+          // Not valid base64: a client that decoded it before checking the size would throw a
+          // different error.
+          content: "!!not base64!!",
+          size: 100,
+          modifiedAt: "2026-12-12T00:00:00.000Z",
+        },
+        error: null,
+        requestId: "req-legacy",
+      },
+    }),
+  );
+
+  const error = await responsePromise.then(
+    () => null,
+    (cause: unknown) => cause,
+  );
+  expect(error).toBeInstanceOf(FileTooLargeError);
+  expect(error).toMatchObject({ size: 100 });
+});
+
+test("aborting a read rejects it, and its late frames resolve nothing else", async () => {
+  const { mock, client } = await connectFileClient("clsk_file_abort");
+  const controller = new AbortController();
+
+  const aborted = client.readFile(
+    "/tmp/project",
+    "big.bin",
+    undefined,
+    undefined,
+    0,
+    controller.signal,
+  );
+  const abortedSettled = aborted.then(
+    () => null,
+    (error: unknown) => error,
+  );
+  const abortedId = JSON.parse(assertStr(mock.sent[mock.sent.length - 1])).message
+    .requestId as string;
+  sendBinaryFile(mock, abortedId, 10, ["hello"]);
+  controller.abort(new Error("cancelled by the viewer"));
+  expect(await abortedSettled).toMatchObject({ message: "cancelled by the viewer" });
+
+  // The daemon still sends the rest of the file and its response. Nothing settles.
+  sendBinaryFile(mock, abortedId, 10, ["world"]);
+  mock.triggerMessage(
+    encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: abortedId }),
+  );
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "file_explorer_response",
+      payload: {
+        cwd: "/tmp/project",
+        path: "big.bin",
+        mode: "file",
+        directory: null,
+        file: null,
+        error: null,
+        requestId: abortedId,
+      },
+    }),
+  );
+
+  // The next read of the same file resolves with its own bytes.
+  const next = client.readFile("/tmp/project", "big.bin", "req-after-abort");
+  sendBinaryFile(mock, "req-after-abort", 5, ["fresh"]);
+  mock.triggerMessage(
+    encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: "req-after-abort" }),
+  );
+  expect(new TextDecoder().decode((await next).bytes)).toBe("fresh");
+});
+
+test("a read with a signal that has no throwIfAborted still aborts", async () => {
+  const { mock, client } = await connectFileClient("clsk_file_native_signal");
+  const sentBefore = mock.sent.length;
+  const already = nativeStyleSignal();
+  already.abort(new Error("already cancelled"));
+
+  await expect(
+    client.readFile("/tmp/project", "big.bin", undefined, undefined, 0, already.signal),
+  ).rejects.toThrow("already cancelled");
+  expect(mock.sent.length).toBe(sentBefore);
+
+  const live = nativeStyleSignal();
+  const cancelled = client.readFile("/tmp/project", "big.bin", undefined, 10, 0, live.signal);
+  live.abort();
+  await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+});
+
+test("a read aborted while the connection opens is never sent", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_file_abort_connecting",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connectPromise = client.connect();
+  const controller = new AbortController();
+
+  const read = client.readFile(
+    "/tmp/project",
+    "big.bin",
+    undefined,
+    undefined,
+    0,
+    controller.signal,
+  );
+  controller.abort(new Error("cancelled by the viewer"));
+  await expect(read).rejects.toThrow("cancelled by the viewer");
+
+  mock.triggerOpen();
+  await connectPromise;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const fileRequests = mock.sent.filter((frame) => {
+    if (typeof frame !== "string") return false;
+    return JSON.parse(frame).message?.type === "file_explorer_request";
+  });
+  expect(fileRequests).toEqual([]);
+});
+
+test("a read's timeout covers the wait for the connection", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_file_timeout_connecting",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connectPromise = client.connect();
+  connectPromise.catch(() => {});
+  const controller = new AbortController();
+
+  const read = client.readFile(
+    "/tmp/project",
+    "big.bin",
+    undefined,
+    undefined,
+    20,
+    controller.signal,
+  );
+  await expect(read).rejects.toMatchObject({ code: "DAEMON_REQUEST_TIMEOUT" });
+
+  mock.triggerOpen();
+  await connectPromise;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const fileRequests = mock.sent.filter((frame) => {
+    if (typeof frame !== "string") return false;
+    return JSON.parse(frame).message?.type === "file_explorer_request";
+  });
+  expect(fileRequests).toEqual([]);
 });
 
 async function connectFileClient(clientId: string) {

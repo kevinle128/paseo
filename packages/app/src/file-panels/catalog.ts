@@ -1,3 +1,5 @@
+import { audioPreviewPanel } from "./preview/audio/definition";
+import { videoPreviewPanel } from "./preview/video/definition";
 import type { FilePanelCandidate } from "./resolve";
 
 const renderingPanels = [
@@ -26,6 +28,8 @@ const renderingPanels = [
     builtin: true,
     files: { extensions: ["pdf"] },
   },
+  audioPreviewPanel.catalog,
+  videoPreviewPanel.catalog,
 ] as const satisfies readonly FilePanelCandidate[];
 
 /**
