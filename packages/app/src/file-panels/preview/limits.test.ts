@@ -23,6 +23,11 @@ describe("previewByteLimit", () => {
     expect(previewByteLimit("pdf")).toBeNull();
     expect(previewByteLimit("audio")).toBeNull();
   });
+
+  it("has no cap for video, so a large video is never blocked", () => {
+    expect(previewByteLimit("video")).toBeNull();
+    expect(exceedsPreviewLimit("video", Number.MAX_SAFE_INTEGER)).toBe(false);
+  });
 });
 
 describe("exceedsPreviewLimit", () => {

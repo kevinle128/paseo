@@ -2518,6 +2518,7 @@ export const ko: TranslationResources = {
           image: "이미지",
           pdf: "PDF",
           audio: "오디오",
+          video: "비디오",
           source: "소스",
         },
       },
@@ -2548,6 +2549,7 @@ export const ko: TranslationResources = {
           engineUnreadable: "미리보기 엔진을 불러오지 못했습니다",
           audioUnsupported: "이 오디오 형식은 여기에서 재생할 수 없습니다",
           audioLoadFailed: "오디오를 불러올 수 없습니다",
+          videoUnplayable: "이 비디오는 이 기기에서 재생할 수 없습니다",
         },
         audio: {
           play: "재생",

@@ -2530,6 +2530,7 @@ export const ptBR: TranslationResources = {
           image: "Imagem",
           pdf: "PDF",
           audio: "Áudio",
+          video: "Vídeo",
           source: "Fonte",
         },
       },
@@ -2560,6 +2561,7 @@ export const ptBR: TranslationResources = {
           engineUnreadable: "Não foi possível carregar o mecanismo de prévia",
           audioUnsupported: "Este formato de áudio não pode ser reproduzido aqui",
           audioLoadFailed: "Não foi possível carregar o áudio",
+          videoUnplayable: "Este vídeo não pode ser reproduzido neste dispositivo",
         },
         audio: {
           play: "Reproduzir",

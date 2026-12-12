@@ -2488,6 +2488,7 @@ export const ar: TranslationResources = {
           image: "صورة",
           pdf: "PDF",
           audio: "الصوت",
+          video: "الفيديو",
           source: "المصدر",
         },
       },
@@ -2518,6 +2519,7 @@ export const ar: TranslationResources = {
           engineUnreadable: "تعذر تحميل محرك المعاينة",
           audioUnsupported: "لا يمكن تشغيل تنسيق الصوت هذا هنا",
           audioLoadFailed: "تعذر تحميل الملف الصوتي",
+          videoUnplayable: "لا يمكن تشغيل هذا الفيديو على هذا الجهاز",
         },
         audio: {
           play: "تشغيل",

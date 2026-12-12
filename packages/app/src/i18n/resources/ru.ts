@@ -2530,6 +2530,7 @@ export const ru: TranslationResources = {
           image: "Изображение",
           pdf: "PDF",
           audio: "Аудио",
+          video: "Видео",
           source: "Исходный текст",
         },
       },
@@ -2560,6 +2561,7 @@ export const ru: TranslationResources = {
           engineUnreadable: "Не удалось загрузить модуль предварительного просмотра",
           audioUnsupported: "Этот аудиоформат нельзя воспроизвести здесь",
           audioLoadFailed: "Не удалось загрузить аудио",
+          videoUnplayable: "Это видео нельзя воспроизвести на этом устройстве",
         },
         audio: {
           play: "Воспроизвести",

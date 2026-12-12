@@ -2548,6 +2548,7 @@ export const es: TranslationResources = {
           image: "Imagen",
           pdf: "PDF",
           audio: "Audio",
+          video: "Vídeo",
           source: "Código fuente",
         },
       },
@@ -2578,6 +2579,7 @@ export const es: TranslationResources = {
           engineUnreadable: "No se pudo cargar el motor de vista previa",
           audioUnsupported: "Este formato de audio no se puede reproducir aquí",
           audioLoadFailed: "No se pudo cargar el audio",
+          videoUnplayable: "Este vídeo no se puede reproducir en este dispositivo",
         },
         audio: {
           play: "Reproducir",
