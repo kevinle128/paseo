@@ -6459,20 +6459,37 @@ export class DaemonClientCore {
     // React Native's AbortSignal has no throwIfAborted().
     if (signal?.aborted) throw abortReason(signal);
     // A send queued while connecting cannot be taken back, so a read with a signal waits for the
-    // connection first and is never sent once its caller has aborted.
+    // connection first and is never sent once its caller has aborted. The read's timeout covers
+    // this wait too: one deadline from the call to the response.
+    let responseTimeout = timeout;
     if (signal && this.connectionState.status === "connecting") {
+      const budget = timeout ?? DEFAULT_SESSION_RPC_TIMEOUT_MS;
+      const startedAt = Date.now();
+      const timedOut = () =>
+        new DaemonConnectionError(
+          `No response to file_explorer_request after ${budget}ms`,
+          "DAEMON_REQUEST_TIMEOUT",
+        );
       let onAbort = () => {};
-      const aborted = new Promise<never>((_resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const stopped = new Promise<never>((_resolve, reject) => {
         onAbort = () => reject(abortReason(signal));
         signal.addEventListener("abort", onAbort, { once: true });
+        if (budget > 0) timer = setTimeout(() => reject(timedOut()), budget);
       });
-      aborted.catch(() => {});
+      stopped.catch(() => {});
       try {
-        await Promise.race([this.whenConnected(), aborted]);
+        await Promise.race([this.whenConnected(), stopped]);
       } finally {
         signal.removeEventListener("abort", onAbort);
+        if (timer) clearTimeout(timer);
       }
       if (signal.aborted) throw abortReason(signal);
+      if (budget > 0) {
+        const left = budget - (Date.now() - startedAt);
+        if (left <= 0) throw timedOut();
+        responseTimeout = left;
+      }
     }
     // A fresh id with a signal: frames carry only the id, so the late frames of an aborted read
     // never match a later read.
@@ -6494,7 +6511,7 @@ export class DaemonClientCore {
         resolvedRequestId,
         true,
         maxBytes,
-        timeout,
+        responseTimeout,
       );
       // The abort listener attaches before any await, so an abort after the send is not lost.
       const aborted = new Promise<never>((_resolve, reject) => {

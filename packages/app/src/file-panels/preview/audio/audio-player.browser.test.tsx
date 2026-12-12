@@ -184,4 +184,16 @@ describe("AudioPlayer in a hidden tab", () => {
     await render(urls[0], true);
     expect(audio.paused).toBe(true);
   });
+
+  it("pauses a play that starts while its file tab is inactive", async () => {
+    await render(wavUrl(5), false);
+    const audio = audioElement();
+    await vi.waitFor(() => expect(audio.getAttribute("src")).toBeTruthy());
+    await loaded(audio);
+
+    // A play from outside the panel, such as the browser's media controls.
+    await playMuted(audio);
+
+    await vi.waitFor(() => expect(audio.paused).toBe(true));
+  });
 });

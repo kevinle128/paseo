@@ -4868,6 +4868,40 @@ test("a read aborted while the connection opens is never sent", async () => {
   expect(fileRequests).toEqual([]);
 });
 
+test("a read's timeout covers the wait for the connection", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_file_timeout_connecting",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connectPromise = client.connect();
+  connectPromise.catch(() => {});
+  const controller = new AbortController();
+
+  const read = client.readFile(
+    "/tmp/project",
+    "big.bin",
+    undefined,
+    undefined,
+    20,
+    controller.signal,
+  );
+  await expect(read).rejects.toMatchObject({ code: "DAEMON_REQUEST_TIMEOUT" });
+
+  mock.triggerOpen();
+  await connectPromise;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const fileRequests = mock.sent.filter((frame) => {
+    if (typeof frame !== "string") return false;
+    return JSON.parse(frame).message?.type === "file_explorer_request";
+  });
+  expect(fileRequests).toEqual([]);
+});
+
 async function connectFileClient(clientId: string) {
   const mock = createMockTransport();
   const client = new DaemonClient({

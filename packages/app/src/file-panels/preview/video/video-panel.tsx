@@ -36,7 +36,9 @@ export function VideoPanel({ file, host, workspaceId, params }: BuiltinFilePanel
     fileName: file.name,
   });
   const [attempt, setAttempt] = useState(0);
-  const cap = usePreviewReadCap(file, MEDIA_PREVIEW_MAX_BYTES, host.id);
+  const cap = usePreviewReadCap(file, MEDIA_PREVIEW_MAX_BYTES, host.id, {
+    appliesLocally: true,
+  });
   const url = useFileUrl(file, { refreshKey: attempt, maxBytes: cap.maxBytes });
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const panelActive = useRetainedPanelActive();

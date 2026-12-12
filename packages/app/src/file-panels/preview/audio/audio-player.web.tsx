@@ -81,12 +81,21 @@ export function AudioPlayer({ src: nextSrc, name, onError, active = true }: Audi
     };
   }, []);
 
-  // A hidden file tab stays mounted, so it pauses instead of playing behind another tab.
+  // A hidden file tab stays mounted, so it pauses instead of playing behind another tab. A play
+  // that starts while hidden, such as from the browser's media controls, is paused at once.
+  const activeRef = useRef(active);
+  activeRef.current = active;
   useEffect(() => {
     if (!active) element.current?.pause();
   }, [active]);
 
-  const handlePlay = useCallback(() => setPlaying(true), []);
+  const handlePlay = useCallback(() => {
+    if (!activeRef.current) {
+      element.current?.pause();
+      return;
+    }
+    setPlaying(true);
+  }, []);
   const handlePause = useCallback(() => setPlaying(false), []);
   const handleError = useCallback(() => {
     setPlaying(false);

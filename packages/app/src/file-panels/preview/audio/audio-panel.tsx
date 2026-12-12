@@ -59,7 +59,9 @@ function AudioFileView({
 }) {
   const [attempt, setAttempt] = useState(0);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const cap = usePreviewReadCap(file, MEDIA_PREVIEW_MAX_BYTES, hostId);
+  const cap = usePreviewReadCap(file, MEDIA_PREVIEW_MAX_BYTES, hostId, {
+    appliesLocally: true,
+  });
   const panelActive = useRetainedPanelActive();
   const url = useFileUrl(file, { refreshKey: attempt, maxBytes: cap.maxBytes });
   // A retry reads the file again and makes a new URL.

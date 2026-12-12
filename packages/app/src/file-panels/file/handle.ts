@@ -493,9 +493,8 @@ export class FileHandle {
     options?: PluginFileUrlOptions,
   ): Promise<PublishedUrl> {
     const signal = options?.signal;
-    let answer: PublishedUrl;
     try {
-      answer = await abortable(newer, signal);
+      await abortable(newer, signal);
     } catch {
       if (signal?.aborted) {
         own.created.release();
@@ -514,8 +513,13 @@ export class FileHandle {
     }
     own.created.release();
     if (signal?.aborted) throw abortReason(signal);
-    assertWithinCap(answer.size, options?.maxBytes);
-    return answer;
+    // The newer caller may have closed the tab, or a later request replaced the newer URL, before
+    // this continuation ran: only the URL that is still published is live.
+    if (this.disposed) throw new Error("The file tab was closed.");
+    const published = this.currentUrl;
+    if (!published) throw new Error("The file tab was closed.");
+    assertWithinCap(published.size, options?.maxBytes);
+    return { url: await published.url, size: published.size };
   }
 
   private publishUrl(request: number, own: OwnUrl): PublishedUrl {

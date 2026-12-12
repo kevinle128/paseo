@@ -6,7 +6,8 @@
 // is collected with the handle.
 //
 // The desktop app's own daemon runs on the user's machine, so a large file there costs no network
-// transfer and the cap is lifted from the start. Web, iOS and Android are never local.
+// transfer and the cap is lifted from the start. Web, iOS and Android are never local. A cap that
+// bounds memory rather than transfer, such as the media cap, passes `appliesLocally` to keep it.
 
 import { useCallback, useSyncExternalStore } from "react";
 import type { PluginFile } from "@getpaseo/plugin/client";
@@ -20,19 +21,25 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** The read cap of a preview: `cap`, or Infinity after Load anyway or for the desktop's own daemon. */
+/**
+ * The read cap of a preview: `cap`, or Infinity after Load anyway or for the desktop's own daemon
+ * unless the cap `appliesLocally`.
+ */
 export function previewReadMaxBytes(input: {
   cap: number;
   lifted: boolean;
   local: boolean;
+  appliesLocally?: boolean;
 }): number {
-  return input.lifted || input.local ? Infinity : input.cap;
+  if (input.lifted) return Infinity;
+  return input.local && !input.appliesLocally ? Infinity : input.cap;
 }
 
 export function usePreviewReadCap(
   file: PluginFile,
   cap: number,
   hostId: string,
+  options?: { appliesLocally?: boolean },
 ): { maxBytes: number; loadAnyway: () => void } {
   const local = useIsLocalDaemon(hostId);
   const lifted = useSyncExternalStore(
@@ -44,5 +51,6 @@ export function usePreviewReadCap(
     liftedFiles.set(file, true);
     for (const listener of Array.from(listeners)) listener();
   }, [file]);
-  return { maxBytes: previewReadMaxBytes({ cap, lifted, local }), loadAnyway };
+  const appliesLocally = options?.appliesLocally;
+  return { maxBytes: previewReadMaxBytes({ cap, lifted, local, appliesLocally }), loadAnyway };
 }

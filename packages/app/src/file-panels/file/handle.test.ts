@@ -439,6 +439,27 @@ describe("FileHandle bounded reads", () => {
     expect(await file.url()).toBe(newest);
   });
 
+  it("rejects a waiting older caller when the newer caller closes the tab", async () => {
+    const { session, handle, file } = await openFile("12345");
+    const releaseCreate = session.holdCreateUrl();
+    const controller = new AbortController();
+
+    const older = file.url({ signal: controller.signal }).catch((error: unknown) => error);
+    await until(() => session.createUrlWaiting === 1);
+    const newer = file.url({ refresh: true }).then((url) => {
+      handle.dispose();
+      return url;
+    });
+    await until(() => session.createUrlWaiting === 2);
+    releaseCreate();
+
+    const newest = await newer;
+    expect(session.releasedUrls).toContain(newest);
+    const answer = await older;
+    expect(answer).toBeInstanceOf(Error);
+    expect(answer).toMatchObject({ message: "The file tab was closed." });
+  });
+
   it("releases a URL made after its caller aborted, and keeps none of it", async () => {
     const { session, file } = await openFile("12345");
     const release = session.holdCreateUrl();
