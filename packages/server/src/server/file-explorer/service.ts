@@ -110,7 +110,10 @@ const FILE_TYPE_SAMPLE_BYTES = 8192;
 export const FILE_EXPLORER_STREAM_CHUNK_BYTES = 256 * 1024;
 export const MAX_EDITABLE_FILE_BYTES = 1024 * 1024;
 const READ_FILE_OPEN_FLAGS =
-  process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW;
+  process.platform === "win32"
+    ? constants.O_RDONLY
+    : // O_NONBLOCK keeps the open of a FIFO with no writer from blocking; the regular-file check follows.
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const ACCESS_OUTSIDE_WORKSPACE_MESSAGE = "Access outside of workspace is not allowed";
 
 function fileRevision(stats: BigIntStats): string {
@@ -340,6 +343,134 @@ export async function streamExplorerFile(
       revision: advertisedRevision,
       chunks: readFileHandleChunks(handle, advertisedSize, advertisedRevision),
     });
+  } finally {
+    await handle.close();
+  }
+}
+
+export const MAX_FILE_RANGE_BYTES = 4 * 1024 * 1024;
+
+export type ExplorerFileRangeResult =
+  | {
+      status: "ok";
+      bytes: Buffer;
+      size: number;
+      modifiedAt: string;
+      revision: string;
+    }
+  | { status: "invalid_range" }
+  | { status: "not_found" }
+  | { status: "file_changed"; size?: number; modifiedAt?: string; revision?: string };
+
+export interface ReadFileRangeParams extends ReadFileParams {
+  offset: number;
+  length: number;
+  expectedRevision?: string;
+  /** Runs after the bytes are read and before the file is checked again. Tests use it to change the file at that point. */
+  afterRead?: () => Promise<void>;
+}
+
+function describeVersion(stats: BigIntStats) {
+  return {
+    size: Number(stats.size),
+    modifiedAt: stats.mtime.toISOString(),
+    revision: fileRevision(stats),
+  };
+}
+
+/**
+ * Reports the new version only while the path still names the inode that was opened and verified
+ * inside the workspace. A replaced path could resolve through a swapped parent to a file outside
+ * the workspace, or be a link whose revision a retry would never match, so the caller restarts
+ * without an expected revision instead.
+ */
+function describeChange({
+  afterHandle,
+  afterPath,
+}: {
+  afterHandle: BigIntStats;
+  afterPath: BigIntStats;
+}): ExplorerFileRangeResult {
+  if (afterPath.dev === afterHandle.dev && afterPath.ino === afterHandle.ino) {
+    // afterPath is the later snapshot of the same inode, so a write between the two stats shows there.
+    return { status: "file_changed", ...describeVersion(afterPath) };
+  }
+  return { status: "file_changed" };
+}
+
+/**
+ * Reads up to `length` bytes at `offset` from one open handle. The range is truncated at EOF, and
+ * an offset at or past EOF returns no bytes. The file is checked before the read and again after
+ * it, by handle and by path, so a rewrite, replacement or deletion during the read is reported
+ * instead of returning bytes that mix two versions.
+ */
+export async function readExplorerFileRange({
+  root,
+  relativePath,
+  offset,
+  length,
+  expectedRevision,
+  afterRead,
+}: ReadFileRangeParams): Promise<ExplorerFileRangeResult> {
+  if (
+    !Number.isSafeInteger(offset) ||
+    !Number.isSafeInteger(length) ||
+    offset < 0 ||
+    length < 1 ||
+    length > MAX_FILE_RANGE_BYTES
+  ) {
+    return { status: "invalid_range" };
+  }
+
+  const filePath = await resolveScopedPath({ root, relativePath });
+  let handle: FileHandle;
+  try {
+    handle = await openFileForRead(filePath.resolvedPath);
+  } catch (error) {
+    if (isMissingEntryError(error)) return { status: "not_found" };
+    throw error;
+  }
+
+  try {
+    const before = await handle.stat({ bigint: true });
+    if (!before.isFile()) {
+      throw new Error("Requested path is not a file");
+    }
+    const revision = fileRevision(before);
+    if (expectedRevision !== undefined && expectedRevision !== revision) {
+      return { status: "file_changed", ...describeVersion(before) };
+    }
+
+    const size = Number(before.size);
+    const wanted = offset >= size ? 0 : Math.min(length, size - offset);
+    const bytes = Buffer.allocUnsafe(wanted);
+    let filled = 0;
+    while (filled < wanted) {
+      const { bytesRead } = await handle.read(bytes, filled, wanted - filled, offset + filled);
+      if (bytesRead === 0) break;
+      filled += bytesRead;
+    }
+
+    await afterRead?.();
+
+    const afterHandle = await handle.stat({ bigint: true });
+    let afterPath: BigIntStats;
+    try {
+      // lstat: the canonical path held no link when it was opened, so a link here is a
+      // replacement, and following it could report a file outside the workspace.
+      afterPath = await fs.lstat(filePath.resolvedPath, { bigint: true });
+    } catch (error) {
+      if (isMissingEntryError(error)) return { status: "not_found" };
+      throw error;
+    }
+    if (
+      filled !== wanted ||
+      fileRevision(afterHandle) !== revision ||
+      fileRevision(afterPath) !== revision
+    ) {
+      return describeChange({ afterHandle, afterPath });
+    }
+    return { status: "ok", bytes, ...describeVersion(afterHandle) };
   } finally {
     await handle.close();
   }
