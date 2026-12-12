@@ -1,6 +1,6 @@
 import { warmMetro } from "./metro-warmup.mjs";
 export { warmMetro } from "./metro-warmup.mjs";
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { killProcessTree } from "./helpers/spawn-node";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -169,6 +169,19 @@ function startMetro(port: number, buffer: ReturnType<typeof createLineBuffer>): 
   return child;
 }
 
+/**
+ * The preview panels load their engines from `public/preview-engines`, which no build step writes
+ * for Metro. The copy is a no-op when the folder is current, so every run and every CI shard can
+ * call it. Spawned through `process.execPath` so it also runs on Windows.
+ */
+function copyPreviewEngines(): void {
+  execFileSync(
+    process.execPath,
+    [path.resolve(__dirname, "../../scripts/copy-preview-engines.mjs")],
+    { stdio: "inherit" },
+  );
+}
+
 async function loadHarnessEnvironment(repoRoot: string): Promise<void> {
   const envTestPath = path.join(repoRoot, ".env.test");
   if (existsSync(envTestPath)) dotenv.config({ path: envTestPath });
@@ -183,6 +196,7 @@ export default async function globalSetup() {
   }
   const repoRoot = path.resolve(__dirname, "../../../..");
   await loadHarnessEnvironment(repoRoot);
+  copyPreviewEngines();
 
   const metroPort = await getAvailableE2EPort();
   const metroOutput = createLineBuffer();

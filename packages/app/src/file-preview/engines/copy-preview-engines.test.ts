@@ -56,6 +56,16 @@ describe("copyPreviewEngines", () => {
     expect(readdirSync(outputRoot).toSorted()).toEqual([first.version, "loader.js"].toSorted());
   }, 120_000);
 
+  test("the loader keeps a loaded engine and retries a failed one with a new URL", async () => {
+    await copyPreviewEngines({ appDir: workDir, log: () => {} });
+
+    const loader = readFileSync(path.join(outputRoot, "loader.js"), "utf8");
+
+    expect(loader).toContain("?retry=");
+    expect(loader).toContain("loaded[name] ??=");
+    expect(loader).toContain("delete loaded[name]");
+  }, 120_000);
+
   test("ships the files a preview loads and leaves out the editor-only parts", async () => {
     const { dir } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
 

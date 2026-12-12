@@ -75,6 +75,7 @@ export type {
   PluginFileBytesState,
   PluginFileEvent,
   PluginFileRange,
+  PluginFileReadOptions,
   PluginFileReadRangeOptions,
   PluginFileTextState,
   PluginFileUrlOptions,
@@ -84,6 +85,7 @@ export type {
 export {
   PluginFileConflictError,
   PluginFileDeletedError,
+  PluginFileTooLargeError,
   useFileBytes,
   useFileText,
   useFileUrl,

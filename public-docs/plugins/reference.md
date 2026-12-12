@@ -2570,16 +2570,16 @@ Paseo mounts your panel once it knows the file exists and its size, without read
 rendering; changing them does not re-render your panel. A `watch` listener, or a re-render from
 `useFileText`, `useFileBytes`, or `useFileUrl`, is how your panel learns they changed:
 
-| Member                           | Meaning                                                                                                                                       |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `path`, `name`, `extension`      | Absolute path on the host, basename, and lowercase extension without the dot (or `""`).                                                       |
-| `size`, `modifiedAt`, `mimeType` | Size in bytes, modification timestamp, and host-reported MIME type.                                                                           |
-| `readText()`                     | Reads the file as UTF-8. A byte order mark is dropped and written back by `writeText`.                                                        |
-| `readBytes()`                    | Reads the file's bytes.                                                                                                                       |
-| `url(options?)`                  | A local `blob:` (web) or `file:` (native) URL of the current bytes, for `DocumentFrame`. `{ refresh: true }` reads again and makes a new URL. |
-| `writeText(text, options?)`      | Writes UTF-8 text if the file has not changed on disk since this handle last read or wrote.                                                   |
-| `writeBytes(bytes, options?)`    | The same for bytes.                                                                                                                           |
-| `watch(listener)`                | Calls `listener(event)` with a `PluginFileEvent`; returns the unsubscribe function.                                                           |
+| Member                           | Meaning                                                                                                                                                                             |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`, `name`, `extension`      | Absolute path on the host, basename, and lowercase extension without the dot (or `""`).                                                                                             |
+| `size`, `modifiedAt`, `mimeType` | Size in bytes, modification timestamp, and host-reported MIME type.                                                                                                                 |
+| `readText(options?)`             | Reads the file as UTF-8. A byte order mark is dropped and written back by `writeText`. `options`: `{ maxBytes, signal }`, see below.                                                |
+| `readBytes(options?)`            | Reads the file's bytes. `options`: `{ maxBytes, signal }`.                                                                                                                          |
+| `url(options?)`                  | A local `blob:` (web) or `file:` (native) URL of the current bytes, for `DocumentFrame`. `{ refresh: true }` reads again and makes a new URL. It also takes `{ maxBytes, signal }`. |
+| `writeText(text, options?)`      | Writes UTF-8 text if the file has not changed on disk since this handle last read or wrote.                                                                                         |
+| `writeBytes(bytes, options?)`    | The same for bytes.                                                                                                                                                                 |
+| `watch(listener)`                | Calls `listener(event)` with a `PluginFileEvent`; returns the unsubscribe function.                                                                                                 |
 
 A `PluginFileEvent` is `{ type: "changed" }` or `{ type: "deleted" }`. Switch on `type`; later
 versions may add fields. Your panel stays mounted when the file is deleted. `watch` reports
@@ -2599,11 +2599,11 @@ the daemon is remote.
 Most panels read through a hook. Each hook reads when mounted, re-reads when the file changes on
 disk, and keeps the current value during a re-read:
 
-| Hook                         | Ready state                                                                                      |
-| ---------------------------- | ------------------------------------------------------------------------------------------------ |
-| `useFileText(file)`          | `{ status: "ready", text: string }`                                                              |
-| `useFileBytes(file)`         | `{ status: "ready", bytes: Uint8Array }`                                                         |
-| `useFileUrl(file, options?)` | `{ status: "ready", url: string }`; raising `options.refreshKey` reads again and makes a new URL |
+| Hook                           | Ready state                                                                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `useFileText(file, options?)`  | `{ status: "ready", text: string }`; `options`: `{ maxBytes }`                                                                     |
+| `useFileBytes(file, options?)` | `{ status: "ready", bytes: Uint8Array }`; `options`: `{ maxBytes }`                                                                |
+| `useFileUrl(file, options?)`   | `{ status: "ready", url: string }`; raising `options.refreshKey` reads again and makes a new URL; `options.maxBytes` caps the read |
 
 `url({ refresh: true })` and `useFileUrl`'s `refreshKey` read the file again and make a new URL;
 the hook shows `{ status: "loading" }` until that read settles. Requires a Paseo app newer than
@@ -2627,6 +2627,23 @@ export function PdfPanel({ file, theme }: PluginFilePanelProps) {
   return <DocumentFrame url={url.url} testID="pdf-panel" />;
 }
 ```
+
+#### Cap a read
+
+Pass `maxBytes` to refuse a file that is too large. A larger file rejects with
+`PluginFileTooLargeError`, which has `sizeBytes` (`undefined` when the file grew during the read)
+and `maxBytes`. The read stops collecting at the cap while bytes arrive, instead of after the whole
+file is in memory. `maxBytes` is a positive integer or `Infinity`, which means no cap; any
+other value throws `RangeError` before a request is made. A read with any `maxBytes`, capped or
+`Infinity`, has no 60 second time limit; `signal` ends it instead. A read without `maxBytes` keeps
+the 60 second limit. Aborting `signal` rejects the call with the abort reason and discards the
+bytes.
+
+The hooks pass `maxBytes` to every read, including the re-read after a change on disk. A new
+`maxBytes` shows `{ status: "loading" }` until its read settles, so raising the cap to read a large
+file never leaves the `PluginFileTooLargeError` on screen. A new load aborts the one before it.
+
+Requires Paseo 0.21.0 or later; older apps ignore these options and read the whole file.
 
 ### Edit the file
 

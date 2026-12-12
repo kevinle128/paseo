@@ -374,6 +374,13 @@ function buildLoaderSource({ version, base }) {
 // Metro rejects import(<variable>) in app source, so the dynamic imports live in this static file.
 const entries = ${JSON.stringify(entries, null, 2)};
 const urls = ${JSON.stringify(urls, null, 2)};
+// A loaded module is kept, so one window never holds two instances of an engine (two pdf.js copies
+// would not share their worker setup). The document's module map also keeps a failed fetch for its
+// URL, so a retry of a failed entry imports it from a new URL. That fixes the entry file only: the
+// Office entries import sibling chunks statically, and a failed chunk stays failed under a new
+// entry URL until the window reloads.
+const loaded = {};
+const failures = {};
 globalThis.__previewEngines = {
   version: ${JSON.stringify(version)},
   base: ${JSON.stringify(`${base}/`)},
@@ -383,7 +390,13 @@ globalThis.__previewEngines = {
     if (!entry) {
       return Promise.reject(new Error("Unknown preview engine: " + name));
     }
-    return import(entry);
+    const attempt = failures[name] || 0;
+    loaded[name] ??= import(attempt === 0 ? entry : entry + "?retry=" + attempt).catch((error) => {
+      delete loaded[name];
+      failures[name] = attempt + 1;
+      throw error;
+    });
+    return loaded[name];
   },
 };
 `;
