@@ -2462,6 +2462,7 @@ export const zhCN: TranslationResources = {
           pdf: "PDF",
           audio: "音频",
           video: "视频",
+          mermaid: "Mermaid",
           source: "源代码",
         },
       },
@@ -2493,6 +2494,12 @@ export const zhCN: TranslationResources = {
           audioUnsupported: "此音频格式无法在此处播放",
           audioLoadFailed: "无法加载音频",
           videoUnplayable: "此设备无法播放该视频",
+          diagramRenderFailed: "无法渲染该图表。源代码中显示文本。",
+          diagramTooLong: "该图表过长，无法渲染。源代码中显示文本。",
+        },
+        mermaid: {
+          refused: "该图表包含资源 URL、标记、节点元数据或自定义配置。请打开源代码以安全地检查。",
+          limited: "预览仅限文件的前 1 MB（文件共 {{size}} 字节）。",
         },
         audio: {
           play: "播放",

@@ -2489,6 +2489,7 @@ export const ar: TranslationResources = {
           pdf: "PDF",
           audio: "الصوت",
           video: "الفيديو",
+          mermaid: "Mermaid",
           source: "المصدر",
         },
       },
@@ -2520,6 +2521,13 @@ export const ar: TranslationResources = {
           audioUnsupported: "لا يمكن تشغيل تنسيق الصوت هذا هنا",
           audioLoadFailed: "تعذر تحميل الملف الصوتي",
           videoUnplayable: "لا يمكن تشغيل هذا الفيديو على هذا الجهاز",
+          diagramRenderFailed: "تعذر عرض المخطط. المصدر يعرض النص.",
+          diagramTooLong: "هذا المخطط طويل جدًا للعرض. المصدر يعرض النص.",
+        },
+        mermaid: {
+          refused:
+            "يحتوي هذا المخطط على روابط موارد أو وسوم أو بيانات وصفية للعقد أو إعدادات مخصصة. افتح المصدر لفحصه بأمان.",
+          limited: "المعاينة محدودة بأول 1 ميغابايت من الملف. حجم الملف بالبايت: {{size}}.",
         },
         audio: {
           play: "تشغيل",

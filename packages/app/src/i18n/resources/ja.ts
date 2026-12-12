@@ -2516,6 +2516,7 @@ export const ja: TranslationResources = {
           pdf: "PDF",
           audio: "オーディオ",
           video: "動画",
+          mermaid: "Mermaid",
           source: "ソース",
         },
       },
@@ -2547,6 +2548,13 @@ export const ja: TranslationResources = {
           audioUnsupported: "この音声形式はここでは再生できません",
           audioLoadFailed: "音声を読み込めません",
           videoUnplayable: "この動画はこのデバイスで再生できません",
+          diagramRenderFailed: "図を表示できませんでした。ソースでテキストを確認できます。",
+          diagramTooLong: "この図は長すぎて表示できません。ソースでテキストを確認できます。",
+        },
+        mermaid: {
+          refused:
+            "この図にはリソース URL、マークアップ、ノードのメタデータ、またはカスタム設定が含まれています。安全に確認するにはソースを開いてください。",
+          limited: "プレビューは {{size}} バイトのファイルの先頭 1 MB に制限されています。",
         },
         audio: {
           play: "再生",

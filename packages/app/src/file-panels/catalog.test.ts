@@ -43,6 +43,24 @@ describe("built-in file panels", () => {
     expect(panelId(textFile("plan.htm"))).toBe("builtin:html");
   });
 
+  it("opens .mmd and .mermaid files with the Mermaid panel alone, in any case", () => {
+    expect(candidateIds(textFile("diagram.mmd"))).toEqual(["builtin:mermaid"]);
+    expect(candidateIds(textFile("docs/FLOW.MERMAID"))).toEqual(["builtin:mermaid"]);
+  });
+
+  it("ignores a remembered Source for a Mermaid file", () => {
+    const resolution = resolveFilePanel({
+      file: textFile("diagram.mmd"),
+      candidates: builtins,
+      associations: { "ext:mmd": "builtin:source" },
+    });
+    expect(resolution.panel?.id).toBe("builtin:mermaid");
+  });
+
+  it("gives a binary .mmd no built-in panel", () => {
+    expect(candidateIds(binaryFile("diagram.mmd"))).toEqual([]);
+  });
+
   it("opens every other text file with Source, whatever its name", () => {
     for (const path of ["src/index.ts", "page.mdx", "index.html.erb", "Dockerfile", "LICENSE"]) {
       expect(candidateIds(textFile(path))).toEqual(["builtin:source"]);

@@ -2519,6 +2519,7 @@ export const ko: TranslationResources = {
           pdf: "PDF",
           audio: "오디오",
           video: "비디오",
+          mermaid: "Mermaid",
           source: "소스",
         },
       },
@@ -2550,6 +2551,15 @@ export const ko: TranslationResources = {
           audioUnsupported: "이 오디오 형식은 여기에서 재생할 수 없습니다",
           audioLoadFailed: "오디오를 불러올 수 없습니다",
           videoUnplayable: "이 비디오는 이 기기에서 재생할 수 없습니다",
+          diagramRenderFailed:
+            "다이어그램을 렌더링할 수 없습니다. 소스에서 텍스트를 확인할 수 있습니다.",
+          diagramTooLong:
+            "이 다이어그램은 너무 길어 렌더링할 수 없습니다. 소스에서 텍스트를 확인할 수 있습니다.",
+        },
+        mermaid: {
+          refused:
+            "이 다이어그램에는 리소스 URL, 마크업, 노드 메타데이터 또는 사용자 지정 구성이 포함되어 있습니다. 안전하게 확인하려면 소스를 여세요.",
+          limited: "미리보기는 {{size}}바이트 파일의 처음 1MB로 제한됩니다.",
         },
         audio: {
           play: "재생",

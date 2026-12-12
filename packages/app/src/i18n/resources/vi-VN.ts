@@ -2522,6 +2522,7 @@ export const viVN: TranslationResources = {
           pdf: "PDF",
           audio: "Âm thanh",
           video: "Video",
+          mermaid: "Mermaid",
           source: "Mã nguồn",
         },
       },
@@ -2553,6 +2554,13 @@ export const viVN: TranslationResources = {
           audioUnsupported: "Không thể phát định dạng âm thanh này tại đây",
           audioLoadFailed: "Không thể tải âm thanh",
           videoUnplayable: "Không phát được video này trên thiết bị này",
+          diagramRenderFailed: "Không thể hiển thị sơ đồ. Mã nguồn hiển thị văn bản.",
+          diagramTooLong: "Sơ đồ này quá dài để hiển thị. Mã nguồn hiển thị văn bản.",
+        },
+        mermaid: {
+          refused:
+            "Sơ đồ này chứa URL tài nguyên, đánh dấu, siêu dữ liệu nút hoặc cấu hình tùy chỉnh. Mở Mã nguồn để kiểm tra an toàn.",
+          limited: "Bản xem trước chỉ hiển thị 1 MB đầu tiên của tệp {{size}} byte.",
         },
         audio: {
           play: "Phát",

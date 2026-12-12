@@ -2531,6 +2531,7 @@ export const ptBR: TranslationResources = {
           pdf: "PDF",
           audio: "Áudio",
           video: "Vídeo",
+          mermaid: "Mermaid",
           source: "Fonte",
         },
       },
@@ -2562,6 +2563,14 @@ export const ptBR: TranslationResources = {
           audioUnsupported: "Este formato de áudio não pode ser reproduzido aqui",
           audioLoadFailed: "Não foi possível carregar o áudio",
           videoUnplayable: "Este vídeo não pode ser reproduzido neste dispositivo",
+          diagramRenderFailed: "Não foi possível renderizar o diagrama. Fonte mostra o texto.",
+          diagramTooLong:
+            "Este diagrama é longo demais para ser renderizado. Fonte mostra o texto.",
+        },
+        mermaid: {
+          refused:
+            "Este diagrama contém URLs de recursos, marcação, metadados de nós ou configuração personalizada. Abra Fonte para inspecioná-lo com segurança.",
+          limited: "Prévia limitada ao primeiro 1 MB de um arquivo de {{size}} bytes.",
         },
         audio: {
           play: "Reproduzir",

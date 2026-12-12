@@ -2521,6 +2521,7 @@ export const en = {
           pdf: "PDF",
           audio: "Audio",
           video: "Video",
+          mermaid: "Mermaid",
           source: "Source",
         },
       },
@@ -2552,6 +2553,13 @@ export const en = {
           audioUnsupported: "This audio format can't be played here",
           audioLoadFailed: "Unable to load audio",
           videoUnplayable: "This video can't be played on this device",
+          diagramRenderFailed: "The diagram could not be rendered. Source shows the text.",
+          diagramTooLong: "This diagram is too long to render. Source shows the text.",
+        },
+        mermaid: {
+          refused:
+            "This diagram contains resource URLs, markup, node metadata, or custom configuration. Open Source to inspect it safely.",
+          limited: "Preview limited to the first 1 MB of a {{size}} byte file.",
         },
         audio: {
           play: "Play",

@@ -1,4 +1,5 @@
 import { audioPreviewPanel } from "./preview/audio/definition";
+import { mermaidPreviewPanel } from "./preview/mermaid/definition";
 import { videoPreviewPanel } from "./preview/video/definition";
 import type { FilePanelCandidate } from "./resolve";
 
@@ -30,6 +31,7 @@ const renderingPanels = [
   },
   audioPreviewPanel.catalog,
   videoPreviewPanel.catalog,
+  mermaidPreviewPanel.catalog,
 ] as const satisfies readonly FilePanelCandidate[];
 
 /**

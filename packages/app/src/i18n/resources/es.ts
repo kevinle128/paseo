@@ -2549,6 +2549,7 @@ export const es: TranslationResources = {
           pdf: "PDF",
           audio: "Audio",
           video: "Vídeo",
+          mermaid: "Mermaid",
           source: "Código fuente",
         },
       },
@@ -2580,6 +2581,15 @@ export const es: TranslationResources = {
           audioUnsupported: "Este formato de audio no se puede reproducir aquí",
           audioLoadFailed: "No se pudo cargar el audio",
           videoUnplayable: "Este vídeo no se puede reproducir en este dispositivo",
+          diagramRenderFailed:
+            "No se pudo representar el diagrama. Código fuente muestra el texto.",
+          diagramTooLong:
+            "Este diagrama es demasiado largo para representarlo. Código fuente muestra el texto.",
+        },
+        mermaid: {
+          refused:
+            "Este diagrama contiene URL de recursos, marcado, metadatos de nodos o configuración personalizada. Abre Código fuente para inspeccionarlo de forma segura.",
+          limited: "Vista previa limitada a los primeros 1 MB de un archivo de {{size}} bytes.",
         },
         audio: {
           play: "Reproducir",

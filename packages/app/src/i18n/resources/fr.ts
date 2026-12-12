@@ -2546,6 +2546,7 @@ export const fr: TranslationResources = {
           pdf: "PDF",
           audio: "Audio",
           video: "Vidéo",
+          mermaid: "Mermaid",
           source: "Source",
         },
       },
@@ -2577,6 +2578,13 @@ export const fr: TranslationResources = {
           audioUnsupported: "Ce format audio ne peut pas être lu ici",
           audioLoadFailed: "Impossible de charger l'audio",
           videoUnplayable: "Cette vidéo ne peut pas être lue sur cet appareil",
+          diagramRenderFailed: "Impossible d'afficher le diagramme. Source affiche le texte.",
+          diagramTooLong: "Ce diagramme est trop long pour être affiché. Source affiche le texte.",
+        },
+        mermaid: {
+          refused:
+            "Ce diagramme contient des URL de ressources, du balisage, des métadonnées de nœud ou une configuration personnalisée. Ouvrez Source pour l'inspecter en toute sécurité.",
+          limited: "Aperçu limité au premier 1 Mo d'un fichier de {{size}} octets.",
         },
         audio: {
           play: "Lecture",
