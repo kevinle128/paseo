@@ -440,7 +440,12 @@ export class FileHandle {
   private createUrl(options?: PluginFileUrlOptions): Promise<string> {
     const request = ++this.urlRequest;
     const result = this.makeUrl(request, options);
-    const url = result.then((answer) => answer.url);
+    // Promise adoption between the checks in makeUrl and here leaves microtask turns in which a
+    // dispose can release the URL, so disposal is checked again as the public promise settles.
+    const url = result.then((answer) => {
+      this.assertOpen();
+      return answer.url;
+    });
     const pending = {
       key: this.stat ? versionKey(this.stat) : null,
       url,

@@ -460,6 +460,38 @@ describe("FileHandle bounded reads", () => {
     expect(answer).toMatchObject({ message: "The file tab was closed." });
   });
 
+  it("never hands a waiting older caller a URL the tab released after its checks", async () => {
+    // Each count closes the tab in a later microtask turn, up to the one in which the older
+    // call's own promise settles; before the fix, turns 2 and 3 handed out a released URL.
+    for (let ticks = 0; ticks < 4; ticks += 1) {
+      const { session, handle, file } = await openFile("12345");
+      const releaseCreate = session.holdCreateUrl();
+      const controller = new AbortController();
+
+      const older = file.url({ signal: controller.signal }).then(
+        (url) => ({ url, released: [...session.releasedUrls] }),
+        (error: unknown) => error,
+      );
+      await until(() => session.createUrlWaiting === 1);
+      const newer = file.url({ refresh: true }).then(async (url) => {
+        for (let tick = 0; tick < ticks; tick += 1) await Promise.resolve();
+        handle.dispose();
+        return url;
+      });
+      await until(() => session.createUrlWaiting === 2);
+      releaseCreate();
+
+      await newer;
+      const answer = await older;
+      if (answer instanceof Error) {
+        expect(answer).toMatchObject({ message: "The file tab was closed." });
+      } else {
+        const { url, released } = answer as { url: string; released: string[] };
+        expect(released).not.toContain(url);
+      }
+    }
+  });
+
   it("releases a URL made after its caller aborted, and keeps none of it", async () => {
     const { session, file } = await openFile("12345");
     const release = session.holdCreateUrl();
