@@ -155,6 +155,26 @@ describe("video panel", () => {
   });
 });
 
+describe("rich text panel", () => {
+  it("opens a text .rtf, in any case, with the rich text panel alone", () => {
+    expect(candidateIds(textFile("letter.rtf"))).toEqual(["builtin:rtf"]);
+    expect(candidateIds(textFile("DOCS/MEMO.RTF"))).toEqual(["builtin:rtf"]);
+  });
+
+  it("ignores a remembered Source for .rtf, since the panel keeps Source one click away", () => {
+    const resolved = resolveFilePanel({
+      file: textFile("letter.rtf"),
+      candidates: builtins,
+      associations: { "ext:rtf": "builtin:source" },
+    });
+    expect(resolved.panel?.id).toBe("builtin:rtf");
+  });
+
+  it("gives a binary .rtf no panel", () => {
+    expect(candidateIds(binaryFile("letter.rtf"))).toEqual([]);
+  });
+});
+
 describe("audio panel", () => {
   const extensions = ["mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "opus", "aiff", "weba"];
 

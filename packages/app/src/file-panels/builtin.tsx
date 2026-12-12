@@ -10,6 +10,9 @@ import { FileHtmlPreview } from "./html-preview";
 import { FilePanelLoading } from "./loading";
 import { FileMarkdownPreview } from "./markdown-preview";
 import { AudioPanel } from "./preview/audio/audio-panel";
+import { TEXT_DOCUMENT_PREVIEW_MAX_BYTES } from "./preview/limits";
+import { usePreviewReadCap } from "./preview/read-cap";
+import { RtfPreview } from "./preview/rtf/rtf-preview";
 import { VideoPanel } from "./preview/video/video-panel";
 import { TextFilePanel, type TextFilePreviewProps } from "./source/panel";
 import type { RenderingFilePanel, SourceFilePanel } from "./catalog";
@@ -27,6 +30,12 @@ function MarkdownPanel(props: BuiltinFilePanelProps) {
 /** HTML: the text file panel with the sandboxed page as its Preview. */
 function HtmlPanel(props: BuiltinFilePanelProps) {
   return <TextFilePanel {...props} preview={HtmlPreview} />;
+}
+
+/** Rich text: the text file panel with the paged document as its Preview on web; Source on native and GPUI. */
+function RtfPanel(props: BuiltinFilePanelProps) {
+  const cap = usePreviewReadCap(props.file, TEXT_DOCUMENT_PREVIEW_MAX_BYTES, props.host.id);
+  return <TextFilePanel {...props} preview={RtfPreview} readCap={RtfPreview ? cap : undefined} />;
 }
 
 /** Shows Loading until the rendered Markdown has laid out once; later edits keep the content. */
@@ -92,6 +101,7 @@ const components = {
   "builtin:pdf": PdfPanel,
   "builtin:audio": AudioPanel,
   "builtin:video": VideoPanel,
+  "builtin:rtf": RtfPanel,
   "builtin:source": SourcePanel,
 };
 

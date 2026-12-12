@@ -19,6 +19,14 @@ export const PREVIEW_FAILURE_CODES = [
   "audioUnsupported",
   "audioLoadFailed",
   "videoUnplayable",
+  "rtfInvalid",
+  "rtfTooManyPages",
+  "rtfTooMuchContent",
+  "rtfTooDeep",
+  "rtfDamaged",
+  "rtfByteEscape",
+  "rtfBinaryData",
+  "rtfCodePage",
 ] as const;
 
 export type PreviewFailureCode = (typeof PREVIEW_FAILURE_CODES)[number];

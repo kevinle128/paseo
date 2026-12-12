@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { commands } from "vitest/browser";
 import type { RecordedRequests } from "../../../test-stubs/browser-request-recording";
+import { EngineLoadError } from "./engine-load-error";
 import { ensurePreviewEngines, loadSqlJs } from "./preview-engines";
 
 declare module "vitest/browser" {
@@ -131,7 +132,10 @@ describe("preview engine assets", () => {
   test("a loader that loads without installing the host fails and the next call retries", async () => {
     await commands.fulfillNextRequest("/preview-engines/loader.js", "export {};");
 
-    await expect(ensurePreviewEngines()).rejects.toThrow("did not install the preview engine host");
+    const rejection = ensurePreviewEngines();
+    await expect(rejection).rejects.toThrow("did not install the preview engine host");
+    // Viewers tell a host that did not load from their own failures by this type.
+    await expect(rejection).rejects.toBeInstanceOf(EngineLoadError);
     expect(document.querySelectorAll('script[src^="/preview-engines/loader.js"]')).toHaveLength(0);
 
     const host = await ensurePreviewEngines();
