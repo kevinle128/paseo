@@ -392,7 +392,8 @@ function describeChange({
   afterPath: BigIntStats;
 }): ExplorerFileRangeResult {
   if (afterPath.dev === afterHandle.dev && afterPath.ino === afterHandle.ino) {
-    return { status: "file_changed", ...describeVersion(afterHandle) };
+    // afterPath is the later snapshot of the same inode, so a write between the two stats shows there.
+    return { status: "file_changed", ...describeVersion(afterPath) };
   }
   return { status: "file_changed" };
 }
