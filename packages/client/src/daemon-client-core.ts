@@ -6458,6 +6458,22 @@ export class DaemonClientCore {
     const { cwd, path, maxBytes, timeout, signal } = input;
     // React Native's AbortSignal has no throwIfAborted().
     if (signal?.aborted) throw abortReason(signal);
+    // A send queued while connecting cannot be taken back, so a read with a signal waits for the
+    // connection first and is never sent once its caller has aborted.
+    if (signal && this.connectionState.status === "connecting") {
+      let onAbort = () => {};
+      const aborted = new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(abortReason(signal));
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      aborted.catch(() => {});
+      try {
+        await Promise.race([this.whenConnected(), aborted]);
+      } finally {
+        signal.removeEventListener("abort", onAbort);
+      }
+      if (signal.aborted) throw abortReason(signal);
+    }
     // A fresh id with a signal: frames carry only the id, so the late frames of an aborted read
     // never match a later read.
     const resolvedRequestId = signal

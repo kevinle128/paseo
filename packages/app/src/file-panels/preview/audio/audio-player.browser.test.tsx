@@ -20,9 +20,9 @@ function recordError() {
   errors.push("error");
 }
 
-async function render(src: string) {
+async function render(src: string, active = true) {
   await act(async () =>
-    root.render(<AudioPlayer src={src} name="tone.wav" onError={recordError} />),
+    root.render(<AudioPlayer src={src} name="tone.wav" onError={recordError} active={active} />),
   );
 }
 
@@ -166,5 +166,22 @@ describe("AudioPlayer", () => {
 
     await ended;
     expect(errors).toEqual([]);
+  });
+});
+
+describe("AudioPlayer in a hidden tab", () => {
+  it("pauses when its file tab becomes inactive and stays paused", async () => {
+    await render(wavUrl(5));
+    const audio = audioElement();
+    await vi.waitFor(() => expect(audio.getAttribute("src")).toBeTruthy());
+    await loaded(audio);
+    await playMuted(audio);
+    expect(audio.paused).toBe(false);
+
+    await render(urls[0], false);
+    expect(audio.paused).toBe(true);
+
+    await render(urls[0], true);
+    expect(audio.paused).toBe(true);
   });
 });

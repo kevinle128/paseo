@@ -48,15 +48,45 @@ async function checkPicture(page, name, screenshotPath) {
   const video = page.getByTestId("video-file-preview").filter({ visible: true });
   await expect(video).toHaveCount(1, { timeout: 30_000 });
   await expect(video).toBeVisible();
-  const result = await video.evaluate(async (element) => {
-    if (element.readyState < 1) {
-      await new Promise((resolve) =>
-        element.addEventListener("loadedmetadata", resolve, { once: true }),
+  // The harness has no per-evaluation deadline, so each media wait ends on an error or a timeout.
+  const result = await video.evaluate(async (element, fileName) => {
+    const waitFor = (event) =>
+      new Promise((resolve, reject) => {
+        const cleanup = () => {
+          clearTimeout(timer);
+          element.removeEventListener(event, onEvent);
+          element.removeEventListener("error", onError);
+        };
+        const onEvent = () => {
+          cleanup();
+          resolve();
+        };
+        const onError = () => {
+          cleanup();
+          const error = element.error;
+          reject(
+            new Error(
+              `${fileName}: media error while waiting for ${event}` +
+                (error ? ` (code ${error.code}: ${error.message})` : ""),
+            ),
+          );
+        };
+        const timer = setTimeout(() => {
+          cleanup();
+          reject(
+            new Error(`${fileName}: no ${event} within 15 s (readyState ${element.readyState})`),
+          );
+        }, 15_000);
+        element.addEventListener(event, onEvent, { once: true });
+        element.addEventListener("error", onError, { once: true });
+      });
+    if (element.error) {
+      throw new Error(
+        `${fileName}: media error (code ${element.error.code}: ${element.error.message})`,
       );
     }
-    const seeked = new Promise((resolve) =>
-      element.addEventListener("seeked", resolve, { once: true }),
-    );
+    if (element.readyState < 1) await waitFor("loadedmetadata");
+    const seeked = waitFor("seeked");
     element.currentTime = 0.5;
     await seeked;
     const canvas = document.createElement("canvas");
@@ -71,7 +101,7 @@ async function checkPicture(page, name, screenshotPath) {
       centerPixel: [r, g, b],
       hasPicture: r + g + b > 0,
     };
-  });
+  }, name);
   expect(result.hasPicture, `${name} shows a picture`).toBe(true);
   expect(Math.abs(result.seekedTo - 0.5)).toBeLessThan(0.1);
   await page.screenshot({ path: screenshotPath });

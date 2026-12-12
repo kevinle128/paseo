@@ -30,7 +30,7 @@ const FAILURE_POLL_MS = 1000;
  * The audio mode stays as it is: `playsInSilentMode` defaults to true, and a mode change can
  * break an active dictation.
  */
-export function AudioPlayer({ src, name, onError }: AudioPlayerProps) {
+export function AudioPlayer({ src, name, onError, active = true }: AudioPlayerProps) {
   const { t } = useTranslation();
   const player = useAudioPlayer(src);
   const status = useAudioPlayerStatus(player);
@@ -49,6 +49,11 @@ export function AudioPlayer({ src, name, onError }: AudioPlayerProps) {
       requests.cancel();
     };
   }, [requests]);
+
+  // A hidden file tab stays mounted, so it pauses instead of playing behind another tab.
+  useEffect(() => {
+    if (!active) requests.cancel();
+  }, [active, requests]);
 
   const finished = status.didJustFinish;
   const failed = nativeAudioFailed(status, 0);

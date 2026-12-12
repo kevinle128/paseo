@@ -2554,9 +2554,13 @@ test("refuses a file past maxBytes before it streams", async () => {
     const contents = Buffer.alloc(2 * 1024 * 1024, 7);
     writeFileSync(path.join(cwd, "two-mib.bin"), contents);
 
-    await expect(
-      ctx.client.readFile(cwd, "two-mib.bin", undefined, 1024 * 1024),
-    ).rejects.toBeInstanceOf(FileTooLargeError);
+    const refused = await ctx.client.readFile(cwd, "two-mib.bin", undefined, 1024 * 1024).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(FileTooLargeError);
+    // The daemon's refusal carries no size; a stream the client stopped at FileBegin would.
+    expect((refused as FileTooLargeError).size).toBeUndefined();
 
     const whole = await ctx.client.readFile(cwd, "two-mib.bin", undefined, 4 * 1024 * 1024);
     expect(Buffer.from(whole.bytes).equals(contents)).toBe(true);

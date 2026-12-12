@@ -135,7 +135,12 @@ export class FileHandle {
   private held: Promise<void> | null = null;
   private observing: { generation: number; unsubscribe: (() => void) | null } | null = null;
   private generation = 0;
-  private currentUrl: { key: string; url: Promise<string>; release: () => void } | null = null;
+  private currentUrl: {
+    key: string;
+    size: number;
+    url: Promise<string>;
+    release: () => void;
+  } | null = null;
   private disposed = false;
   private urlRequest = 0;
   /** The newest request that has published its URL. */
@@ -151,7 +156,7 @@ export class FileHandle {
     joinable: boolean;
   } | null = null;
   /** The newest request's answer, kept after it settles for older requests that finish later. */
-  private latestUrl: Promise<string> | null = null;
+  private latestUrl: Promise<PublishedUrl> | null = null;
 
   constructor(
     private readonly session: FileSession,
@@ -434,7 +439,8 @@ export class FileHandle {
    */
   private createUrl(options?: PluginFileUrlOptions): Promise<string> {
     const request = ++this.urlRequest;
-    const url = this.makeUrl(request, options);
+    const result = this.makeUrl(request, options);
+    const url = result.then((answer) => answer.url);
     const pending = {
       key: this.stat ? versionKey(this.stat) : null,
       url,
@@ -442,7 +448,7 @@ export class FileHandle {
       joinable: !options?.signal,
     };
     this.pendingUrl = pending;
-    this.latestUrl = url;
+    this.latestUrl = result;
     const settle = () => {
       if (this.pendingUrl === pending) this.pendingUrl = null;
     };
@@ -450,7 +456,7 @@ export class FileHandle {
     return url;
   }
 
-  private async makeUrl(request: number, options?: PluginFileUrlOptions): Promise<string> {
+  private async makeUrl(request: number, options?: PluginFileUrlOptions): Promise<PublishedUrl> {
     const contents = await this.readContents(options);
     const key = versionKey(contents);
     const created = await this.session.createUrl({
@@ -467,50 +473,61 @@ export class FileHandle {
       created.release();
       throw abortReason(options.signal);
     }
+    const own = { key, size: contents.bytes.byteLength, created };
     if (request !== this.urlRequest && this.latestUrl) {
-      return this.answerWithNewerRequest(request, key, created, this.latestUrl);
+      return this.answerWithNewerRequest(request, own, this.latestUrl, options);
     }
-    return this.publishUrl(request, key, created);
+    return this.publishUrl(request, own);
   }
 
   /**
-   * A newer request replaced this one. Its URL answers this caller when it succeeds. When it
-   * fails, for its own caller's abort or cap, this caller must not inherit that error: its own
-   * URL is published instead, unless a newer URL was published meanwhile.
+   * A newer request replaced this one. Its URL answers this caller when it succeeds and fits this
+   * caller's cap. When it fails, for its own caller's abort or cap, this caller must not inherit
+   * that error: its own URL is published instead, unless a newer URL was published meanwhile.
+   * This caller's abort still ends the wait and releases its own URL.
    */
   private async answerWithNewerRequest(
     request: number,
-    key: string,
-    created: { url: string; release(): void },
-    newer: Promise<string>,
-  ): Promise<string> {
-    let answer: string;
+    own: OwnUrl,
+    newer: Promise<PublishedUrl>,
+    options?: PluginFileUrlOptions,
+  ): Promise<PublishedUrl> {
+    const signal = options?.signal;
+    let answer: PublishedUrl;
     try {
-      answer = await newer;
+      answer = await abortable(newer, signal);
     } catch {
+      if (signal?.aborted) {
+        own.created.release();
+        throw abortReason(signal);
+      }
       if (this.disposed) {
-        created.release();
+        own.created.release();
         throw new Error("The file tab was closed.");
       }
-      if (request > this.publishedUrlRequest) return this.publishUrl(request, key, created);
-      created.release();
+      if (request > this.publishedUrlRequest) return this.publishUrl(request, own);
+      own.created.release();
       const published = this.currentUrl;
       if (!published) throw new Error("The file tab was closed.");
-      return published.url;
+      assertWithinCap(published.size, options?.maxBytes);
+      return { url: await published.url, size: published.size };
     }
-    created.release();
+    own.created.release();
+    if (signal?.aborted) throw abortReason(signal);
+    assertWithinCap(answer.size, options?.maxBytes);
     return answer;
   }
 
-  private publishUrl(
-    request: number,
-    key: string,
-    created: { url: string; release(): void },
-  ): string {
+  private publishUrl(request: number, own: OwnUrl): PublishedUrl {
     this.publishedUrlRequest = request;
     this.currentUrl?.release();
-    this.currentUrl = { key, url: Promise.resolve(created.url), release: created.release };
-    return created.url;
+    this.currentUrl = {
+      key: own.key,
+      size: own.size,
+      url: Promise.resolve(own.created.url),
+      release: own.created.release,
+    };
+    return { url: own.created.url, size: own.size };
   }
 
   private writeText(text: string, options?: PluginFileWriteOptions): Promise<void> {
@@ -576,6 +593,41 @@ export class FileHandle {
     if (sameSnapshot(this.snapshot, snapshot)) return;
     this.snapshot = snapshot;
     for (const listener of this.listeners) listener();
+  }
+}
+
+interface PublishedUrl {
+  url: string;
+  /** Bytes behind the URL, so a caller that joins another request can check its own cap. */
+  size: number;
+}
+
+interface OwnUrl {
+  key: string;
+  size: number;
+  created: { url: string; release(): void };
+}
+
+function assertWithinCap(size: number, maxBytes: number | undefined): void {
+  if (maxBytes !== undefined && maxBytes !== Infinity && size > maxBytes) {
+    throw new PluginFileTooLargeError(size, maxBytes);
+  }
+}
+
+/** Settles with `promise`, or rejects as soon as `signal` aborts. */
+async function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) throw abortReason(signal);
+  let onAbort = () => {};
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(abortReason(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  aborted.catch(() => {});
+  try {
+    return await Promise.race([promise, aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
   }
 }
 

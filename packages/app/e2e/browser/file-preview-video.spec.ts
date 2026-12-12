@@ -13,6 +13,12 @@ import { seedWorkspace } from "../support/helpers/seed-client";
 const FIXTURES = path.resolve(__dirname, "../fixtures/video");
 const UNPLAYABLE_TEXT = "This video can't be played on this device";
 
+declare global {
+  interface Window {
+    __videoRetryLeftFailure?: boolean;
+  }
+}
+
 type Workspace = Awaited<ReturnType<typeof seedWorkspace>>;
 
 const seeded: Workspace[] = [];
@@ -49,6 +55,21 @@ function frameHasPicture(video: Locator): Promise<boolean> {
     const [r, g, b] = context.getImageData(32, 24, 1, 1).data;
     return r + g + b > 0;
   });
+}
+
+/** Runs in the page: sets `__videoRetryLeftFailure` once the unplayable view is gone. */
+function watchFailureViewLeaves(): void {
+  window.__videoRetryLeftFailure = false;
+  const observer = new MutationObserver(() => {
+    if (document.querySelector('[data-testid="video-file-preview-unplayable"]')) return;
+    window.__videoRetryLeftFailure = true;
+    observer.disconnect();
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+}
+
+function retryLeftFailure(page: Page): Promise<boolean> {
+  return page.evaluate(() => window.__videoRetryLeftFailure === true);
 }
 
 test.describe("Video preview", () => {
@@ -89,9 +110,11 @@ test.describe("Video preview", () => {
     await expect(unplayable.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
     await expect(unplayable.getByRole("button", { name: "Download", exact: true })).toBeVisible();
 
+    // The retry leaves the failure view and comes back to it. A small file can do both between two
+    // polls, so an observer installed before the click records that the view went away.
+    await page.evaluate(watchFailureViewLeaves);
     await unplayable.getByRole("button", { name: "Try again", exact: true }).click();
-    // The retry shows the loading state first; waiting for it to go keeps this from passing on the old view.
-    await expect(page.getByTestId("video-file-preview-unplayable")).toHaveCount(0);
+    await expect.poll(() => retryLeftFailure(page)).toBe(true);
     await expect(unplayable.getByText(UNPLAYABLE_TEXT)).toBeVisible();
     await expect(unplayable.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
     await expect(unplayable.getByRole("button", { name: "Download", exact: true })).toBeVisible();

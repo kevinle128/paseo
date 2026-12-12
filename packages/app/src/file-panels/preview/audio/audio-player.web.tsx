@@ -34,11 +34,12 @@ interface Copy {
  * new one. A new URL means a new file version; it loads once playback pauses, so a change on
  * disk never cuts off what the user is hearing.
  */
-export function AudioPlayer({ src: nextSrc, name, onError }: AudioPlayerProps) {
+export function AudioPlayer({ src: nextSrc, name, onError, active = true }: AudioPlayerProps) {
   const [latest, setLatest] = useState<Copy | null>(null);
   const [shown, setShown] = useState<Copy | null>(null);
   const [playing, setPlaying] = useState(false);
   const owned = useRef(new Set<string>());
+  const element = useRef<HTMLAudioElement | null>(null);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
@@ -80,6 +81,11 @@ export function AudioPlayer({ src: nextSrc, name, onError }: AudioPlayerProps) {
     };
   }, []);
 
+  // A hidden file tab stays mounted, so it pauses instead of playing behind another tab.
+  useEffect(() => {
+    if (!active) element.current?.pause();
+  }, [active]);
+
   const handlePlay = useCallback(() => setPlaying(true), []);
   const handlePause = useCallback(() => setPlaying(false), []);
   const handleError = useCallback(() => {
@@ -90,6 +96,7 @@ export function AudioPlayer({ src: nextSrc, name, onError }: AudioPlayerProps) {
   return (
     <View style={styles.container}>
       <audio
+        ref={element}
         controls
         preload="metadata"
         src={shown?.url}

@@ -396,6 +396,49 @@ describe("FileHandle bounded reads", () => {
     expect(session.createdUrls).toHaveLength(2);
   });
 
+  it("does not answer a capped caller with a newer URL past its cap", async () => {
+    const { session, file } = await openFile("12345");
+    const releaseCreate = session.holdCreateUrl();
+
+    const capped = file.url({ maxBytes: 10 }).catch((error: unknown) => error);
+    await until(() => session.createUrlWaiting === 1);
+    session.put("notes.md", "x".repeat(20), { silent: true });
+    const uncapped = file.url({ refresh: true });
+    await until(() => session.createUrlWaiting === 2);
+    releaseCreate();
+
+    const newest = await uncapped;
+    const refused = await capped;
+    expect(refused).toBeInstanceOf(PluginFileTooLargeError);
+    expect(refused).toMatchObject({ sizeBytes: 20, maxBytes: 10 });
+    expect(session.releasedUrls).toEqual([session.createdUrls[0]]);
+    expect(session.releasedUrls).not.toContain(newest);
+  });
+
+  it("rejects and releases its own URL when aborted while waiting for a newer request", async () => {
+    const { session, file } = await openFile("12345");
+    const releaseCreate = session.holdCreateUrl();
+    const controller = new AbortController();
+    const reason = new Error("cancelled by the viewer");
+
+    const older = file.url({ signal: controller.signal }).catch((error: unknown) => error);
+    await until(() => session.createUrlWaiting === 1);
+    const releaseRead = session.deferNextRead();
+    const newer = file.url({ refresh: true });
+    await until(() => session.reads.length === 2);
+    releaseCreate();
+    await until(() => session.createdUrls.length === 1);
+    await settle();
+    controller.abort(reason);
+
+    expect(await older).toBe(reason);
+    expect(session.releasedUrls).toEqual([session.createdUrls[0]]);
+    releaseRead();
+    const newest = await newer;
+    expect(session.releasedUrls).not.toContain(newest);
+    expect(await file.url()).toBe(newest);
+  });
+
   it("releases a URL made after its caller aborted, and keeps none of it", async () => {
     const { session, file } = await openFile("12345");
     const release = session.holdCreateUrl();

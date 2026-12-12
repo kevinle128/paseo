@@ -10,6 +10,8 @@ export interface AudioPlayerProps {
   readonly name: string;
   /** Called once when the current `src` cannot load or decode. */
   readonly onError: () => void;
+  /** False while the file tab is hidden but kept mounted: playback pauses and stays paused. */
+  readonly active?: boolean;
 }
 
 /** `m:ss`; a value that is not a finite, non-negative number reads `0:00`. */
