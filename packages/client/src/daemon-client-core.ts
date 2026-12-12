@@ -1341,6 +1341,8 @@ interface PendingBinaryFileRead {
   cwd: string;
   path: string;
   maxBytes?: number;
+  /** A stat: keep the streamed metadata and drop the chunks instead of buffering them. */
+  metadataOnly?: boolean;
 }
 
 interface BinaryFileTransferState extends PendingBinaryFileRead {
@@ -1530,12 +1532,19 @@ function decodeBase64ToBytes(base64: string): Uint8Array {
   return bytes;
 }
 
-function legacyExplorerFileToBytes(file: LegacyFileExplorerFilePayload): FileReadResult {
+function legacyExplorerFileToBytes(
+  file: LegacyFileExplorerFilePayload,
+  requireBytes: boolean,
+): FileReadResult {
   let bytes: Uint8Array;
   if (file.encoding === "base64" && file.content) {
     bytes = decodeBase64ToBytes(file.content);
   } else if (file.encoding === "utf-8" && file.content) {
     bytes = new TextEncoder().encode(file.content);
+  } else if (file.encoding === "none" && file.size > 0 && requireBytes) {
+    // The daemon omits a binary file's content when the binary channel is off. Empty bytes would
+    // look like an empty file to every viewer, so a read fails; a stat needs only the metadata.
+    throw new Error(`The host sent no bytes for ${file.path}. Update the host to open this file.`);
   } else {
     bytes = new Uint8Array();
   }
@@ -6385,8 +6394,33 @@ export class DaemonClientCore {
     maxBytes?: number,
     timeout?: number,
   ): Promise<FileReadResult> {
-    const resolvedRequestId = this.createRequestId(requestId);
-    this.pendingBinaryFileReads.set(resolvedRequestId, { cwd, path, maxBytes });
+    return this.loadFile({ cwd, path, requestId, maxBytes, timeout, requireBytes: true });
+  }
+
+  /**
+   * A file's metadata for a host that cannot observe files. A streamed body is dropped as it
+   * arrives rather than buffered, so `bytes` may be empty; use `readFile` for content.
+   */
+  async statFile(cwd: string, path: string, requestId?: string): Promise<FileReadResult> {
+    return this.loadFile({ cwd, path, requestId, requireBytes: false });
+  }
+
+  private async loadFile(input: {
+    cwd: string;
+    path: string;
+    requestId?: string;
+    maxBytes?: number;
+    timeout?: number;
+    requireBytes: boolean;
+  }): Promise<FileReadResult> {
+    const { cwd, path, maxBytes, timeout } = input;
+    const resolvedRequestId = this.createRequestId(input.requestId);
+    this.pendingBinaryFileReads.set(resolvedRequestId, {
+      cwd,
+      path,
+      maxBytes,
+      metadataOnly: !input.requireBytes,
+    });
     try {
       const payload = await this.requestFileExplorer(
         cwd,
@@ -6408,7 +6442,7 @@ export class DaemonClientCore {
       if (!payload.file) {
         throw new Error("File unavailable.");
       }
-      return legacyExplorerFileToBytes(payload.file);
+      return legacyExplorerFileToBytes(payload.file, input.requireBytes);
     } finally {
       this.pendingBinaryFileReads.delete(resolvedRequestId);
       this.activeBinaryFileTransfers.delete(resolvedRequestId);
@@ -8765,6 +8799,9 @@ export class DaemonClientCore {
     }
 
     if (frame.opcode === FileTransferOpcode.FileChunk) {
+      if (transfer.metadataOnly) {
+        return;
+      }
       // COMPAT(fileReadByteBudget): added in v0.5.0, remove after 2027-02-21 once daemon floor >= v0.5.0.
       // Old daemons stream despite maxBytes; discard before client-side accumulation.
       if (transfer.maxBytes && transfer.size > transfer.maxBytes) {
@@ -8793,7 +8830,7 @@ export class DaemonClientCore {
     }
 
     const received = transfer.chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
-    if (received !== transfer.size) {
+    if (!transfer.metadataOnly && received !== transfer.size) {
       this.activeBinaryFileTransfers.delete(frame.requestId);
       this.rejectWaitersForRequestId(
         frame.requestId,
@@ -8804,7 +8841,9 @@ export class DaemonClientCore {
       return;
     }
 
-    const bytes = concatByteChunks(transfer.chunks, transfer.size);
+    const bytes = transfer.metadataOnly
+      ? new Uint8Array()
+      : concatByteChunks(transfer.chunks, transfer.size);
     this.activeBinaryFileTransfers.delete(frame.requestId);
     this.completedBinaryFileReads.set(frame.requestId, {
       bytes,

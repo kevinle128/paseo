@@ -33,7 +33,7 @@ export function createDaemonFileSession(
       if (!features.workspaceFileEditing) {
         // COMPAT(workspaceFileEditing): the host cannot observe files; its read is the stat.
         return {
-          initial: statFromRead(await client.readFile(target.cwd, target.path)),
+          initial: statFromRead(await client.statFile(target.cwd, target.path)),
           unsubscribe() {},
         };
       }
@@ -54,7 +54,7 @@ export function createDaemonFileSession(
       const initial = subscription.initial;
       if (initial.status === "ready" && !initial.kind) {
         // COMPAT(fileVersionKind): see above.
-        const read = statFromRead(await client.readFile(target.cwd, target.path));
+        const read = statFromRead(await client.statFile(target.cwd, target.path));
         kind = { kind: read.kind, mimeType: read.mimeType };
       }
       return {

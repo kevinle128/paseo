@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import {
+  BINARY_PREVIEW_MAX_BYTES,
+  exceedsPreviewLimit,
+  LARGE_TEXT_MAX_BYTES,
+  OFFICE_PREVIEW_MAX_BYTES,
+  previewByteLimit,
+  TEXT_DOCUMENT_PREVIEW_MAX_BYTES,
+} from "./limits";
+
+describe("previewByteLimit", () => {
+  it("gives each format family its own cap", () => {
+    expect(previewByteLimit("docx")).toBe(OFFICE_PREVIEW_MAX_BYTES);
+    expect(previewByteLimit("epub")).toBe(OFFICE_PREVIEW_MAX_BYTES);
+    expect(previewByteLimit("rtf")).toBe(TEXT_DOCUMENT_PREVIEW_MAX_BYTES);
+    expect(previewByteLimit("ipynb")).toBe(TEXT_DOCUMENT_PREVIEW_MAX_BYTES);
+    expect(previewByteLimit("sqlite")).toBe(BINARY_PREVIEW_MAX_BYTES);
+    expect(previewByteLimit("text")).toBe(LARGE_TEXT_MAX_BYTES);
+  });
+
+  it("has no cap for kinds the browser loads by URL", () => {
+    expect(previewByteLimit("image")).toBeNull();
+    expect(previewByteLimit("pdf")).toBeNull();
+  });
+});
+
+describe("exceedsPreviewLimit", () => {
+  it("is true only past the cap", () => {
+    expect(exceedsPreviewLimit("rtf", TEXT_DOCUMENT_PREVIEW_MAX_BYTES)).toBe(false);
+    expect(exceedsPreviewLimit("rtf", TEXT_DOCUMENT_PREVIEW_MAX_BYTES + 1)).toBe(true);
+  });
+
+  it("does not block a file whose size is unknown or a kind with no cap", () => {
+    expect(exceedsPreviewLimit("docx", undefined)).toBe(false);
+    expect(exceedsPreviewLimit("image", Number.MAX_SAFE_INTEGER)).toBe(false);
+  });
+});
