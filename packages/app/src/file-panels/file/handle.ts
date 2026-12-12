@@ -3,6 +3,8 @@ import {
   PluginFileDeletedError,
   type PluginFile,
   type PluginFileEvent,
+  type PluginFileRange,
+  type PluginFileReadRangeOptions,
   type PluginFileUrlOptions,
   type PluginFileWriteOptions,
 } from "@getpaseo/plugin/client";
@@ -38,6 +40,14 @@ export interface FileContents {
   revision?: string;
 }
 
+export interface FileRangeContents {
+  bytes: Uint8Array;
+  /** Size of the whole file when the range was read. */
+  size: number;
+  modifiedAt: string;
+  revision: string;
+}
+
 /** What a handle needs from the host. The daemon implementation lives in `./daemon-session`. */
 export interface FileSession {
   observe(
@@ -45,6 +55,18 @@ export interface FileSession {
     onObservation: (observation: FileObservation) => void,
   ): Promise<{ initial: FileObservation; unsubscribe(): void }>;
   read(target: FileTarget): Promise<FileContents>;
+  /**
+   * Up to `length` bytes at `offset`, 1 to 4 MiB. Rejects with `PluginFileConflictError` when
+   * `expectedRevision` no longer matches the file, and `PluginFileDeletedError` when it is gone.
+   * Aborting `signal` rejects and discards the bytes.
+   */
+  readRange(input: {
+    target: FileTarget;
+    offset: number;
+    length: number;
+    expectedRevision?: string;
+    signal?: AbortSignal;
+  }): Promise<FileRangeContents>;
   write(input: {
     target: FileTarget;
     content: string | Uint8Array;
@@ -133,6 +155,7 @@ export class FileHandle {
       },
       readText: () => this.readText(),
       readBytes: () => this.readBytes(),
+      readRange: (offset, length, options) => this.readRange(offset, length, options),
       url: (options) => this.url(options),
       writeText: (text, options) => this.writeText(text, options),
       writeBytes: (bytes, options) => this.write(bytes, options),
@@ -305,6 +328,25 @@ export class FileHandle {
 
   private async readBytes(): Promise<Uint8Array> {
     return (await this.readContents()).bytes;
+  }
+
+  /** Does not adopt the version: a range is not the whole file, so it must not permit a write. */
+  private async readRange(
+    offset: number,
+    length: number,
+    options?: PluginFileReadRangeOptions,
+  ): Promise<PluginFileRange> {
+    this.assertOpen();
+    await this.writes;
+    const { bytes, size, revision } = await this.session.readRange({
+      target: this.target,
+      offset,
+      length,
+      expectedRevision: options?.expectedRevision,
+      signal: options?.signal,
+    });
+    this.assertOpen();
+    return { bytes, size, revision };
   }
 
   private url(options?: PluginFileUrlOptions): Promise<string> {

@@ -15,6 +15,8 @@ import type {
   FileEntryDuplicateRequest,
   FileEntryRenameRequest,
   FileExplorerRequest,
+  FileReadRangeRequest,
+  FileReadRangeResponse,
   FileUploadRequest,
   FsPathInspectRequest,
   FileSubscribeRequest,
@@ -31,8 +33,10 @@ import {
   duplicateExplorerEntry,
   getDownloadableFileInfo,
   inspectExplorerPath,
+  FILE_EXPLORER_STREAM_CHUNK_BYTES,
   listDirectoryEntries,
   readExplorerFile,
+  readExplorerFileRange,
   renameExplorerEntry,
   streamExplorerFile,
   writeExplorerFile,
@@ -435,6 +439,104 @@ export class WorkspaceFilesSession {
         },
         source,
       );
+    }
+  }
+
+  /**
+   * Answers with the range's bytes as file-transfer frames followed by the response. Every check
+   * runs before the first frame, so a failed range sends only the response.
+   */
+  async handleFileReadRangeRequest(request: FileReadRangeRequest, source?: object): Promise<void> {
+    const { requestId } = request;
+    const respond = (payload: Omit<FileReadRangeResponse["payload"], "requestId">) =>
+      this.host.emit(
+        { type: "fs.file.read_range.response", payload: { requestId, ...payload } },
+        source,
+      );
+    const fail = (code: string, message?: string) =>
+      respond({ error: { code, ...(message ? { message } : {}) } });
+
+    const cwd = request.cwd.trim();
+    if (!cwd) {
+      fail("invalid_request", "cwd is required");
+      return;
+    }
+    if (!this.host.hasBinaryChannel()) {
+      fail("binary_unavailable", "The connection cannot carry binary file frames");
+      return;
+    }
+
+    try {
+      this.assertOutsideDaemonState(cwd, request.path);
+      const result = await readExplorerFileRange({
+        root: cwd,
+        relativePath: request.path,
+        offset: request.offset,
+        length: request.length,
+        expectedRevision: request.expectedRevision,
+      });
+      if (result.status === "invalid_range") {
+        fail("invalid_range", "offset must be a non-negative integer and length 1 to 4194304");
+        return;
+      }
+      if (result.status === "not_found") {
+        fail("not_found");
+        return;
+      }
+      if (result.status === "file_changed") {
+        respond({
+          size: result.size,
+          modifiedAt: result.modifiedAt,
+          revision: result.revision,
+          error: { code: "file_changed" },
+        });
+        return;
+      }
+
+      await this.host.emitBinary(
+        encodeFileTransferFrame({
+          opcode: FileTransferOpcode.FileBegin,
+          requestId,
+          metadata: {
+            mime: "application/octet-stream",
+            size: result.bytes.byteLength,
+            encoding: "binary",
+            modifiedAt: result.modifiedAt,
+            revision: result.revision,
+          },
+        }),
+        source,
+      );
+      for (
+        let position = 0;
+        position < result.bytes.byteLength;
+        position += FILE_EXPLORER_STREAM_CHUNK_BYTES
+      ) {
+        await this.host.emitBinary(
+          encodeFileTransferFrame({
+            opcode: FileTransferOpcode.FileChunk,
+            requestId,
+            payload: result.bytes.subarray(position, position + FILE_EXPLORER_STREAM_CHUNK_BYTES),
+          }),
+          source,
+        );
+      }
+      await this.host.emitBinary(
+        encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId }),
+        source,
+      );
+      respond({
+        size: result.size,
+        modifiedAt: result.modifiedAt,
+        revision: result.revision,
+        error: null,
+      });
+    } catch (error) {
+      this.logger.error(
+        { err: error, cwd, path: request.path },
+        `Failed to read a file range in workspace ${cwd}`,
+      );
+      fail("read_failed", getErrorMessage(error));
     }
   }
 

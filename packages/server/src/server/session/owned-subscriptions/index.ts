@@ -58,6 +58,7 @@ export interface OwnedSubscription {
 
 const BINARY_REPLY_REQUESTS: ReadonlySet<string> = new Set([
   "file_explorer_request",
+  "fs.file.read_range.request",
   "plugin.rpc.invoke.request",
 ]);
 

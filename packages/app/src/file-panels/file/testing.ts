@@ -1,5 +1,12 @@
+import { PluginFileConflictError, PluginFileDeletedError } from "@getpaseo/plugin/client";
 import type { FileWriteResult } from "@getpaseo/protocol/messages";
-import type { FileContents, FileObservation, FileSession, FileTarget } from "./handle";
+import type {
+  FileContents,
+  FileObservation,
+  FileRangeContents,
+  FileSession,
+  FileTarget,
+} from "./handle";
 
 interface StoredFile {
   bytes: Uint8Array;
@@ -88,6 +95,26 @@ export class InMemoryFileSession implements FileSession {
     if (gate) await gate;
     if (!file) throw new Error("File not found");
     return { bytes: file.bytes, ...version(file) };
+  }
+
+  async readRange(input: {
+    target: FileTarget;
+    offset: number;
+    length: number;
+    expectedRevision?: string;
+    signal?: AbortSignal;
+  }): Promise<FileRangeContents> {
+    input.signal?.throwIfAborted();
+    const file = this.files.get(input.target.path);
+    if (!file) throw new PluginFileDeletedError();
+    const current = version(file);
+    if (input.expectedRevision !== undefined && input.expectedRevision !== current.revision) {
+      throw new PluginFileConflictError();
+    }
+    return {
+      bytes: file.bytes.slice(input.offset, input.offset + input.length),
+      ...current,
+    };
   }
 
   async write(input: {

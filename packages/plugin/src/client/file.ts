@@ -18,6 +18,19 @@ export interface PluginFile {
   readText(): Promise<string>;
   readBytes(): Promise<Uint8Array>;
   /**
+   * Reads up to `length` bytes (1 to 4 MiB) at `offset`, for files too large to read whole. An
+   * `offset` at or past the end returns no bytes; a range that crosses the end is cut there.
+   * Pass the previous range's `revision` as `expectedRevision` to read one version of the file:
+   * when the file changed meanwhile this rejects with `PluginFileConflictError`, and the caller
+   * starts again from its first range. Rejects with `PluginFileDeletedError` when the file is
+   * gone, and with an "update the host" error when the host is too old to read ranges.
+   */
+  readRange(
+    offset: number,
+    length: number,
+    options?: PluginFileReadRangeOptions,
+  ): Promise<PluginFileRange>;
+  /**
    * A local URL of the file's current bytes, for `DocumentFrame` and images. Paseo owns it: it stays
    * valid until a URL of a newer version or a refreshed URL resolves, or the tab closes.
    */
@@ -40,6 +53,21 @@ export interface PluginFile {
 export interface PluginFileUrlOptions {
   /** Read the file again and make a new URL, also when the version is unchanged. */
   refresh?: boolean;
+}
+
+export interface PluginFileReadRangeOptions {
+  /** The `revision` of an earlier range of the same file. */
+  expectedRevision?: string;
+  /** Aborting rejects the call and discards the bytes. */
+  signal?: AbortSignal;
+}
+
+export interface PluginFileRange {
+  bytes: Uint8Array;
+  /** Size of the whole file when this range was read. */
+  size: number;
+  /** Identifies the version of the file this range came from. */
+  revision: string;
 }
 
 export interface PluginFileWriteOptions {

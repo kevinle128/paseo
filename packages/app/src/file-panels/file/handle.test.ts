@@ -236,4 +236,40 @@ describe("FileHandle", () => {
 
     expect(session.writes).toEqual(["bytes:3"]);
   });
+
+  it("reads a byte range with the version it came from", async () => {
+    const { file } = await openFile("0123456789");
+
+    const first = await file.readRange(2, 4);
+    expect(new TextDecoder().decode(first.bytes)).toBe("2345");
+    expect(first.size).toBe(10);
+
+    const past = await file.readRange(10, 4, { expectedRevision: first.revision });
+    expect(past.bytes.byteLength).toBe(0);
+  });
+
+  it("rejects a range of a file that changed since the expected revision", async () => {
+    const { session, file } = await openFile("0123456789");
+    const first = await file.readRange(0, 4);
+
+    session.put("notes.md", "0123456789abcdef");
+
+    await expect(file.readRange(4, 4, { expectedRevision: first.revision })).rejects.toBeInstanceOf(
+      PluginFileConflictError,
+    );
+  });
+
+  it("rejects a range of a deleted file", async () => {
+    const { session, file } = await openFile("0123456789");
+    session.remove("notes.md");
+
+    await expect(file.readRange(0, 4)).rejects.toBeInstanceOf(PluginFileDeletedError);
+  });
+
+  it("rejects a range once the tab is closed", async () => {
+    const { handle, file } = await openFile("0123456789");
+    handle.dispose();
+
+    await expect(file.readRange(0, 4)).rejects.toThrow("The file tab was closed.");
+  });
 });

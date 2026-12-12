@@ -875,6 +875,40 @@ export interface FileReadResult {
   modifiedAt: string;
   revision?: string;
 }
+export interface FileRangeResult {
+  bytes: Uint8Array;
+  /** Size of the whole file when the range was read. */
+  size: number;
+  modifiedAt: string;
+  revision: string;
+}
+
+/**
+ * A range the daemon refused. `file_changed` carries the file's new version, so the caller can
+ * restart from its first range.
+ */
+export class FileRangeError extends Error {
+  readonly code: string;
+  readonly revision?: string;
+  readonly size?: number;
+  readonly modifiedAt?: string;
+
+  constructor(params: {
+    code: string;
+    message?: string;
+    revision?: string;
+    size?: number;
+    modifiedAt?: string;
+  }) {
+    super(params.message ?? `File range read failed: ${params.code}`);
+    this.name = "FileRangeError";
+    this.code = params.code;
+    this.revision = params.revision;
+    this.size = params.size;
+    this.modifiedAt = params.modifiedAt;
+  }
+}
+
 export interface FileUploadInput {
   fileName: string;
   mimeType: string;
@@ -1321,6 +1355,14 @@ interface BinaryFileTransferState extends PendingBinaryFileRead {
   chunks: Uint8Array[];
 }
 
+/** The frames of one range read, collected until its response arrives. */
+interface PendingFileRange {
+  expectedBytes: number | null;
+  received: number;
+  chunks: Uint8Array[];
+  complete: boolean;
+}
+
 type RpcWaitResult<T> = { kind: "ok"; value: T } | { kind: "error"; error: DaemonRpcError };
 type GetDaemonConfigResponse = Extract<
   SessionOutboundMessage,
@@ -1532,6 +1574,13 @@ function binaryFileKind(mime: string, encoding: string): FileReadResult["kind"] 
     return "text";
   }
   return "binary";
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  if (signal.reason !== undefined) return signal.reason;
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  return error;
 }
 
 function concatByteChunks(chunks: Uint8Array[], size: number): Uint8Array {
@@ -1805,6 +1854,9 @@ export class DaemonClientCore {
   private readonly terminalStreams = new TerminalStreamRouter();
   private pendingBinaryFileReads = new Map<string, PendingBinaryFileRead>();
   private activeBinaryFileTransfers = new Map<string, BinaryFileTransferState>();
+  // Separate from whole-file reads: a range ends on its own response, and an unknown requestId
+  // (a cancelled range) drops its frames.
+  private pendingFileRanges = new Map<string, PendingFileRange>();
   private completedBinaryFileReads = new Map<string, FileReadResult>();
   /** The last catalog's client bundles by plugin id, so later catalogs can leave them out. */
   private pluginClientBundles = new Map<
@@ -6398,6 +6450,87 @@ export class DaemonClientCore {
     }
   }
 
+  /**
+   * Reads up to `length` bytes (1 to 4 MiB) at `offset`. Requires `server_info.features.fileReadRange`;
+   * callers check it once at their client boundary. Several ranges may run at once.
+   * Aborting `signal` rejects the call and discards the bytes; the daemon needs no cancel message.
+   * Rejects with `FileRangeError` when the daemon refuses the range.
+   */
+  async readFileRange(input: {
+    cwd: string;
+    path: string;
+    offset: number;
+    length: number;
+    expectedRevision?: string;
+    timeout?: number;
+    signal?: AbortSignal;
+  }): Promise<FileRangeResult> {
+    const { signal } = input;
+    // React Native's AbortSignal has no throwIfAborted().
+    if (signal?.aborted) throw abortReason(signal);
+    // Always a fresh id. Frames carry only the id, so the late frames of an aborted range can never
+    // match a later request.
+    const requestId = this.createRequestId();
+    const range: PendingFileRange = {
+      expectedBytes: null,
+      received: 0,
+      chunks: [],
+      complete: false,
+    };
+    this.pendingFileRanges.set(requestId, range);
+    let onAbort: (() => void) | undefined;
+    try {
+      const response = this.sendNamespacedCorrelatedSessionRequest<"fs.file.read_range.response">({
+        requestId,
+        message: {
+          type: "fs.file.read_range.request",
+          cwd: input.cwd,
+          path: input.path,
+          offset: input.offset,
+          length: input.length,
+          ...(input.expectedRevision !== undefined
+            ? { expectedRevision: input.expectedRevision }
+            : {}),
+        },
+        timeout: input.timeout,
+      });
+      const aborted = new Promise<never>((_resolve, reject) => {
+        if (!signal) return;
+        onAbort = () => reject(abortReason(signal));
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      // The loser of the race may reject later; its outcome is discarded either way.
+      response.catch(() => {});
+      const payload = await Promise.race([response, aborted]);
+      if (payload.error) {
+        throw new FileRangeError({
+          code: payload.error.code,
+          message: payload.error.message,
+          revision: payload.revision,
+          size: payload.size,
+          modifiedAt: payload.modifiedAt,
+        });
+      }
+      if (
+        !range.complete ||
+        payload.size === undefined ||
+        payload.modifiedAt === undefined ||
+        payload.revision === undefined
+      ) {
+        throw new Error("File range transfer incomplete.");
+      }
+      return {
+        bytes: concatByteChunks(range.chunks, range.received),
+        size: payload.size,
+        modifiedAt: payload.modifiedAt,
+        revision: payload.revision,
+      };
+    } finally {
+      if (onAbort) signal?.removeEventListener("abort", onAbort);
+      this.pendingFileRanges.delete(requestId);
+    }
+  }
+
   observeFile(input: {
     cwd: string;
     path: string;
@@ -8639,6 +8772,11 @@ export class DaemonClientCore {
   }
 
   private handleFileTransferFrame(frame: FileTransferFrame): void {
+    const range = this.pendingFileRanges.get(frame.requestId);
+    if (range) {
+      this.collectFileRangeFrame(range, frame);
+      return;
+    }
     if (frame.opcode === FileTransferOpcode.FileBegin) {
       const pending = this.pendingBinaryFileReads.get(frame.requestId);
       if (!pending) {
@@ -8724,6 +8862,20 @@ export class DaemonClientCore {
         requestId: frame.requestId,
       },
     });
+  }
+
+  private collectFileRangeFrame(range: PendingFileRange, frame: FileTransferFrame): void {
+    if (frame.opcode === FileTransferOpcode.FileBegin) {
+      range.expectedBytes = frame.metadata.size;
+      return;
+    }
+    if (range.expectedBytes === null) return;
+    if (frame.opcode === FileTransferOpcode.FileChunk) {
+      range.received += frame.payload.byteLength;
+      if (range.received <= range.expectedBytes) range.chunks.push(frame.payload);
+      return;
+    }
+    range.complete = range.received === range.expectedBytes;
   }
 
   private updateConnectionState(

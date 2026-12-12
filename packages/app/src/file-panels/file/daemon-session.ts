@@ -1,4 +1,9 @@
-import type { DaemonClient, FileReadResult } from "@getpaseo/client/internal/daemon-client";
+import {
+  FileRangeError,
+  type DaemonClient,
+  type FileReadResult,
+} from "@getpaseo/client/internal/daemon-client";
+import { PluginFileConflictError, PluginFileDeletedError } from "@getpaseo/plugin/client";
 import type { FileVersion } from "@getpaseo/protocol/messages";
 import { retainAttachmentForGarbageCollection } from "@/attachments/gc-retention";
 import {
@@ -14,6 +19,8 @@ export interface DaemonFileFeatures {
   workspaceFileEditing: boolean;
   // COMPAT(fileByteWrites): added in v0.13.0, remove gate after 2027-04-20.
   fileByteWrites: boolean;
+  // COMPAT(fileReadRange): added in v0.21.0, remove gate after 2027-06-12.
+  fileReadRange: boolean;
 }
 
 /** A file session over a daemon connection. */
@@ -59,6 +66,27 @@ export function createDaemonFileSession(
     },
     async read(target) {
       return client.readFile(target.cwd, target.path);
+    },
+    async readRange({ target, offset, length, expectedRevision, signal }) {
+      if (!features.fileReadRange) throw new Error("Update the host to read large files.");
+      try {
+        return await client.readFileRange({
+          cwd: target.cwd,
+          path: target.path,
+          offset,
+          length,
+          expectedRevision,
+          signal,
+        });
+      } catch (error) {
+        if (error instanceof FileRangeError && error.code === "file_changed") {
+          throw new PluginFileConflictError();
+        }
+        if (error instanceof FileRangeError && error.code === "not_found") {
+          throw new PluginFileDeletedError();
+        }
+        throw error;
+      }
     },
     async write({ target, content, ...expected }) {
       if (!features.workspaceFileEditing) throw new Error("Update the host to edit files.");

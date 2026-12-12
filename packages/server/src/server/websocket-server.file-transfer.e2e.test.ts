@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import { WebSocket, type RawData } from "ws";
 import {
   decodeFileTransferFrame,
@@ -89,6 +89,166 @@ test(
   },
   TEST_TIMEOUT_MS,
 );
+
+describe("range reads against a real daemon", () => {
+  const RANGE_FILE_SIZE = 9 * 1024 * 1024 + 17;
+  const MAX_RANGE = 4 * 1024 * 1024;
+
+  async function openRangeFixture() {
+    const { createHostClient } = await import("@getpaseo/client/node");
+    const cwd = mkdtempSync(join(tmpdir(), "paseo-file-range-"));
+    temporaryDirectories.push(cwd);
+    const content = Buffer.alloc(RANGE_FILE_SIZE);
+    for (let index = 0; index < content.length; index += 1) content[index] = index % 251;
+    writeFileSync(join(cwd, "big.bin"), content);
+    daemon = await createTestPaseoDaemon();
+    const client = createHostClient(`127.0.0.1:${daemon.port}`, {
+      clientId: "range-reader",
+      reconnect: { enabled: false },
+    });
+    await client.connect();
+    return { client, cwd, content };
+  }
+
+  test(
+    "the daemon advertises the capability and delivers a full 4 MiB range as ordered binary frames",
+    async () => {
+      const { client, cwd, content } = await openRangeFixture();
+      try {
+        expect(client.getLastServerInfoMessage()?.features?.fileReadRange).toBe(true);
+
+        const range = await client.readFileRange({
+          cwd,
+          path: "big.bin",
+          offset: 1000,
+          length: MAX_RANGE,
+        });
+
+        expect(range.size).toBe(RANGE_FILE_SIZE);
+        expect(range.bytes.byteLength).toBe(MAX_RANGE);
+        expect(
+          Buffer.compare(Buffer.from(range.bytes), content.subarray(1000, 1000 + MAX_RANGE)),
+        ).toBe(0);
+      } finally {
+        await client.close();
+      }
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "concurrent ranges each return their own bytes, and the last range is cut at the end",
+    async () => {
+      const { client, cwd, content } = await openRangeFixture();
+      try {
+        const offsets = [0, MAX_RANGE, 2 * MAX_RANGE, RANGE_FILE_SIZE - 100];
+        const ranges = await Promise.all(
+          offsets.map((offset) =>
+            client.readFileRange({ cwd, path: "big.bin", offset, length: MAX_RANGE }),
+          ),
+        );
+
+        ranges.forEach((range, index) => {
+          const offset = offsets[index]!;
+          const expected = content.subarray(offset, offset + MAX_RANGE);
+          expect(range.bytes.byteLength).toBe(expected.byteLength);
+          expect(Buffer.compare(Buffer.from(range.bytes), expected)).toBe(0);
+        });
+        expect(ranges[3]!.bytes.byteLength).toBe(100);
+        expect(new Set(ranges.map((range) => range.revision)).size).toBe(1);
+      } finally {
+        await client.close();
+      }
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "an offset past the end returns no bytes and the size",
+    async () => {
+      const { client, cwd } = await openRangeFixture();
+      try {
+        const range = await client.readFileRange({
+          cwd,
+          path: "big.bin",
+          offset: RANGE_FILE_SIZE + 5,
+          length: 10,
+        });
+        expect(range.bytes.byteLength).toBe(0);
+        expect(range.size).toBe(RANGE_FILE_SIZE);
+      } finally {
+        await client.close();
+      }
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "a rewrite after the first range fails the next range with file_changed and the new revision",
+    async () => {
+      const { client, cwd } = await openRangeFixture();
+      try {
+        const first = await client.readFileRange({ cwd, path: "big.bin", offset: 0, length: 16 });
+        writeFileSync(join(cwd, "big.bin"), Buffer.alloc(RANGE_FILE_SIZE + 1, 9));
+
+        const error = await client
+          .readFileRange({
+            cwd,
+            path: "big.bin",
+            offset: 16,
+            length: 16,
+            expectedRevision: first.revision,
+          })
+          .catch((caught: unknown) => caught);
+
+        expect(error).toMatchObject({
+          name: "FileRangeError",
+          code: "file_changed",
+          size: RANGE_FILE_SIZE + 1,
+        });
+        expect((error as { revision: string }).revision).not.toBe(first.revision);
+        expect(statSync(join(cwd, "big.bin")).size).toBe(RANGE_FILE_SIZE + 1);
+
+        const restarted = await client.readFileRange({
+          cwd,
+          path: "big.bin",
+          offset: 0,
+          length: 4,
+          expectedRevision: (error as { revision: string }).revision,
+        });
+        expect(Array.from(restarted.bytes)).toEqual([9, 9, 9, 9]);
+      } finally {
+        await client.close();
+      }
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "invalid ranges and a missing file are refused with their codes",
+    async () => {
+      const { client, cwd } = await openRangeFixture();
+      try {
+        const refusal = (input: { path?: string; offset: number; length: number }) =>
+          client
+            .readFileRange({ cwd, path: input.path ?? "big.bin", ...input })
+            .catch((caught: unknown) => caught);
+
+        expect(await refusal({ offset: -1, length: 4 })).toMatchObject({ code: "invalid_range" });
+        expect(await refusal({ offset: 0, length: MAX_RANGE + 1 })).toMatchObject({
+          code: "invalid_range",
+        });
+        expect(await refusal({ offset: 0, length: 0 })).toMatchObject({ code: "invalid_range" });
+        expect(await refusal({ path: "gone.bin", offset: 0, length: 4 })).toMatchObject({
+          code: "not_found",
+        });
+      } finally {
+        await client.close();
+      }
+    },
+    TEST_TIMEOUT_MS,
+  );
+});
 
 async function connectSocket(
   port: number,

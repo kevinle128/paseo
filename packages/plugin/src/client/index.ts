@@ -74,6 +74,8 @@ export type {
   PluginFile,
   PluginFileBytesState,
   PluginFileEvent,
+  PluginFileRange,
+  PluginFileReadRangeOptions,
   PluginFileTextState,
   PluginFileUrlOptions,
   PluginFileUrlState,

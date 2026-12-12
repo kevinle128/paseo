@@ -85,6 +85,17 @@ describe("SessionAuthorization", () => {
     expect(daemonReader.allowsOutbound(outboundMessage("fs.path.inspect.response"))).toBe(false);
   });
 
+  test("reading a byte range needs the same authority as reading a file", () => {
+    const reader = new SessionAuthorization(["workspace.read"]);
+    const daemonReader = new SessionAuthorization(["daemon.read"]);
+
+    expect(reader.allowsInbound(inboundMessage("file_explorer_request"))).toBe(true);
+    expect(reader.allowsInbound(inboundMessage("fs.file.read_range.request"))).toBe(true);
+    expect(reader.allowsOutbound(outboundMessage("fs.file.read_range.response"))).toBe(true);
+    expect(daemonReader.allowsInbound(inboundMessage("fs.file.read_range.request"))).toBe(false);
+    expect(daemonReader.allowsOutbound(outboundMessage("fs.file.read_range.response"))).toBe(false);
+  });
+
   test("the git read-only check needs workspace.read", () => {
     const reader = new SessionAuthorization(["workspace.read"]);
     const daemonReader = new SessionAuthorization(["daemon.read"]);
