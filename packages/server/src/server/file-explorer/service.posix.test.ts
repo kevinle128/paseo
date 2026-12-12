@@ -7,7 +7,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   getDownloadableFileInfo,
-  getExplorerFileVersion,
   inspectExplorerPath,
   listDirectoryEntries,
   readExplorerFile,
@@ -236,7 +235,7 @@ describe.skipIf(isPlatform("win32"))("service POSIX-only", () => {
       }
     });
 
-    it("returns file_changed with the new revision when the file is replaced during the read", async () => {
+    it("returns file_changed without a version when the file is replaced during the read", async () => {
       const root = await rangeFixture();
       try {
         const result = await readExplorerFileRange({
@@ -249,13 +248,7 @@ describe.skipIf(isPlatform("win32"))("service POSIX-only", () => {
             await rename(path.join(root, "replacement.bin"), path.join(root, "data.bin"));
           },
         });
-        const replaced = await getExplorerFileVersion({ root, relativePath: "data.bin" });
-        if (replaced.status !== "ready") throw new Error("unexpected");
-        expect(result).toMatchObject({
-          status: "file_changed",
-          size: 10,
-          revision: replaced.revision,
-        });
+        expect(result).toEqual({ status: "file_changed" });
       } finally {
         await rm(root, { recursive: true, force: true });
       }
@@ -282,6 +275,57 @@ describe.skipIf(isPlatform("win32"))("service POSIX-only", () => {
       } finally {
         await rm(root, { recursive: true, force: true });
         await rm(outside, { recursive: true, force: true });
+      }
+    });
+
+    it("does not report an outside file reached through a parent directory swapped during the read", async () => {
+      const root = await rangeFixture();
+      const outside = await createTempDir("paseo-file-range-outside-");
+      try {
+        await mkdir(path.join(root, "sub"));
+        await writeFile(path.join(root, "sub", "data.bin"), "0123456789");
+        await writeFile(path.join(outside, "data.bin"), "outside-secret-contents");
+        const result = await readExplorerFileRange({
+          root,
+          relativePath: "sub/data.bin",
+          offset: 0,
+          length: 4,
+          afterRead: async () => {
+            await rm(path.join(root, "sub"), { recursive: true });
+            await symlink(outside, path.join(root, "sub"));
+          },
+        });
+        expect(result).toEqual({ status: "file_changed" });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(outside, { recursive: true, force: true });
+      }
+    });
+
+    it("does not report a link revision when an in-workspace link replaces the file during the read", async () => {
+      const root = await rangeFixture();
+      try {
+        await writeFile(path.join(root, "other.bin"), "abcdefghij");
+        const result = await readExplorerFileRange({
+          root,
+          relativePath: "data.bin",
+          offset: 0,
+          length: 4,
+          afterRead: async () => {
+            await rm(path.join(root, "data.bin"));
+            await symlink(path.join(root, "other.bin"), path.join(root, "data.bin"));
+          },
+        });
+        expect(result).toEqual({ status: "file_changed" });
+        const retry = await readExplorerFileRange({
+          root,
+          relativePath: "data.bin",
+          offset: 0,
+          length: 4,
+        });
+        expect(retry).toMatchObject({ status: "ok", size: 10 });
+      } finally {
+        await rm(root, { recursive: true, force: true });
       }
     });
 

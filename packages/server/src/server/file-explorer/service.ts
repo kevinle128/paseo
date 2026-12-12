@@ -360,7 +360,7 @@ export type ExplorerFileRangeResult =
     }
   | { status: "invalid_range" }
   | { status: "not_found" }
-  | { status: "file_changed"; size: number; modifiedAt: string; revision: string };
+  | { status: "file_changed"; size?: number; modifiedAt?: string; revision?: string };
 
 export interface ReadFileRangeParams extends ReadFileParams {
   offset: number;
@@ -376,6 +376,25 @@ function describeVersion(stats: BigIntStats) {
     modifiedAt: stats.mtime.toISOString(),
     revision: fileRevision(stats),
   };
+}
+
+/**
+ * Reports the new version only while the path still names the inode that was opened and verified
+ * inside the workspace. A replaced path could resolve through a swapped parent to a file outside
+ * the workspace, or be a link whose revision a retry would never match, so the caller restarts
+ * without an expected revision instead.
+ */
+function describeChange({
+  afterHandle,
+  afterPath,
+}: {
+  afterHandle: BigIntStats;
+  afterPath: BigIntStats;
+}): ExplorerFileRangeResult {
+  if (afterPath.dev === afterHandle.dev && afterPath.ino === afterHandle.ino) {
+    return { status: "file_changed", ...describeVersion(afterHandle) };
+  }
+  return { status: "file_changed" };
 }
 
 /**
@@ -448,9 +467,9 @@ export async function readExplorerFileRange({
       fileRevision(afterHandle) !== revision ||
       fileRevision(afterPath) !== revision
     ) {
-      return { status: "file_changed", ...describeVersion(afterPath) };
+      return describeChange({ afterHandle, afterPath });
     }
-    return { status: "ok", bytes, ...describeVersion(afterPath) };
+    return { status: "ok", bytes, ...describeVersion(afterHandle) };
   } finally {
     await handle.close();
   }
