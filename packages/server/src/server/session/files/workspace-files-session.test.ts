@@ -53,10 +53,16 @@ function makeSubsystem(
 ) {
   const emitted: SessionOutboundMessage[] = [];
   const binary: Uint8Array[] = [];
+  // Every outbound item in send order, to assert frames precede the response.
+  const events: string[] = [];
   let hasBinary = options.hasBinaryChannel ?? false;
   const host: WorkspaceFilesSessionHost = {
-    emit: (msg) => emitted.push(msg),
+    emit: (msg) => {
+      events.push(msg.type);
+      emitted.push(msg);
+    },
     emitBinary: async (frame) => {
+      events.push("frame");
       binary.push(frame);
       await options.emitBinary?.(frame);
     },
@@ -78,11 +84,36 @@ function makeSubsystem(
     subsystem,
     emitted,
     binary,
+    events,
     paseoHome,
     setHasBinary: (value: boolean) => {
       hasBinary = value;
     },
   };
+}
+
+function decodeFrames(binary: Uint8Array[]) {
+  return binary.map(decodeFileTransferFrame);
+}
+
+function frameOpcodes(binary: Uint8Array[]) {
+  return decodeFrames(binary).map(opcodeOf);
+}
+
+function opcodeOf(frame: FileTransferFrame | null) {
+  return frame?.opcode;
+}
+
+function requestIdOf(frame: FileTransferFrame | null) {
+  return frame?.requestId;
+}
+
+function chunkPayloads(frames: Array<FileTransferFrame | null>) {
+  return frames.flatMap(chunkPayloadOf);
+}
+
+function chunkPayloadOf(frame: FileTransferFrame | null) {
+  return frame?.opcode === FileTransferOpcode.FileChunk ? [frame.payload] : [];
 }
 
 function uploadFrame(args: Parameters<typeof encodeFileTransferFrame>[0]): FileTransferFrame {
@@ -477,6 +508,174 @@ describe("WorkspaceFilesSession", () => {
     expect(emitted).toHaveLength(1);
   }, 30_000);
 
+  describe("read range", () => {
+    const range = (cwd: string, extra: Record<string, unknown> = {}) => ({
+      type: "fs.file.read_range.request" as const,
+      cwd,
+      path: "data.bin",
+      offset: 2,
+      length: 4,
+      requestId: "req-range",
+      ...extra,
+    });
+
+    test("sends the bytes as frames, then the response", async () => {
+      const cwd = makeDir("workspace-files-range-");
+      writeFileSync(join(cwd, "data.bin"), "0123456789");
+      const { subsystem, emitted, binary, events } = makeSubsystem({ hasBinaryChannel: true });
+
+      await subsystem.handleFileReadRangeRequest(range(cwd));
+
+      const frames = decodeFrames(binary);
+      expect(frames.map(opcodeOf)).toEqual([
+        FileTransferOpcode.FileBegin,
+        FileTransferOpcode.FileChunk,
+        FileTransferOpcode.FileEnd,
+      ]);
+      expect(new Set(frames.map(requestIdOf))).toEqual(new Set(["req-range"]));
+      expect(frames[0]).toMatchObject({ metadata: { size: 4, encoding: "binary" } });
+      expect(new TextDecoder().decode(frames[1]?.payload)).toBe("2345");
+      expect(events).toEqual(["frame", "frame", "frame", "fs.file.read_range.response"]);
+      expect(emitted).toEqual([
+        {
+          type: "fs.file.read_range.response",
+          payload: {
+            requestId: "req-range",
+            size: 10,
+            modifiedAt: expect.any(String),
+            revision: expect.any(String),
+            error: null,
+          },
+        },
+      ]);
+    });
+
+    test("splits a large range into ordered chunks", async () => {
+      const cwd = makeDir("workspace-files-range-large-");
+      const content = Buffer.alloc(600 * 1024);
+      for (let index = 0; index < content.length; index += 1) content[index] = index % 251;
+      writeFileSync(join(cwd, "data.bin"), content);
+      const { subsystem, binary } = makeSubsystem({ hasBinaryChannel: true });
+
+      await subsystem.handleFileReadRangeRequest(range(cwd, { offset: 100, length: 500 * 1024 }));
+
+      const chunks = chunkPayloads(decodeFrames(binary));
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(Buffer.concat(chunks).equals(content.subarray(100, 100 + 500 * 1024))).toBe(true);
+    });
+
+    test("sends an empty transfer and the size for an offset past the end", async () => {
+      const cwd = makeDir("workspace-files-range-eof-");
+      writeFileSync(join(cwd, "data.bin"), "0123456789");
+      const { subsystem, emitted, binary } = makeSubsystem({ hasBinaryChannel: true });
+
+      await subsystem.handleFileReadRangeRequest(range(cwd, { offset: 10 }));
+
+      expect(frameOpcodes(binary)).toEqual([
+        FileTransferOpcode.FileBegin,
+        FileTransferOpcode.FileEnd,
+      ]);
+      expect(emitted).toMatchObject([
+        { type: "fs.file.read_range.response", payload: { size: 10, error: null } },
+      ]);
+    });
+
+    test.each([
+      ["a negative offset", { offset: -1 }],
+      ["a fractional length", { length: 1.5 }],
+      ["a zero length", { length: 0 }],
+      ["a length over 4 MiB", { length: 4 * 1024 * 1024 + 1 }],
+    ])("answers %s with invalid_range and no frames", async (_name, extra) => {
+      const cwd = makeDir("workspace-files-range-invalid-");
+      writeFileSync(join(cwd, "data.bin"), "0123456789");
+      const { subsystem, emitted, binary } = makeSubsystem({ hasBinaryChannel: true });
+
+      await subsystem.handleFileReadRangeRequest(range(cwd, extra));
+
+      expect(binary).toEqual([]);
+      expect(emitted).toMatchObject([
+        {
+          type: "fs.file.read_range.response",
+          payload: { requestId: "req-range", error: { code: "invalid_range" } },
+        },
+      ]);
+    });
+
+    test("answers a stale expected revision with file_changed and the new revision, no frames", async () => {
+      const cwd = makeDir("workspace-files-range-changed-");
+      writeFileSync(join(cwd, "data.bin"), "0123456789");
+      const { subsystem, emitted, binary } = makeSubsystem({ hasBinaryChannel: true });
+      await subsystem.handleFileReadRangeRequest(range(cwd));
+      const first = emitted[0];
+      if (first?.type !== "fs.file.read_range.response") throw new Error("expected a response");
+      emitted.length = 0;
+      binary.length = 0;
+
+      writeFileSync(join(cwd, "data.bin"), "0123456789abcdef");
+      await subsystem.handleFileReadRangeRequest(
+        range(cwd, { expectedRevision: first.payload.revision }),
+      );
+
+      expect(binary).toEqual([]);
+      expect(emitted).toMatchObject([
+        {
+          type: "fs.file.read_range.response",
+          payload: { size: 16, error: { code: "file_changed" } },
+        },
+      ]);
+      const changed = emitted[0];
+      if (changed?.type !== "fs.file.read_range.response") throw new Error("expected a response");
+      expect(changed.payload.revision).toEqual(expect.any(String));
+      expect(changed.payload.revision).not.toBe(first.payload.revision);
+    });
+
+    test("answers a missing file with not_found", async () => {
+      const cwd = makeDir("workspace-files-range-missing-");
+      const { subsystem, emitted, binary } = makeSubsystem({ hasBinaryChannel: true });
+
+      await subsystem.handleFileReadRangeRequest(range(cwd, { path: "gone.bin" }));
+
+      expect(binary).toEqual([]);
+      expect(emitted).toEqual([
+        {
+          type: "fs.file.read_range.response",
+          payload: { requestId: "req-range", error: { code: "not_found" } },
+        },
+      ]);
+    });
+
+    test("refuses a path outside the workspace", async () => {
+      const cwd = makeDir("workspace-files-range-outside-");
+      const { subsystem, emitted } = makeSubsystem({ hasBinaryChannel: true });
+
+      await subsystem.handleFileReadRangeRequest(range(cwd, { path: "../outside.bin" }));
+
+      expect(emitted).toMatchObject([
+        {
+          type: "fs.file.read_range.response",
+          payload: {
+            error: { code: "read_failed", message: "Access outside of workspace is not allowed" },
+          },
+        },
+      ]);
+    });
+
+    test("refuses an empty cwd and a connection without a binary channel", async () => {
+      const cwd = makeDir("workspace-files-range-channel-");
+      writeFileSync(join(cwd, "data.bin"), "0123456789");
+      const { subsystem, emitted, binary } = makeSubsystem({ hasBinaryChannel: false });
+
+      await subsystem.handleFileReadRangeRequest(range("  "));
+      await subsystem.handleFileReadRangeRequest(range(cwd));
+
+      expect(binary).toEqual([]);
+      expect(emitted).toMatchObject([
+        { payload: { error: { code: "invalid_request" } } },
+        { payload: { error: { code: "binary_unavailable" } } },
+      ]);
+    });
+  });
+
   test("rejects an empty file-explorer cwd with an error envelope", async () => {
     const { subsystem, emitted } = makeSubsystem();
 
@@ -859,6 +1058,31 @@ describe("WorkspaceFilesSession daemon state", () => {
     expect(binary).toEqual([]);
     expect(emitted).toMatchObject([
       { type: "file_explorer_response", payload: { file: null, error: DENIED } },
+    ]);
+  });
+
+  test("refuses to read a range of daemon secrets", async () => {
+    const machine = makeMachine();
+    const { subsystem, emitted, binary } = makeSubsystem({
+      paseoHome: machine.home,
+      hasBinaryChannel: true,
+    });
+
+    await subsystem.handleFileReadRangeRequest({
+      type: "fs.file.read_range.request",
+      cwd: machine.root,
+      path: "project/credential-link",
+      offset: 0,
+      length: 64,
+      requestId: "req-range",
+    });
+
+    expect(binary).toEqual([]);
+    expect(emitted).toMatchObject([
+      {
+        type: "fs.file.read_range.response",
+        payload: { error: { code: "read_failed", message: DENIED } },
+      },
     ]);
   });
 

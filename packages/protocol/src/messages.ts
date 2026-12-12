@@ -3440,6 +3440,18 @@ export const FileWriteRequestSchema = z.object({
   requestId: z.string(),
 });
 
+export const FileReadRangeRequestSchema = z.object({
+  type: z.literal("fs.file.read_range.request"),
+  cwd: z.string(),
+  path: z.string(),
+  // The daemon enforces the integer and size limits and answers with `invalid_range`, so a bad
+  // value gets a response instead of being dropped as a malformed message.
+  offset: z.number(),
+  length: z.number(),
+  expectedRevision: z.string().optional(),
+  requestId: z.string(),
+});
+
 export const FileEntryCreateRequestSchema = z.object({
   type: z.literal("fs.entry.create.request"),
   cwd: z.string(),
@@ -4098,6 +4110,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   FileSubscribeRequestSchema,
   FileUnsubscribeRequestSchema,
   FileWriteRequestSchema,
+  FileReadRangeRequestSchema,
   FileEntryCreateRequestSchema,
   FileEntryRenameRequestSchema,
   FileEntryDuplicateRequestSchema,
@@ -4497,6 +4510,8 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceFileEditing: z.boolean().optional(),
         // COMPAT(fileByteWrites): added in v0.13.0, remove gate after 2027-04-20.
         fileByteWrites: z.boolean().optional(),
+        // COMPAT(fileReadRange): added in v0.21.0, remove gate after 2027-06-12.
+        fileReadRange: z.boolean().optional(),
         // COMPAT(providerUsageList): added in v0.1.98, drop the gate when daemon floor >= v0.1.98.
         providerUsageList: z.boolean().optional(),
         // COMPAT(agentDetach): added in v0.1.98, remove gate after 2026-12-19 once daemon floor >= v0.1.98.
@@ -7219,6 +7234,21 @@ export const FileWriteResponseSchema = z.object({
   }),
 });
 
+// The bytes of a successful range arrive before this response, as file-transfer frames with the
+// same `requestId`. A failed range sends only this response. `size`, `modifiedAt` and `revision`
+// describe the file when the daemon could stat it; `file_changed` carries the new revision.
+// `error.code` is an open string so a later daemon can add codes an older app still parses.
+export const FileReadRangeResponseSchema = z.object({
+  type: z.literal("fs.file.read_range.response"),
+  payload: z.object({
+    requestId: z.string(),
+    size: z.number().optional(),
+    modifiedAt: z.string().optional(),
+    revision: z.string().optional(),
+    error: z.object({ code: z.string(), message: z.string().optional() }).nullable(),
+  }),
+});
+
 export const FileEntryCreateResponseSchema = z.object({
   type: z.literal("fs.entry.create.response"),
   payload: z.object({
@@ -8541,6 +8571,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   FileSubscribeResponseSchema,
   FileUnsubscribeResponseSchema,
   FileWriteResponseSchema,
+  FileReadRangeResponseSchema,
   FileEntryCreateResponseSchema,
   FileEntryRenameResponseSchema,
   FileEntryDuplicateResponseSchema,
@@ -9053,6 +9084,8 @@ export type FileUnsubscribeRequest = z.infer<typeof FileUnsubscribeRequestSchema
 export type FileUnsubscribeResponse = z.infer<typeof FileUnsubscribeResponseSchema>;
 export type FileWriteRequest = z.infer<typeof FileWriteRequestSchema>;
 export type FileWriteResponse = z.infer<typeof FileWriteResponseSchema>;
+export type FileReadRangeRequest = z.infer<typeof FileReadRangeRequestSchema>;
+export type FileReadRangeResponse = z.infer<typeof FileReadRangeResponseSchema>;
 export type FileEntryCreateRequest = z.infer<typeof FileEntryCreateRequestSchema>;
 export type FileEntryCreateResponse = z.infer<typeof FileEntryCreateResponseSchema>;
 export type FileEntryRenameRequest = z.infer<typeof FileEntryRenameRequestSchema>;

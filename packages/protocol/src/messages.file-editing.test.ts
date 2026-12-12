@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
+  FileReadRangeRequestSchema,
+  FileReadRangeResponseSchema,
   FileSubscribeRequestSchema,
   FileSubscribeResponseSchema,
   FileUnsubscribeRequestSchema,
@@ -93,5 +95,62 @@ describe("workspace file editing messages", () => {
         },
       }).payload.result.status,
     ).toBe("conflict");
+  });
+
+  test("parses range requests and responses, with the capability optional", () => {
+    expect(
+      FileReadRangeRequestSchema.parse({
+        type: "fs.file.read_range.request",
+        cwd: "/workspace",
+        path: "big.log",
+        offset: 1024,
+        length: 4096,
+        requestId: "request-1",
+      }).expectedRevision,
+    ).toBeUndefined();
+    expect(
+      FileReadRangeRequestSchema.parse({
+        type: "fs.file.read_range.request",
+        cwd: "/workspace",
+        path: "big.log",
+        offset: 0,
+        length: 1,
+        expectedRevision: "1:2:3:4",
+        requestId: "request-2",
+      }).expectedRevision,
+    ).toBe("1:2:3:4");
+    expect(
+      FileReadRangeResponseSchema.parse({
+        type: "fs.file.read_range.response",
+        payload: {
+          requestId: "request-1",
+          size: 9000,
+          modifiedAt: "2026-12-12T00:00:00.000Z",
+          revision: "1:2:3:4",
+          error: null,
+        },
+      }).payload.error,
+    ).toBeNull();
+    // A code this app does not know still parses, so a later daemon can add codes.
+    expect(
+      FileReadRangeResponseSchema.parse({
+        type: "fs.file.read_range.response",
+        payload: { requestId: "request-1", error: { code: "a_later_code" } },
+      }).payload.error?.code,
+    ).toBe("a_later_code");
+    expect(
+      ServerInfoStatusPayloadSchema.parse({
+        status: "server_info",
+        serverId: "server-1",
+        features: { fileReadRange: true },
+      }).features?.fileReadRange,
+    ).toBe(true);
+    expect(
+      ServerInfoStatusPayloadSchema.parse({
+        status: "server_info",
+        serverId: "server-1",
+        features: {},
+      }).features?.fileReadRange,
+    ).toBeUndefined();
   });
 });
