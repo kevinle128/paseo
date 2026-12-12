@@ -2544,6 +2544,7 @@ export const fr: TranslationResources = {
           html: "HTML",
           image: "Image",
           pdf: "PDF",
+          audio: "Audio",
           source: "Source",
         },
       },
@@ -2572,6 +2573,15 @@ export const fr: TranslationResources = {
           timeout: "L'aperçu a pris trop de temps",
           engineStopped: "L'aperçu s'est arrêté de façon inattendue",
           engineUnreadable: "Impossible de charger le moteur d'aperçu",
+          audioUnsupported: "Ce format audio ne peut pas être lu ici",
+          audioLoadFailed: "Impossible de charger l'audio",
+        },
+        audio: {
+          play: "Lecture",
+          pause: "Pause",
+          loading: "Chargement…",
+          back15: "Reculer de 15 secondes",
+          forward15: "Avancer de 15 secondes",
         },
       },
       editor: {

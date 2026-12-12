@@ -2487,6 +2487,7 @@ export const ar: TranslationResources = {
           html: "HTML",
           image: "صورة",
           pdf: "PDF",
+          audio: "الصوت",
           source: "المصدر",
         },
       },
@@ -2515,6 +2516,15 @@ export const ar: TranslationResources = {
           timeout: "استغرقت المعاينة وقتًا طويلًا",
           engineStopped: "توقفت المعاينة بشكل غير متوقع",
           engineUnreadable: "تعذر تحميل محرك المعاينة",
+          audioUnsupported: "لا يمكن تشغيل تنسيق الصوت هذا هنا",
+          audioLoadFailed: "تعذر تحميل الملف الصوتي",
+        },
+        audio: {
+          play: "تشغيل",
+          pause: "إيقاف مؤقت",
+          loading: "جارٍ التحميل…",
+          back15: "رجوع 15 ثانية",
+          forward15: "تقدم 15 ثانية",
         },
       },
       editor: {

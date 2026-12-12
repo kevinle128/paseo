@@ -2520,6 +2520,7 @@ export const viVN: TranslationResources = {
           html: "HTML",
           image: "Ảnh",
           pdf: "PDF",
+          audio: "Âm thanh",
           source: "Mã nguồn",
         },
       },
@@ -2548,6 +2549,15 @@ export const viVN: TranslationResources = {
           timeout: "Xem trước mất quá nhiều thời gian",
           engineStopped: "Xem trước dừng đột ngột",
           engineUnreadable: "Không thể tải công cụ xem trước",
+          audioUnsupported: "Không thể phát định dạng âm thanh này tại đây",
+          audioLoadFailed: "Không thể tải âm thanh",
+        },
+        audio: {
+          play: "Phát",
+          pause: "Tạm dừng",
+          loading: "Đang tải…",
+          back15: "Lùi 15 giây",
+          forward15: "Tiến 15 giây",
         },
       },
       editor: {

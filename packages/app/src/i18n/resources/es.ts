@@ -2547,6 +2547,7 @@ export const es: TranslationResources = {
           html: "HTML",
           image: "Imagen",
           pdf: "PDF",
+          audio: "Audio",
           source: "Código fuente",
         },
       },
@@ -2575,6 +2576,15 @@ export const es: TranslationResources = {
           timeout: "La vista previa tardó demasiado",
           engineStopped: "La vista previa se detuvo inesperadamente",
           engineUnreadable: "No se pudo cargar el motor de vista previa",
+          audioUnsupported: "Este formato de audio no se puede reproducir aquí",
+          audioLoadFailed: "No se pudo cargar el audio",
+        },
+        audio: {
+          play: "Reproducir",
+          pause: "Pausar",
+          loading: "Cargando…",
+          back15: "Retroceder 15 segundos",
+          forward15: "Avanzar 15 segundos",
         },
       },
       editor: {

@@ -22,10 +22,26 @@ export class InMemoryFileSession implements FileSession {
   private revision = 0;
   private urlCount = 0;
   private nextWriteError: string | null = null;
+  private nextReadError: string | null = null;
+  private nextReadGate: Promise<void> | null = null;
 
   /** The next write reports this error instead of writing. */
   failNextWrite(error: string): void {
     this.nextWriteError = error;
+  }
+
+  /** The next read rejects with this error instead of returning the file. */
+  failNextRead(error: string): void {
+    this.nextReadError = error;
+  }
+
+  /** Holds the next read until the returned function is called. */
+  deferNextRead(): () => void {
+    let release!: () => void;
+    this.nextReadGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return release;
   }
 
   /** Writes the file as another program would. */
@@ -61,7 +77,15 @@ export class InMemoryFileSession implements FileSession {
   }
 
   async read(target: FileTarget): Promise<FileContents> {
+    const gate = this.nextReadGate;
+    this.nextReadGate = null;
     const file = this.files.get(target.path);
+    if (this.nextReadError) {
+      const error = this.nextReadError;
+      this.nextReadError = null;
+      throw new Error(error);
+    }
+    if (gate) await gate;
     if (!file) throw new Error("File not found");
     return { bytes: file.bytes, ...version(file) };
   }

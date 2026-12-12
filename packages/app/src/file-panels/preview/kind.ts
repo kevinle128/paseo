@@ -83,6 +83,11 @@ const AUDIO_MIME_TYPE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
   [".weba", "audio/webm"],
 ]);
 
+/** Lower-case audio extensions without the dot, in table order. */
+export const AUDIO_PREVIEW_EXTENSIONS: readonly string[] = [
+  ...AUDIO_MIME_TYPE_BY_EXTENSION.keys(),
+].map((extension) => extension.slice(1));
+
 const BROWSER_MIME_TYPE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
   [".htm", "text/html"],
   [".html", "text/html"],

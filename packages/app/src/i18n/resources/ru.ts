@@ -2529,6 +2529,7 @@ export const ru: TranslationResources = {
           html: "HTML",
           image: "Изображение",
           pdf: "PDF",
+          audio: "Аудио",
           source: "Исходный текст",
         },
       },
@@ -2557,6 +2558,15 @@ export const ru: TranslationResources = {
           timeout: "Предварительный просмотр занял слишком много времени",
           engineStopped: "Предварительный просмотр неожиданно остановился",
           engineUnreadable: "Не удалось загрузить модуль предварительного просмотра",
+          audioUnsupported: "Этот аудиоформат нельзя воспроизвести здесь",
+          audioLoadFailed: "Не удалось загрузить аудио",
+        },
+        audio: {
+          play: "Воспроизвести",
+          pause: "Пауза",
+          loading: "Загрузка…",
+          back15: "Назад на 15 секунд",
+          forward15: "Вперёд на 15 секунд",
         },
       },
       editor: {

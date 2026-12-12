@@ -2519,6 +2519,7 @@ export const en = {
           html: "HTML",
           image: "Image",
           pdf: "PDF",
+          audio: "Audio",
           source: "Source",
         },
       },
@@ -2547,6 +2548,15 @@ export const en = {
           timeout: "The preview took too long",
           engineStopped: "The preview stopped unexpectedly",
           engineUnreadable: "The preview engine could not be loaded",
+          audioUnsupported: "This audio format can't be played here",
+          audioLoadFailed: "Unable to load audio",
+        },
+        audio: {
+          play: "Play",
+          pause: "Pause",
+          loading: "Loading…",
+          back15: "Back 15 seconds",
+          forward15: "Forward 15 seconds",
         },
       },
       editor: {

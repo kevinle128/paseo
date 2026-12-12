@@ -21,6 +21,7 @@ describe("previewByteLimit", () => {
   it("has no cap for kinds the browser loads by URL", () => {
     expect(previewByteLimit("image")).toBeNull();
     expect(previewByteLimit("pdf")).toBeNull();
+    expect(previewByteLimit("audio")).toBeNull();
   });
 });
 

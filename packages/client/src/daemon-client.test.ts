@@ -7,6 +7,7 @@ import {
   DaemonConnectionError,
   DaemonHelloRejectedError,
   getDaemonAuthFailureReason,
+  FileBytesUnavailableError,
   getDaemonHelloRejection,
   normalizeHelloRejection,
   supportsUsageReports,
@@ -4448,6 +4449,7 @@ test("readFile fails when the daemon sends no bytes for a binary file", async ()
 
   expect(result.status).toBe("rejected");
   if (result.status === "rejected") {
+    expect(result.error).toBeInstanceOf(FileBytesUnavailableError);
     expect(String(result.error)).toContain("report.docx");
   }
 });

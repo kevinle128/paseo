@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /**
  * The file a file panel shows. Stable for the life of the tab's target. The stat fields hold the
@@ -19,9 +19,9 @@ export interface PluginFile {
   readBytes(): Promise<Uint8Array>;
   /**
    * A local URL of the file's current bytes, for `DocumentFrame` and images. Paseo owns it: it stays
-   * valid until a URL of a newer version resolves or the tab closes.
+   * valid until a URL of a newer version or a refreshed URL resolves, or the tab closes.
    */
-  url(): Promise<string>;
+  url(options?: PluginFileUrlOptions): Promise<string>;
   /**
    * Writes the file if it has not changed since this handle last read or wrote it. Otherwise
    * rejects with `PluginFileConflictError`; `force: true` writes anyway. Rejects with
@@ -35,6 +35,11 @@ export interface PluginFile {
    * unsubscribe function.
    */
   watch(listener: (event: PluginFileEvent) => void): () => void;
+}
+
+export interface PluginFileUrlOptions {
+  /** Read the file again and make a new URL, also when the version is unchanged. */
+  refresh?: boolean;
 }
 
 export interface PluginFileWriteOptions {
@@ -95,10 +100,14 @@ export function useFileBytes(file: PluginFile): PluginFileBytesState {
 
 /**
  * A local URL of the file, replaced when it changes on disk. A deleted file is an error holding a
- * `PluginFileDeletedError`.
+ * `PluginFileDeletedError`. Raising `refreshKey` reads the file again and makes a new URL, and the state is
+ * `loading` until that read settles.
  */
-export function useFileUrl(file: PluginFile): PluginFileUrlState {
-  const state = useFileRead(file, "url");
+export function useFileUrl(
+  file: PluginFile,
+  options?: { refreshKey?: number },
+): PluginFileUrlState {
+  const state = useFileRead(file, "url", options?.refreshKey ?? 0);
   return state.status === "ready" ? { status: "ready", url: state.value as string } : state;
 }
 
@@ -108,22 +117,31 @@ type FileReadState =
   | { status: "ready"; value: string | Uint8Array }
   | { status: "error"; error: Error };
 
-function useFileRead(file: PluginFile, read: FileRead): FileReadState {
-  const [state, setState] = useState<{ file: PluginFile; read: FileRead; state: FileReadState }>(
-    () => ({ file, read, state: { status: "loading" } }),
-  );
+function useFileRead(file: PluginFile, read: FileRead, refreshKey = 0): FileReadState {
+  const [state, setState] = useState<{
+    file: PluginFile;
+    read: FileRead;
+    refreshKey: number;
+    state: FileReadState;
+  }>(() => ({ file, read, refreshKey, state: { status: "loading" } }));
+  // The key the last effect ran with; a different key on the next run is a refresh request.
+  const lastRefreshKey = useRef(refreshKey);
   useEffect(() => {
     let generation = 0;
     let active = true;
+    let refresh = lastRefreshKey.current !== refreshKey;
+    lastRefreshKey.current = refreshKey;
     const load = async () => {
       const current = ++generation;
+      const refreshing = refresh;
+      refresh = false;
       let next: FileReadState;
       try {
-        next = { status: "ready", value: await readFile(file, read) };
+        next = { status: "ready", value: await readFile(file, read, refreshing) };
       } catch (error) {
         next = { status: "error", error: asError(error) };
       }
-      if (active && current === generation) setState({ file, read, state: next });
+      if (active && current === generation) setState({ file, read, refreshKey, state: next });
     };
     void load();
     const unwatch = file.watch((event) => {
@@ -135,6 +153,7 @@ function useFileRead(file: PluginFile, read: FileRead): FileReadState {
       setState({
         file,
         read,
+        refreshKey,
         state: { status: "error", error: new PluginFileDeletedError() },
       });
     });
@@ -142,14 +161,21 @@ function useFileRead(file: PluginFile, read: FileRead): FileReadState {
       active = false;
       unwatch();
     };
-  }, [file, read]);
-  return state.file === file && state.read === read ? state.state : { status: "loading" };
+  }, [file, read, refreshKey]);
+  // A new refresh key shows Loading until the read it asked for settles, so a retry never leaves
+  // the previous error or URL on screen.
+  const current = state.file === file && state.read === read && state.refreshKey === refreshKey;
+  return current ? state.state : { status: "loading" };
 }
 
-function readFile(file: PluginFile, read: FileRead): Promise<string | Uint8Array> {
+function readFile(
+  file: PluginFile,
+  read: FileRead,
+  refresh: boolean,
+): Promise<string | Uint8Array> {
   if (read === "text") return file.readText();
   if (read === "bytes") return file.readBytes();
-  return file.url();
+  return file.url(refresh ? { refresh: true } : undefined);
 }
 
 function asError(error: unknown): Error {

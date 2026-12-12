@@ -2100,30 +2100,32 @@ export default function contribute(client: PluginClientContext) {
 
 Paseo 在知道文件存在及其大小后就会挂载你的面板，不会先读取文件。`file` 对象保持不变，它的 stat 字段保存 Paseo 已知的最新版本。请在渲染时读取这些字段；它们变化时不会重新渲染你的面板。面板要通过 `watch` 监听器，或 `useFileText`、`useFileBytes`、`useFileUrl` 引起的重新渲染，得知它们已变化：
 
-| 成员                             | 含义                                                                          |
-| -------------------------------- | ----------------------------------------------------------------------------- |
-| `path`、`name`、`extension`      | 主机上的绝对路径、basename，以及不带点的小写扩展名（没有时为 `""`）。         |
-| `size`、`modifiedAt`、`mimeType` | 以字节计的大小、修改时间戳，以及主机报告的 MIME 类型。                        |
-| `readText()`                     | 以 UTF-8 读取文件。字节顺序标记（BOM）会被去掉，并由 `writeText` 写回。       |
-| `readBytes()`                    | 读取文件的字节。                                                              |
-| `url()`                          | 当前字节的本地 `blob:`（Web）或 `file:`（原生）URL，供 `DocumentFrame` 使用。 |
-| `writeText(text, options?)`      | 如果文件在磁盘上自该句柄上次读取或写入后没有变化，则以 UTF-8 写入文本。       |
-| `writeBytes(bytes, options?)`    | 与上面相同，但写入字节。                                                      |
-| `watch(listener)`                | 用 `PluginFileEvent` 调用 `listener(event)`；返回取消订阅函数。               |
+| 成员                             | 含义                                                                                                                             |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `path`、`name`、`extension`      | 主机上的绝对路径、basename，以及不带点的小写扩展名（没有时为 `""`）。                                                            |
+| `size`、`modifiedAt`、`mimeType` | 以字节计的大小、修改时间戳，以及主机报告的 MIME 类型。                                                                           |
+| `readText()`                     | 以 UTF-8 读取文件。字节顺序标记（BOM）会被去掉，并由 `writeText` 写回。                                                          |
+| `readBytes()`                    | 读取文件的字节。                                                                                                                 |
+| `url(options?)`                  | 当前字节的本地 `blob:`（Web）或 `file:`（原生）URL，供 `DocumentFrame` 使用。传入 `{ refresh: true }` 会重新读取并生成新的 URL。 |
+| `writeText(text, options?)`      | 如果文件在磁盘上自该句柄上次读取或写入后没有变化，则以 UTF-8 写入文本。                                                          |
+| `writeBytes(bytes, options?)`    | 与上面相同，但写入字节。                                                                                                         |
+| `watch(listener)`                | 用 `PluginFileEvent` 调用 `listener(event)`；返回取消订阅函数。                                                                  |
 
 `PluginFileEvent` 是 `{ type: "changed" }` 或 `{ type: "deleted" }`。请根据 `type` 分支处理；以后的版本可能会增加字段。文件被删除时，你的面板保持挂载。`watch` 会在一次读取确认文件已不存在后报告 `{ type: "deleted" }`，因此某个程序删除文件后又写回时，只会报告 `{ type: "changed" }`。被删除的文件重新出现时，会报告 `{ type: "changed" }`。
 
-如果文件在该句柄上次读取或写入后在磁盘上发生了变化，写入会以 `PluginFileConflictError` reject。传入 `{ force: true }` 可以强制写入。文件已不存在时，无论是否传入 `force`，写入都会以 `PluginFileDeletedError` reject。句柄自己的写入不会通知它的监听器。`url()` 返回的 URL 由 Paseo 管理：在更新版本的 URL 解析完成或标签页关闭之前，它一直有效。不要用 `file.path` 拼接 daemon URL；daemon 在远程时，本地 URL 同样可用。
+如果文件在该句柄上次读取或写入后在磁盘上发生了变化，写入会以 `PluginFileConflictError` reject。传入 `{ force: true }` 可以强制写入。文件已不存在时，无论是否传入 `force`，写入都会以 `PluginFileDeletedError` reject。句柄自己的写入不会通知它的监听器。`url()` 返回的 URL 由 Paseo 管理：在更新版本的 URL 或刷新后的 URL 解析完成，或标签页关闭之前，它一直有效。不要用 `file.path` 拼接 daemon URL；daemon 在远程时，本地 URL 同样可用。
 
 ### 读取文件 {#read-the-file}
 
 大多数面板通过 hook 读取文件。每个 hook 在挂载时读取，在文件于磁盘上变化时重新读取，并在重新读取期间保留当前值：
 
-| Hook                 | 就绪状态                                 |
-| -------------------- | ---------------------------------------- |
-| `useFileText(file)`  | `{ status: "ready", text: string }`      |
-| `useFileBytes(file)` | `{ status: "ready", bytes: Uint8Array }` |
-| `useFileUrl(file)`   | `{ status: "ready", url: string }`       |
+| Hook                         | 就绪状态                                                                               |
+| ---------------------------- | -------------------------------------------------------------------------------------- |
+| `useFileText(file)`          | `{ status: "ready", text: string }`                                                    |
+| `useFileBytes(file)`         | `{ status: "ready", bytes: Uint8Array }`                                               |
+| `useFileUrl(file, options?)` | `{ status: "ready", url: string }`；提高 `options.refreshKey` 会重新读取并生成新的 URL |
+
+`url({ refresh: true })` 和 `useFileUrl` 的 `refreshKey` 会重新读取文件并生成新的 URL；在读取完成前，Hook 的状态是 `{ status: "loading" }`。**需要比 0.20.2 更新的 Paseo 应用**；较旧的应用会忽略这两个选项，并返回缓存的 URL。
 
 在第一次读取之前，每个 hook 还会返回 `{ status: "loading" }`；读取失败时返回 `{ status: "error", error }`。文件已删除时，`error` 是 `PluginFileDeletedError`。在内容显示到屏幕上之前，请显示 `@getpaseo/plugin/client/ui` 中的 `Loading`；它会填满面板，所以可以把它渲染在仍在布局的内容之上。
 

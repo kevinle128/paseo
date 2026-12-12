@@ -2570,16 +2570,16 @@ Paseo mounts your panel once it knows the file exists and its size, without read
 rendering; changing them does not re-render your panel. A `watch` listener, or a re-render from
 `useFileText`, `useFileBytes`, or `useFileUrl`, is how your panel learns they changed:
 
-| Member                           | Meaning                                                                                     |
-| -------------------------------- | ------------------------------------------------------------------------------------------- |
-| `path`, `name`, `extension`      | Absolute path on the host, basename, and lowercase extension without the dot (or `""`).     |
-| `size`, `modifiedAt`, `mimeType` | Size in bytes, modification timestamp, and host-reported MIME type.                         |
-| `readText()`                     | Reads the file as UTF-8. A byte order mark is dropped and written back by `writeText`.      |
-| `readBytes()`                    | Reads the file's bytes.                                                                     |
-| `url()`                          | A local `blob:` (web) or `file:` (native) URL of the current bytes, for `DocumentFrame`.    |
-| `writeText(text, options?)`      | Writes UTF-8 text if the file has not changed on disk since this handle last read or wrote. |
-| `writeBytes(bytes, options?)`    | The same for bytes.                                                                         |
-| `watch(listener)`                | Calls `listener(event)` with a `PluginFileEvent`; returns the unsubscribe function.         |
+| Member                           | Meaning                                                                                                                                       |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`, `name`, `extension`      | Absolute path on the host, basename, and lowercase extension without the dot (or `""`).                                                       |
+| `size`, `modifiedAt`, `mimeType` | Size in bytes, modification timestamp, and host-reported MIME type.                                                                           |
+| `readText()`                     | Reads the file as UTF-8. A byte order mark is dropped and written back by `writeText`.                                                        |
+| `readBytes()`                    | Reads the file's bytes.                                                                                                                       |
+| `url(options?)`                  | A local `blob:` (web) or `file:` (native) URL of the current bytes, for `DocumentFrame`. `{ refresh: true }` reads again and makes a new URL. |
+| `writeText(text, options?)`      | Writes UTF-8 text if the file has not changed on disk since this handle last read or wrote.                                                   |
+| `writeBytes(bytes, options?)`    | The same for bytes.                                                                                                                           |
+| `watch(listener)`                | Calls `listener(event)` with a `PluginFileEvent`; returns the unsubscribe function.                                                           |
 
 A `PluginFileEvent` is `{ type: "changed" }` or `{ type: "deleted" }`. Switch on `type`; later
 versions may add fields. Your panel stays mounted when the file is deleted. `watch` reports
@@ -2591,7 +2591,7 @@ A write rejects with `PluginFileConflictError` when the file changed on disk aft
 last read or write. Pass `{ force: true }` to write anyway. A write rejects with
 `PluginFileDeletedError` when the file is gone, with or without `force`. The handle's own writes do not notify
 its watchers. Paseo owns the URL from `url()`: it stays valid until a URL for a newer version
-resolves or the tab closes. Do not build daemon URLs from `file.path`; local URLs also work when
+or a refreshed URL resolves, or the tab closes. Do not build daemon URLs from `file.path`; local URLs also work when
 the daemon is remote.
 
 ### Read the file
@@ -2599,11 +2599,15 @@ the daemon is remote.
 Most panels read through a hook. Each hook reads when mounted, re-reads when the file changes on
 disk, and keeps the current value during a re-read:
 
-| Hook                 | Ready state                              |
-| -------------------- | ---------------------------------------- |
-| `useFileText(file)`  | `{ status: "ready", text: string }`      |
-| `useFileBytes(file)` | `{ status: "ready", bytes: Uint8Array }` |
-| `useFileUrl(file)`   | `{ status: "ready", url: string }`       |
+| Hook                         | Ready state                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------ |
+| `useFileText(file)`          | `{ status: "ready", text: string }`                                                              |
+| `useFileBytes(file)`         | `{ status: "ready", bytes: Uint8Array }`                                                         |
+| `useFileUrl(file, options?)` | `{ status: "ready", url: string }`; raising `options.refreshKey` reads again and makes a new URL |
+
+`url({ refresh: true })` and `useFileUrl`'s `refreshKey` read the file again and make a new URL;
+the hook shows `{ status: "loading" }` until that read settles. Requires a Paseo app newer than
+0.20.2; older apps ignore both options and return the cached URL.
 
 Each also returns `{ status: "loading" }` before the first read and `{ status: "error", error }`
 when a read fails. For a deleted file, `error` is a `PluginFileDeletedError`. Show `Loading` from `@getpaseo/plugin/client/ui` until

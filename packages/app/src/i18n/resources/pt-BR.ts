@@ -2529,6 +2529,7 @@ export const ptBR: TranslationResources = {
           html: "HTML",
           image: "Imagem",
           pdf: "PDF",
+          audio: "Áudio",
           source: "Fonte",
         },
       },
@@ -2557,6 +2558,15 @@ export const ptBR: TranslationResources = {
           timeout: "A prévia demorou demais",
           engineStopped: "A prévia parou inesperadamente",
           engineUnreadable: "Não foi possível carregar o mecanismo de prévia",
+          audioUnsupported: "Este formato de áudio não pode ser reproduzido aqui",
+          audioLoadFailed: "Não foi possível carregar o áudio",
+        },
+        audio: {
+          play: "Reproduzir",
+          pause: "Pausar",
+          loading: "Carregando…",
+          back15: "Voltar 15 segundos",
+          forward15: "Avançar 15 segundos",
         },
       },
       editor: {
