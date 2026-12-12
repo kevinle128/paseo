@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { createInstance } from "i18next";
 import { describe, expect, it } from "vitest";
 import { ar } from "./resources/ar";
 import { en } from "./resources/en";
@@ -880,6 +881,24 @@ describe("translation resources", () => {
     expect(en.common.empty.noResults).toBe("No results found");
     expect(en.common.empty.noOptionsMatchSearch).toBe("No options match your search.");
     expect(en.panels.file.failedToLoadPreview).toBe("Failed to load file preview");
+  });
+
+  it("shows table counts in Russian and Arabic for every plural category, not in English", async () => {
+    const i18n = createInstance();
+    await i18n.init({
+      lng: "ru",
+      fallbackLng: "en",
+      resources: { en: { translation: en }, ru: { translation: ru }, ar: { translation: ar } },
+    });
+    const rows = (lng: string, count: number) =>
+      i18n.t("panels.file.preview.table.rows", { lng, count, formatted: String(count) });
+
+    expect([0, 1, 2, 5, 21].map((count) => rows("ru", count))).toEqual(
+      [0, 1, 2, 5, 21].map((count) => `Строк: ${count}`),
+    );
+    expect([0, 1, 2, 3, 11, 100].map((count) => rows("ar", count))).toEqual(
+      [0, 1, 2, 3, 11, 100].map((count) => `الصفوف: ${count}`),
+    );
   });
 
   it("includes remaining local wrapper keys for the Batch 4W migration", () => {

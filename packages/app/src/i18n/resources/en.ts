@@ -2522,6 +2522,7 @@ export const en = {
           audio: "Audio",
           video: "Video",
           source: "Source",
+          table: "Table",
         },
       },
       directoryMissing: "Workspace directory not found.",
@@ -2552,6 +2553,24 @@ export const en = {
           audioUnsupported: "This audio format can't be played here",
           audioLoadFailed: "Unable to load audio",
           videoUnplayable: "This video can't be played on this device",
+          textBinary: "This file contains binary data.",
+          textLineTooLong: "A line or record exceeds the 1 MB preview limit.",
+          textTooManyRows: "Text previews support up to 5 million rows.",
+        },
+        table: {
+          rows: "{{formatted}} rows",
+          rows_one: "{{formatted}} row",
+          rows_other: "{{formatted}} rows",
+          columns: "{{formatted}} columns",
+          columns_one: "{{formatted}} column",
+          columns_other: "{{formatted}} columns",
+          lines: "{{formatted}} lines",
+          lines_one: "{{formatted}} line",
+          lines_other: "{{formatted}} lines",
+          columnsLimited: "Showing the first 1,024 columns. Source shows every column.",
+          empty: "This file is empty.",
+          zeroBytes: "0 bytes",
+          limited: "Table limited to the first 100 rows and 30 columns. Source shows the rest.",
         },
         audio: {
           play: "Play",
@@ -4095,7 +4114,17 @@ type AgoPluralKey = `${"daysAgo" | "hoursAgo" | "minutesAgo"}_${PluralCategory}`
 
 // i18next plural categories differ by locale, so locale catalogs may add the
 // explicit v4 suffixes they need while retaining the canonical fallback keys.
+type TableCountPluralKey = `${"rows" | "columns" | "lines"}_${PluralCategory}`;
+
 export type TranslationResources = TranslationResourcesBase & {
+  panels: TranslationResourcesBase["panels"] & {
+    file: TranslationResourcesBase["panels"]["file"] & {
+      preview: TranslationResourcesBase["panels"]["file"]["preview"] & {
+        table: TranslationResourcesBase["panels"]["file"]["preview"]["table"] &
+          Partial<Record<TableCountPluralKey, string>>;
+      };
+    };
+  };
   providerUsage: TranslationResourcesBase["providerUsage"] & {
     duration: TranslationResourcesBase["providerUsage"]["duration"] &
       Partial<Record<DurationPluralKey, string>>;
