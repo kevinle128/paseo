@@ -1472,6 +1472,6 @@ export const pluginGallery = {
         title: "Plugin liên quan",
       },
     },
-    missing: "Plugin này chưa được cài hoặc chưa được liệt kê.",
+    missing: "Plugin này chưa được cài và cũng không có trong danh mục.",
   },
 } as const;

@@ -3,7 +3,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAllByRole } from "@testing-library/dom";
 import { i18n as testI18n } from "@/i18n/i18next";
-import { viVN } from "@/i18n/resources/vi-VN";
 import { DEFAULT_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "@/stores/panel-store";
 import { SidebarProjectEmptyState } from "./empty-states";
 
@@ -83,8 +82,7 @@ describe("SidebarProjectEmptyState", () => {
     async (width) => {
       const card = await mountEmptyState("vi-VN", width);
       const labels = getAllByRole(card, "button").map((button) => button.textContent?.trim());
-      expect(labels).toEqual([viVN.sidebar.actions.addProject, viVN.importSession.title]);
-      expect(labels).not.toContain("Add project");
+      expect(labels).toEqual(["Thêm dự án", "Nhập phiên"]);
     },
   );
 
