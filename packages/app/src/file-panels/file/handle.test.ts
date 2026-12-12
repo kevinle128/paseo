@@ -549,6 +549,52 @@ describe("FileHandle bounded reads", () => {
     }
   });
 
+  it("never hands an older caller a URL that a later refresh released while its answer settled", async () => {
+    // The older call borrows the published URL, and a later refresh publishes in a later microtask
+    // turn while that answer settles; before the fix, some turns handed out the released URL.
+    // A refresh that resolves after the answer may release it, so the check reads the released
+    // URLs in the same turn the older call settles, through the handle's own settle step.
+    for (let ticks = 0; ticks < 8; ticks += 1) {
+      const { session, handle, file } = await openFile("12345");
+      const settling = handle as unknown as {
+        settleUrl: (request: number, ...rest: unknown[]) => string;
+      };
+      const settleUrl = settling.settleUrl.bind(handle);
+      let handedOut: { url: string; released: string[] } | null = null;
+      settling.settleUrl = (request, ...rest) => {
+        const url = settleUrl(request, ...rest);
+        if (request === 1) handedOut = { url, released: [...session.releasedUrls] };
+        return url;
+      };
+      const releaseOlder = session.holdCreateUrl();
+      const older = file.url().catch((error: unknown) => error);
+      await until(() => session.createUrlWaiting === 1);
+      const releaseRead = session.deferNextRead();
+      const controller = new AbortController();
+      const aborted = file.url({ refresh: true, signal: controller.signal }).catch(() => undefined);
+      await until(() => session.reads.length === 2);
+      releaseOlder();
+      await until(() => session.createdUrls.length === 1);
+      await settle();
+      await file.url({ refresh: true });
+      const releaseLatest = session.holdCreateUrl();
+      const latest = file.url({ refresh: true });
+      await until(() => session.createUrlWaiting === 1);
+      controller.abort();
+      releaseRead();
+      for (let tick = 0; tick < ticks; tick += 1) await Promise.resolve();
+      releaseLatest();
+      await Promise.all([aborted, latest]);
+
+      const answer = await older;
+      if (answer instanceof Error) throw answer;
+      expect(handedOut).not.toBeNull();
+      const { url, released } = handedOut as unknown as { url: string; released: string[] };
+      expect(url).toBe(answer);
+      expect(released).not.toContain(url);
+    }
+  });
+
   it("releases a URL made after its caller aborted, and keeps none of it", async () => {
     const { session, file } = await openFile("12345");
     const release = session.holdCreateUrl();

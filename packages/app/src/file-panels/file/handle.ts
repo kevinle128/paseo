@@ -468,7 +468,12 @@ export class FileHandle {
     if (!("own" in answer)) {
       this.assertOpen();
       if (signal?.aborted) throw abortReason(signal);
-      return answer.url;
+      // A later request may have published, and released the borrowed URL, while this answer
+      // settled: only the URL that is published now is live.
+      const published = this.currentUrl;
+      if (!published) throw new Error("The file tab was closed.");
+      assertWithinCap(published.size, options?.maxBytes);
+      return published.url;
     }
     const { own } = answer;
     if (this.disposed) {
