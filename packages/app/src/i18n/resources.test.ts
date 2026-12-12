@@ -9,6 +9,7 @@ import { ja } from "./resources/ja";
 import { ko } from "./resources/ko";
 import { ptBR } from "./resources/pt-BR";
 import { ru } from "./resources/ru";
+import { viVN } from "./resources/vi-VN";
 import { zhCN } from "./resources/zh-CN";
 
 function flattenKeys(value: unknown, prefix = ""): string[] {
@@ -176,6 +177,7 @@ describe("translation resources", () => {
     expect(canonicalKeys(ko)).toEqual(englishKeys);
     expect(canonicalKeys(ptBR)).toEqual(englishKeys);
     expect(canonicalKeys(ru)).toEqual(englishKeys);
+    expect(canonicalKeys(viVN)).toEqual(englishKeys);
     expect(canonicalKeys(zhCN)).toEqual(englishKeys);
   });
 
@@ -198,11 +200,12 @@ describe("translation resources", () => {
     expect(countMatchingEnglishStrings(ko)).toBeLessThan(maxFallbackStrings);
     expect(countMatchingEnglishStrings(ptBR)).toBeLessThan(maxFallbackStrings);
     expect(countMatchingEnglishStrings(ru)).toBeLessThan(maxFallbackStrings);
+    expect(countMatchingEnglishStrings(viVN)).toBeLessThan(maxFallbackStrings);
     expect(countMatchingEnglishStrings(zhCN)).toBeLessThan(maxFallbackStrings);
   });
 
   it("localizes the pull request empty state in every supported language", () => {
-    for (const resource of [ar, es, fr, ja, ko, ptBR, ru, zhCN]) {
+    for (const resource of [ar, es, fr, ja, ko, ptBR, ru, viVN, zhCN]) {
       expect(resource.panels.pullRequest.emptyTitle).not.toBe(en.panels.pullRequest.emptyTitle);
       expect(resource.panels.pullRequest.emptyDescription).not.toBe(
         en.panels.pullRequest.emptyDescription,
@@ -218,6 +221,7 @@ describe("translation resources", () => {
     expect(findInterpolationMismatches(ko)).toEqual([]);
     expect(findInterpolationMismatches(ptBR)).toEqual([]);
     expect(findInterpolationMismatches(ru)).toEqual([]);
+    expect(findInterpolationMismatches(viVN)).toEqual([]);
     expect(findInterpolationMismatches(zhCN)).toEqual([]);
   });
 
@@ -240,6 +244,7 @@ describe("translation resources", () => {
     expect(ko.modelSelector.modelCountPlural).toBe("모델 {{count}}개");
     expect(ptBR.modelSelector.modelCountPlural).toBe("{{count}} modelos");
     expect(ru.modelSelector.modelCountPlural).toBe("{{count}} моделей");
+    expect(viVN.modelSelector.modelCountPlural).toBe("{{count}} mô hình");
     expect(zhCN.modelSelector.modelCountPlural).toBe("{{count}} 个模型");
     expect(ar.settings.providers.models.many).toBe("{{count}} نماذج");
     expect(es.settings.providers.models.many).toBe("{{count}} modelos");
@@ -248,6 +253,21 @@ describe("translation resources", () => {
     expect(ptBR.settings.providers.models.many).toBe("{{count}} modelos");
     expect(ru.settings.providers.models.many).toBe("{{count}} моделей");
     expect(zhCN.settings.providers.models.many).toBe("{{count}} 个 Model");
+  });
+
+  it("keeps the Vietnamese term choices fixed across the catalog", () => {
+    const vietnamese = flattenStrings(viVN);
+    expect(viVN.common.actions.cancel).toBe("Hủy");
+    expect(viVN.agentControls.sheet.title).toBe("Cài đặt agent");
+    expect(viVN.settings.providers.installation.install).toBe("Cài");
+    expect(viVN.settings.providers.installation.installed).toBe("Đã cài");
+    expect(viVN.settings.host.skills.actions.uninstall).toBe("Gỡ cài");
+    expect(viVN.settings.appearance.theme.title).toBe("Giao diện");
+    expect(viVN.composer.voice.dictation).toBe(viVN.settings.voice.dictation.title);
+    const reservedForSettings = Object.entries(flattenStrings(en)).filter(
+      ([key, value]) => /install|option/i.test(value) && /cài đặt/i.test(vietnamese[key] ?? ""),
+    );
+    expect(reservedForSettings).toEqual([]);
   });
 
   it("preserves reviewed Korean status labels", () => {
@@ -304,7 +324,7 @@ describe("translation resources", () => {
 
   it("keeps pull request panel and sidebar status group labels translated", () => {
     expect(findUntranslatedPullRequestPanelLabels()).toEqual([]);
-    for (const resource of [ar, es, fr, ja, ko, ptBR, ru, zhCN]) {
+    for (const resource of [ar, es, fr, ja, ko, ptBR, ru, viVN, zhCN]) {
       const pr = resource.workspace.git.pr;
       const englishPr = en.workspace.git.pr;
       expect(pr.sections.activity).not.toBe(englishPr.sections.activity);

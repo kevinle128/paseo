@@ -3207,6 +3207,7 @@ export const en = {
           ko: "Korean",
           ptBR: "Brazilian Portuguese",
           ru: "Russian",
+          viVN: "Vietnamese",
           zhCN: "Simplified Chinese",
         },
       },

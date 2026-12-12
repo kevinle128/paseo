@@ -3120,6 +3120,7 @@ export const es: TranslationResources = {
           ko: "한국어",
           ptBR: "Português brasileiro",
           ru: "Русский",
+          viVN: "Tiếng Việt",
           zhCN: "中文",
         },
       },

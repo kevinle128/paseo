@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAllByRole } from "@testing-library/dom";
 import { i18n as testI18n } from "@/i18n/i18next";
+import { viVN } from "@/i18n/resources/vi-VN";
 import { DEFAULT_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "@/stores/panel-store";
 import { SidebarProjectEmptyState } from "./empty-states";
 
@@ -67,13 +68,23 @@ function expectActionsInsideCard(card: HTMLElement) {
 }
 
 describe("SidebarProjectEmptyState", () => {
-  const cases = ["en", "ru", "fr", "ja", "es", "pt-BR", "ar", "ko", "zh-CN"].flatMap((language) =>
-    [MIN_SIDEBAR_WIDTH, DEFAULT_SIDEBAR_WIDTH].map((width) => ({ language, width })),
+  const cases = ["en", "ru", "fr", "ja", "es", "pt-BR", "ar", "ko", "zh-CN", "vi-VN"].flatMap(
+    (language) => [MIN_SIDEBAR_WIDTH, DEFAULT_SIDEBAR_WIDTH].map((width) => ({ language, width })),
   );
   it.each(cases)(
     "keeps every action inside the card ($language, $width px sidebar)",
     async ({ language, width }) => {
       expectActionsInsideCard(await mountEmptyState(language, width));
+    },
+  );
+
+  it.each([MIN_SIDEBAR_WIDTH, DEFAULT_SIDEBAR_WIDTH])(
+    "renders the Vietnamese action labels, not an English fallback (%i px sidebar)",
+    async (width) => {
+      const card = await mountEmptyState("vi-VN", width);
+      const labels = getAllByRole(card, "button").map((button) => button.textContent?.trim());
+      expect(labels).toEqual([viVN.sidebar.actions.addProject, viVN.importSession.title]);
+      expect(labels).not.toContain("Add project");
     },
   );
 
