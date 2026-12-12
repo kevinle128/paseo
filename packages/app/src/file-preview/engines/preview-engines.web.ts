@@ -33,11 +33,14 @@ function addScript(src: string, type?: "module"): Promise<HTMLScriptElement> {
 }
 
 let hostPromise: Promise<PreviewEngineHost> | null = null;
+// The document's module map keeps a failed module fetch for its URL, so a retry asks for a new URL.
+let loaderAttempt = 0;
 
 export function ensurePreviewEngines(): Promise<PreviewEngineHost> {
   const installed = globalThis.__previewEngines;
   if (installed) return Promise.resolve(installed);
-  hostPromise ??= addScript(LOADER_URL, "module").then(
+  const src = loaderAttempt === 0 ? LOADER_URL : `${LOADER_URL}?retry=${loaderAttempt}`;
+  hostPromise ??= addScript(src, "module").then(
     () => {
       const host = globalThis.__previewEngines;
       if (!host) throw new Error(`${LOADER_URL} did not install the preview engine host.`);
@@ -45,6 +48,7 @@ export function ensurePreviewEngines(): Promise<PreviewEngineHost> {
     },
     (error: unknown) => {
       hostPromise = null;
+      loaderAttempt += 1;
       throw error;
     },
   );
