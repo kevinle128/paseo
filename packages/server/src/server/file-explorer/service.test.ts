@@ -280,6 +280,123 @@ describe("file explorer service", () => {
     }
   });
 
+  // Each file holds plain ASCII, which a content sample alone would call text, so the extension
+  // map decides the kind and MIME type on every read path.
+  it.each([
+    [
+      "report.docx",
+      "binary",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ],
+    ["sheet.xlsx", "binary", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+    [
+      "deck.pptx",
+      "binary",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ],
+    ["doc.odt", "binary", "application/vnd.oasis.opendocument.text"],
+    ["sheet.ods", "binary", "application/vnd.oasis.opendocument.spreadsheet"],
+    ["deck.odp", "binary", "application/vnd.oasis.opendocument.presentation"],
+    ["book.epub", "binary", "application/epub+zip"],
+    ["data.sqlite", "binary", "application/vnd.sqlite3"],
+    ["data.sqlite3", "binary", "application/vnd.sqlite3"],
+    ["bundle.tar", "binary", "application/x-tar"],
+    ["bundle.tgz", "binary", "application/gzip"],
+    ["app.jar", "binary", "application/java-archive"],
+    ["disk.dmg", "binary", "application/x-apple-diskimage"],
+    ["tone.wav", "binary", "audio/wav"],
+    ["tone.ogg", "binary", "audio/ogg"],
+    ["tone.oga", "binary", "audio/ogg"],
+    ["tone.opus", "binary", "audio/ogg"],
+    ["tone.m4a", "binary", "audio/mp4"],
+    ["tone.flac", "binary", "audio/flac"],
+    ["tone.aac", "binary", "audio/aac"],
+    ["tone.aiff", "binary", "audio/aiff"],
+    ["tone.weba", "binary", "audio/webm"],
+    ["clip.webm", "binary", "video/webm"],
+    ["clip.mov", "binary", "video/quicktime"],
+    ["clip.mkv", "binary", "video/x-matroska"],
+    ["clip.avi", "binary", "video/x-msvideo"],
+    ["clip.m4v", "binary", "video/mp4"],
+    ["clip.ogv", "binary", "video/ogg"],
+    ["face.ttf", "binary", "font/ttf"],
+    ["face.otf", "binary", "font/otf"],
+    ["face.woff", "binary", "font/woff"],
+    ["scan.bmp", "image", "image/bmp"],
+    ["photo.heic", "image", "image/heic"],
+    ["photo.heif", "image", "image/heif"],
+    ["photo.avif", "image", "image/avif"],
+    ["scan.tif", "image", "image/tiff"],
+    ["scan.tiff", "image", "image/tiff"],
+    ["favicon.ico", "image", "image/x-icon"],
+    ["photo.jfif", "image", "image/jpeg"],
+    ["PHOTO.HEIC", "image", "image/heic"],
+    ["letter.rtf", "text", "text/plain"],
+    ["notebook.ipynb", "text", "text/plain"],
+  ] as const)("reports %s as %s with MIME %s", async (name, kind, mimeType) => {
+    const root = await createTempDir("paseo-file-mime-");
+    try {
+      const bytes = Buffer.from("plain ascii");
+      await writeFile(path.join(root, name), bytes);
+      const target = { root, relativePath: name };
+
+      expect(await readExplorerFile(target)).toMatchObject({ kind, mimeType });
+      expect(await readExplorerFileBytes(target)).toMatchObject({ kind, mimeType, bytes });
+      await streamExplorerFile(target, async (file) => {
+        expect(file.kind).toBe(kind);
+        expect(file.mimeType).toBe(mimeType);
+      });
+      expect(await getExplorerFileVersion(target)).toMatchObject({
+        status: "ready",
+        kind,
+        mimeType,
+      });
+      expect(await getDownloadableFileInfo(target)).toMatchObject({ mimeType });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a text .db file as text and types a SQLite .db file as SQLite", async () => {
+    const root = await createTempDir("paseo-file-db-");
+    try {
+      const zone = "$ORIGIN example.com.\n@ IN SOA ns1 admin 1 7200 3600 1209600 3600\n";
+      await writeFile(path.join(root, "zone.db"), zone);
+      const sqlite = Buffer.concat([Buffer.from("SQLite format 3\0"), Buffer.alloc(100)]);
+      await writeFile(path.join(root, "app.db"), sqlite);
+
+      const textTarget = { root, relativePath: "zone.db" };
+      const sqliteTarget = { root, relativePath: "app.db" };
+
+      expect(await readExplorerFile(textTarget)).toMatchObject({ kind: "text", content: zone });
+      expect(await readExplorerFileBytes(textTarget)).toMatchObject({ kind: "text" });
+      await streamExplorerFile(textTarget, async (file) => {
+        expect(file.kind).toBe("text");
+      });
+      expect(await getExplorerFileVersion(textTarget)).toMatchObject({ kind: "text" });
+
+      const mime = "application/vnd.sqlite3";
+      expect(await readExplorerFile(sqliteTarget)).toMatchObject({
+        kind: "binary",
+        mimeType: mime,
+      });
+      expect(await readExplorerFileBytes(sqliteTarget)).toMatchObject({
+        kind: "binary",
+        mimeType: mime,
+      });
+      await streamExplorerFile(sqliteTarget, async (file) => {
+        expect(file.kind).toBe("binary");
+        expect(file.mimeType).toBe(mime);
+      });
+      expect(await getExplorerFileVersion(sqliteTarget)).toMatchObject({
+        kind: "binary",
+        mimeType: mime,
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("classifies files with null bytes as binary", async () => {
     const root = await createTempDir("paseo-file-explorer-");
 

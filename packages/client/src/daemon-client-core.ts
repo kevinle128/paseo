@@ -1488,12 +1488,19 @@ function decodeBase64ToBytes(base64: string): Uint8Array {
   return bytes;
 }
 
-function legacyExplorerFileToBytes(file: LegacyFileExplorerFilePayload): FileReadResult {
+function legacyExplorerFileToBytes(
+  file: LegacyFileExplorerFilePayload,
+  requireBytes: boolean,
+): FileReadResult {
   let bytes: Uint8Array;
   if (file.encoding === "base64" && file.content) {
     bytes = decodeBase64ToBytes(file.content);
   } else if (file.encoding === "utf-8" && file.content) {
     bytes = new TextEncoder().encode(file.content);
+  } else if (file.encoding === "none" && file.size > 0 && requireBytes) {
+    // The daemon omits a binary file's content when the binary channel is off. Empty bytes would
+    // look like an empty file to every viewer, so a read fails; a stat needs only the metadata.
+    throw new Error(`The host sent no bytes for ${file.path}. Update the host to open this file.`);
   } else {
     bytes = new Uint8Array();
   }
@@ -6333,7 +6340,27 @@ export class DaemonClientCore {
     maxBytes?: number,
     timeout?: number,
   ): Promise<FileReadResult> {
-    const resolvedRequestId = this.createRequestId(requestId);
+    return this.loadFile({ cwd, path, requestId, maxBytes, timeout, requireBytes: true });
+  }
+
+  /**
+   * A file's metadata for a host that cannot observe files. Its `bytes` are empty when the host
+   * sent none, so use `readFile` for content.
+   */
+  async statFile(cwd: string, path: string, requestId?: string): Promise<FileReadResult> {
+    return this.loadFile({ cwd, path, requestId, requireBytes: false });
+  }
+
+  private async loadFile(input: {
+    cwd: string;
+    path: string;
+    requestId?: string;
+    maxBytes?: number;
+    timeout?: number;
+    requireBytes: boolean;
+  }): Promise<FileReadResult> {
+    const { cwd, path, maxBytes, timeout } = input;
+    const resolvedRequestId = this.createRequestId(input.requestId);
     this.pendingBinaryFileReads.set(resolvedRequestId, { cwd, path, maxBytes });
     try {
       const payload = await this.requestFileExplorer(
@@ -6356,7 +6383,7 @@ export class DaemonClientCore {
       if (!payload.file) {
         throw new Error("File unavailable.");
       }
-      return legacyExplorerFileToBytes(payload.file);
+      return legacyExplorerFileToBytes(payload.file, input.requireBytes);
     } finally {
       this.pendingBinaryFileReads.delete(resolvedRequestId);
       this.activeBinaryFileTransfers.delete(resolvedRequestId);

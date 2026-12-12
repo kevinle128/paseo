@@ -4390,6 +4390,97 @@ test("readFile hides legacy base64 behind bytes", async () => {
   expect(new TextDecoder().decode(result.bytes)).toBe("hello");
 });
 
+async function readFileFromLegacyPayload(
+  file: { kind: "binary" | "text"; encoding: "none" | "utf-8"; content?: string; size: number },
+  name: string,
+  method: "readFile" | "statFile" = "readFile",
+) {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_unit_test",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+
+  const connectPromise = client.connect();
+  mock.triggerOpen();
+  await connectPromise;
+
+  const responsePromise =
+    method === "statFile"
+      ? client.statFile("/tmp/project", name, "req-legacy")
+      : client.readFile("/tmp/project", name, "req-legacy");
+  // Attach the handler before the response arrives so a rejection is never unhandled.
+  const settled = responsePromise.then(
+    (value) => ({ status: "resolved" as const, value }),
+    (error: unknown) => ({ status: "rejected" as const, error }),
+  );
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "file_explorer_response",
+      payload: {
+        cwd: "/tmp/project",
+        path: name,
+        mode: "file",
+        directory: null,
+        file: {
+          path: name,
+          mimeType: "application/octet-stream",
+          modifiedAt: "2026-05-02T00:00:00.000Z",
+          ...file,
+        },
+        error: null,
+        requestId: "req-legacy",
+      },
+    }),
+  );
+  return settled;
+}
+
+test("readFile fails when the daemon sends no bytes for a binary file", async () => {
+  const result = await readFileFromLegacyPayload(
+    { kind: "binary", encoding: "none", size: 2048 },
+    "report.docx",
+  );
+
+  expect(result.status).toBe("rejected");
+  if (result.status === "rejected") {
+    expect(String(result.error)).toContain("report.docx");
+  }
+});
+
+test("statFile returns the metadata of a legacy binary payload that carries no bytes", async () => {
+  const result = await readFileFromLegacyPayload(
+    { kind: "binary", encoding: "none", size: 2048 },
+    "report.docx",
+    "statFile",
+  );
+
+  expect(result.status).toBe("resolved");
+  if (result.status === "resolved") {
+    expect(result.value).toMatchObject({ size: 2048, kind: "binary", path: "report.docx" });
+  }
+});
+
+test("readFile still returns an empty file as zero bytes", async () => {
+  const emptyBinary = await readFileFromLegacyPayload(
+    { kind: "binary", encoding: "none", size: 0 },
+    "empty.pdf",
+  );
+  const emptyText = await readFileFromLegacyPayload(
+    { kind: "text", encoding: "utf-8", content: "", size: 0 },
+    "empty.txt",
+  );
+
+  expect(emptyBinary.status).toBe("resolved");
+  expect(emptyText.status).toBe("resolved");
+  if (emptyBinary.status === "resolved") expect(emptyBinary.value.bytes.byteLength).toBe(0);
+  if (emptyText.status === "resolved") expect(emptyText.value.bytes.byteLength).toBe(0);
+});
+
 test("readFile resolves from binary file frames when the daemon supports them", async () => {
   const logger = createMockLogger();
   const mock = createMockTransport();

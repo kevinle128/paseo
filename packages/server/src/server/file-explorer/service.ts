@@ -96,12 +96,46 @@ const TEXT_MIME_TYPES: Record<string, string> = {
   ".json": "application/json",
 };
 
+// An extension listed here is binary whatever its bytes are, so a format a sample cannot tell
+// from text still reaches a viewer as bytes. Text-based preview formats (rtf, ipynb, csv, mmd)
+// stay out: they keep the text kind so their panels offer Source as well.
 const BINARY_MIME_TYPES: Record<string, string> = {
   ".pdf": "application/pdf",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".odt": "application/vnd.oasis.opendocument.text",
+  ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+  ".odp": "application/vnd.oasis.opendocument.presentation",
+  ".epub": "application/epub+zip",
+  ".sqlite": "application/vnd.sqlite3",
+  ".sqlite3": "application/vnd.sqlite3",
   ".zip": "application/zip",
+  ".jar": "application/java-archive",
+  ".tar": "application/x-tar",
   ".gz": "application/gzip",
+  ".tgz": "application/gzip",
+  ".dmg": "application/x-apple-diskimage",
   ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".oga": "audio/ogg",
+  ".opus": "audio/ogg",
+  ".m4a": "audio/mp4",
+  ".flac": "audio/flac",
+  ".aac": "audio/aac",
+  ".aiff": "audio/aiff",
+  ".weba": "audio/webm",
   ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+  ".mkv": "video/x-matroska",
+  ".avi": "video/x-msvideo",
+  ".m4v": "video/mp4",
+  ".ogv": "video/ogg",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
+  ".woff": "font/woff",
   ".woff2": "font/woff2",
 };
 
@@ -127,6 +161,18 @@ function matchesExpectedRevision(
     : stats.mtime.toISOString() === expectedModifiedAt;
 }
 
+// An extension shared by text and binary formats: the MIME type applies only once the content is
+// known to be binary, so a text file with the extension (a DNS zone file) keeps its text kind.
+const BINARY_MIME_TYPES_WHEN_SNIFFED: Record<string, string> = {
+  ".db": "application/vnd.sqlite3",
+};
+
+function binaryMimeType(ext: string): string {
+  return (
+    BINARY_MIME_TYPES[ext] ?? BINARY_MIME_TYPES_WHEN_SNIFFED[ext] ?? "application/octet-stream"
+  );
+}
+
 const IMAGE_MIME_TYPES: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -134,6 +180,15 @@ const IMAGE_MIME_TYPES: Record<string, string> = {
   ".gif": "image/gif",
   ".webp": "image/webp",
   ".svg": "image/svg+xml",
+  ".bmp": "image/bmp",
+  ".heic": "image/heic",
+  ".heif": "image/heif",
+  ".avif": "image/avif",
+  ".tif": "image/tiff",
+  ".tiff": "image/tiff",
+  ".ico": "image/x-icon",
+  // Chrome on Windows saves JPEGs from the web as .jfif.
+  ".jfif": "image/jpeg",
 };
 
 interface ScopedPathParams {
@@ -285,7 +340,7 @@ export async function readExplorerFileBytes({
         kind: "binary",
         encoding: "binary",
         bytes: buffer,
-        mimeType: BINARY_MIME_TYPES[ext] ?? "application/octet-stream",
+        mimeType: binaryMimeType(ext),
       };
     }
 
@@ -327,7 +382,7 @@ export async function streamExplorerFile(
       mimeType = IMAGE_MIME_TYPES[ext];
     } else if (isBinary) {
       kind = "binary";
-      mimeType = BINARY_MIME_TYPES[ext] ?? "application/octet-stream";
+      mimeType = binaryMimeType(ext);
     }
 
     await consume({
@@ -1034,7 +1089,7 @@ async function sniffFileType(
   if (ext in IMAGE_MIME_TYPES) return { kind: "image", mimeType: IMAGE_MIME_TYPES[ext] };
   const binary = {
     kind: "binary" as const,
-    mimeType: BINARY_MIME_TYPES[ext] ?? "application/octet-stream",
+    mimeType: binaryMimeType(ext),
   };
   if (ext in BINARY_MIME_TYPES) return binary;
   const sample = Buffer.alloc(FILE_TYPE_SAMPLE_BYTES);
