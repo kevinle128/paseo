@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 import { Text, View } from "react-native";
 import Download from "lucide-react-native/icons/download";
 import { StyleSheet } from "react-native-unistyles";
@@ -10,7 +10,7 @@ import { FilePanelLoading } from "@/file-panels/loading";
 import { FilePanelPicker, useFilePanelChoice } from "@/file-panels";
 import { FilePanelView } from "@/file-panels/view";
 import { resolveFilePreviewReadTarget } from "@/file-explorer/preview-target";
-import { useFileDownload } from "@/hooks/use-file-download";
+import { useFilePreviewDownload } from "@/file-panels/preview/use-file-preview-download";
 import { useAppActivelyVisible } from "@/hooks/use-app-visible";
 import { getComponentMountKey } from "@/panels/panel-instance-attributes";
 import { useHostRuntimeConnectionStatus } from "@/runtime/host-runtime";
@@ -45,16 +45,13 @@ export function FilePane({
     () => (path ? resolveFilePreviewReadTarget({ path, workspaceRoot: root }) : null),
     [path, root],
   );
-  const downloadFile = useFileDownload({
+  const handleDownload = useFilePreviewDownload({
     serverId,
     workspaceId,
-    workspaceRoot: target?.cwd ?? root,
+    workspaceRoot: root,
+    path,
+    fileName: path.split(/[\\/]/).pop() ?? path,
   });
-  const handleDownload = useCallback(() => {
-    if (target) {
-      downloadFile({ fileName: path.split(/[\\/]/).pop() ?? path, path: target.path });
-    }
-  }, [downloadFile, path, target]);
   const absolutePath = useMemo(
     () => buildAbsoluteExplorerPath({ workspaceRoot: root, entryPath: path }),
     [path, root],

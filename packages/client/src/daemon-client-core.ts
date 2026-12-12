@@ -1490,6 +1490,14 @@ function decodeBase64ToBytes(base64: string): Uint8Array {
   return bytes;
 }
 
+/** The host sent no content for a binary file; updating the host fixes it. */
+export class FileBytesUnavailableError extends Error {
+  constructor(path: string) {
+    super(`The host sent no bytes for ${path}. Update the host to open this file.`);
+    this.name = "FileBytesUnavailableError";
+  }
+}
+
 function legacyExplorerFileToBytes(
   file: LegacyFileExplorerFilePayload,
   requireBytes: boolean,
@@ -1502,7 +1510,7 @@ function legacyExplorerFileToBytes(
   } else if (file.encoding === "none" && file.size > 0 && requireBytes) {
     // The daemon omits a binary file's content when the binary channel is off. Empty bytes would
     // look like an empty file to every viewer, so a read fails; a stat needs only the metadata.
-    throw new Error(`The host sent no bytes for ${file.path}. Update the host to open this file.`);
+    throw new FileBytesUnavailableError(file.path);
   } else {
     bytes = new Uint8Array();
   }

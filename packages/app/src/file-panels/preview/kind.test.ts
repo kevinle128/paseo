@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  AUDIO_PREVIEW_EXTENSIONS,
   filePreviewKind,
   hostPreviewMimeTypeFromExtension,
   isWorkspaceFontPreviewPath,
@@ -209,5 +210,22 @@ describe("attachment preview classification", () => {
 
   it("keeps a daemon-reported image MIME type authoritative over the name", () => {
     expect(filePreviewKind({ name: "download", mimeType: "image/heic" })).toBe("image");
+  });
+});
+
+describe("AUDIO_PREVIEW_EXTENSIONS", () => {
+  it("lists the audio extensions without the dot, in table order", () => {
+    expect(AUDIO_PREVIEW_EXTENSIONS).toEqual([
+      "mp3",
+      "wav",
+      "ogg",
+      "oga",
+      "flac",
+      "aac",
+      "m4a",
+      "opus",
+      "aiff",
+      "weba",
+    ]);
   });
 });

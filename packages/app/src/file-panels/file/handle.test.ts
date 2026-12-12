@@ -184,6 +184,50 @@ describe("FileHandle", () => {
     expect(session.releasedUrls).toEqual([first, second]);
   });
 
+  it("makes a new URL on refresh when the version is unchanged and releases the old one", async () => {
+    const { session, file } = await openFile();
+
+    const first = await file.url();
+    const refreshed = await file.url({ refresh: true });
+
+    expect(refreshed).not.toBe(first);
+    expect(session.createdUrls).toEqual([first, refreshed]);
+    expect(session.releasedUrls).toEqual([first]);
+  });
+
+  it("keeps the newest URL when an older refresh finishes last", async () => {
+    const { session, file } = await openFile();
+    const first = await file.url();
+
+    const releaseRead = session.deferNextRead();
+    const refresh = file.url({ refresh: true });
+    session.put("notes.md", "changed\n");
+    const newest = await file.url();
+    releaseRead();
+    const refreshed = await refresh;
+
+    expect(refreshed).toBe(newest);
+    expect(session.createdUrls).toHaveLength(3);
+    const [, , staleOwn] = session.createdUrls;
+    expect(session.releasedUrls).toEqual([first, staleOwn]);
+    expect(session.releasedUrls).not.toContain(newest);
+  });
+
+  it("answers a plain URL request with the running refresh instead of a URL it will release", async () => {
+    const { session, file } = await openFile();
+    const first = await file.url();
+
+    const releaseRead = session.deferNextRead();
+    const refresh = file.url({ refresh: true });
+    const plain = file.url();
+    releaseRead();
+    const [refreshed, answered] = await Promise.all([refresh, plain]);
+
+    expect(answered).toBe(refreshed);
+    expect(session.releasedUrls).toEqual([first]);
+    expect(session.releasedUrls).not.toContain(answered);
+  });
+
   it("writes bytes", async () => {
     const { session, file } = await openFile();
     await file.readBytes();

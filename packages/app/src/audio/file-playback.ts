@@ -14,6 +14,9 @@ export interface FilePlayer {
   ): { remove(): void };
 }
 
+/** A local file that never loads in this time is undecodable; Android reports no error. */
+export const AUDIO_FILE_LOAD_TIMEOUT_MS = 15_000;
+
 /** Own completion, load failure and resource release for the native file backend. */
 export function playFile(player: FilePlayer, signal: AbortSignal): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -47,7 +50,10 @@ export function playFile(player: FilePlayer, signal: AbortSignal): Promise<numbe
         );
       }
     });
-    timeout = setTimeout(() => finish(new Error("Audio file could not be loaded")), 15000);
+    timeout = setTimeout(
+      () => finish(new Error("Audio file could not be loaded")),
+      AUDIO_FILE_LOAD_TIMEOUT_MS,
+    );
     signal.addEventListener("abort", abort, { once: true });
     if (signal.aborted) abort();
     else {

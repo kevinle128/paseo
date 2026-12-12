@@ -2460,6 +2460,7 @@ export const zhCN: TranslationResources = {
           html: "HTML",
           image: "图片",
           pdf: "PDF",
+          audio: "音频",
           source: "源代码",
         },
       },
@@ -2488,6 +2489,15 @@ export const zhCN: TranslationResources = {
           timeout: "预览耗时过长",
           engineStopped: "预览意外停止",
           engineUnreadable: "无法加载预览引擎",
+          audioUnsupported: "此音频格式无法在此处播放",
+          audioLoadFailed: "无法加载音频",
+        },
+        audio: {
+          play: "播放",
+          pause: "暂停",
+          loading: "加载中…",
+          back15: "后退 15 秒",
+          forward15: "前进 15 秒",
         },
       },
       editor: {

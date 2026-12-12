@@ -110,3 +110,22 @@ describe("built-in file panels", () => {
     ).toBe(pluginPdf.id);
   });
 });
+
+describe("audio panel", () => {
+  const extensions = ["mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "opus", "aiff", "weba"];
+
+  it("opens each audio extension, in any case, with the audio panel when the file is binary", () => {
+    for (const extension of extensions) {
+      const file: FilePanelFile = { path: `clips/TONE.${extension.toUpperCase()}`, kind: "binary" };
+      expect(candidateIds(file)).toEqual(["builtin:audio"]);
+      expect(panelId(file)).toBe("builtin:audio");
+    }
+  });
+
+  it("keeps a text file with an audio name on Source and gives an image kind no panel", () => {
+    for (const extension of extensions) {
+      expect(candidateIds({ path: `tone.${extension}`, kind: "text" })).toEqual(["builtin:source"]);
+      expect(candidateIds({ path: `tone.${extension}`, kind: "image" })).toEqual([]);
+    }
+  });
+});

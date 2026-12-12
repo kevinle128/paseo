@@ -3,6 +3,7 @@ import {
   PluginFileDeletedError,
   type PluginFile,
   type PluginFileEvent,
+  type PluginFileUrlOptions,
   type PluginFileWriteOptions,
 } from "@getpaseo/plugin/client";
 import type { FileVersion, FileWriteResult } from "@getpaseo/protocol/messages";
@@ -103,6 +104,11 @@ export class FileHandle {
   private generation = 0;
   private currentUrl: { key: string; url: Promise<string>; release: () => void } | null = null;
   private disposed = false;
+  private urlRequest = 0;
+  /** The request running now, with the version it started on. */
+  private pendingUrl: { key: string | null; url: Promise<string> } | null = null;
+  /** The newest request's answer, kept after it settles for older requests that finish later. */
+  private latestUrl: Promise<string> | null = null;
 
   constructor(
     private readonly session: FileSession,
@@ -127,7 +133,7 @@ export class FileHandle {
       },
       readText: () => this.readText(),
       readBytes: () => this.readBytes(),
-      url: () => this.url(),
+      url: (options) => this.url(options),
       writeText: (text, options) => this.writeText(text, options),
       writeBytes: (bytes, options) => this.write(bytes, options),
       watch: (listener) => {
@@ -301,16 +307,40 @@ export class FileHandle {
     return (await this.readContents()).bytes;
   }
 
-  private url(): Promise<string> {
+  private url(options?: PluginFileUrlOptions): Promise<string> {
     const current = this.currentUrl;
-    if (current && this.stat && current.key === versionKey(this.stat)) return current.url;
+    const stat = this.stat;
+    // A request for this version is still running and will publish over the current URL, so
+    // answering with the current one would hand out a URL that is about to be released.
+    if (!options?.refresh && this.pendingUrl && stat && this.pendingUrl.key === versionKey(stat)) {
+      return this.pendingUrl.url;
+    }
+    if (!options?.refresh && current && stat && current.key === versionKey(stat)) {
+      return current.url;
+    }
     return this.createUrl();
   }
 
-  private async createUrl(): Promise<string> {
+  /**
+   * Only the newest request publishes its URL. An older request that finishes later releases its
+   * own URL and answers with the newest request's, so it can never release a newer one.
+   */
+  private createUrl(): Promise<string> {
+    const request = ++this.urlRequest;
+    const url = this.makeUrl(request);
+    const pending = { key: this.stat ? versionKey(this.stat) : null, url };
+    this.pendingUrl = pending;
+    this.latestUrl = url;
+    const settle = () => {
+      if (this.pendingUrl === pending) this.pendingUrl = null;
+    };
+    url.then(settle, settle);
+    return url;
+  }
+
+  private async makeUrl(request: number): Promise<string> {
     const contents = await this.readContents();
     const key = versionKey(contents);
-    if (this.currentUrl?.key === key) return this.currentUrl.url;
     const created = await this.session.createUrl({
       target: this.target,
       bytes: contents.bytes,
@@ -319,6 +349,10 @@ export class FileHandle {
     if (this.disposed) {
       created.release();
       throw new Error("The file tab was closed.");
+    }
+    if (request !== this.urlRequest && this.latestUrl) {
+      created.release();
+      return this.latestUrl;
     }
     this.currentUrl?.release();
     this.currentUrl = { key, url: Promise.resolve(created.url), release: created.release };

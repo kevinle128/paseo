@@ -2517,6 +2517,7 @@ export const ko: TranslationResources = {
           html: "HTML",
           image: "이미지",
           pdf: "PDF",
+          audio: "오디오",
           source: "소스",
         },
       },
@@ -2545,6 +2546,15 @@ export const ko: TranslationResources = {
           timeout: "미리보기에 너무 오래 걸렸습니다",
           engineStopped: "미리보기가 예기치 않게 중지되었습니다",
           engineUnreadable: "미리보기 엔진을 불러오지 못했습니다",
+          audioUnsupported: "이 오디오 형식은 여기에서 재생할 수 없습니다",
+          audioLoadFailed: "오디오를 불러올 수 없습니다",
+        },
+        audio: {
+          play: "재생",
+          pause: "일시정지",
+          loading: "불러오는 중…",
+          back15: "15초 뒤로",
+          forward15: "15초 앞으로",
         },
       },
       editor: {

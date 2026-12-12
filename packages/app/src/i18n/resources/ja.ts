@@ -2514,6 +2514,7 @@ export const ja: TranslationResources = {
           html: "HTML",
           image: "画像",
           pdf: "PDF",
+          audio: "オーディオ",
           source: "ソース",
         },
       },
@@ -2542,6 +2543,15 @@ export const ja: TranslationResources = {
           timeout: "プレビューに時間がかかりすぎました",
           engineStopped: "プレビューが予期せず停止しました",
           engineUnreadable: "プレビューエンジンを読み込めませんでした",
+          audioUnsupported: "この音声形式はここでは再生できません",
+          audioLoadFailed: "音声を読み込めません",
+        },
+        audio: {
+          play: "再生",
+          pause: "一時停止",
+          loading: "読み込み中…",
+          back15: "15秒戻る",
+          forward15: "15秒進む",
         },
       },
       editor: {
