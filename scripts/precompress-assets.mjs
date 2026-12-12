@@ -10,6 +10,12 @@ import { isMainModule } from "./is-main-module.mjs";
 // desktop app's app-dist run this over the web export before it is packaged.
 export const COMPRESS_EXTENSIONS = new Set([".html", ".js", ".css", ".json", ".svg", ".map"]);
 
+// The daemon also serves the preview engines (`/preview-engines/`), whose WASM modules and module
+// scripts shrink to about a quarter. The desktop renderer reads app-dist from disk and never uses
+// compressed copies; only the opt-in daemon web UI on app-dist does, and it falls back to the plain
+// files. The desktop build skips these extensions to keep the installer smaller.
+export const DAEMON_COMPRESS_EXTENSIONS = new Set([...COMPRESS_EXTENSIONS, ".wasm", ".mjs"]);
+
 export async function compressFile(filePath, { brotliQuality } = {}) {
   await Promise.all([
     pipeline(
@@ -26,13 +32,14 @@ export async function compressFile(filePath, { brotliQuality } = {}) {
 }
 
 export async function precompressAssets(dir, options = {}) {
+  const extensions = options.extensions ?? COMPRESS_EXTENSIONS;
   const entries = await readdir(dir, { withFileTypes: true });
 
   for (const entry of entries) {
     const entryPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       await precompressAssets(entryPath, options);
-    } else if (entry.isFile() && COMPRESS_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+    } else if (entry.isFile() && extensions.has(path.extname(entry.name).toLowerCase())) {
       await compressFile(entryPath, options);
     }
   }

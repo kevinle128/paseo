@@ -22,6 +22,25 @@ function isWellKnownPath(requestPath: string): boolean {
   return requestPath === "/.well-known" || requestPath.startsWith("/.well-known/");
 }
 
+// The app copies its file preview engines (WASM, workers, fonts) to /preview-engines/. A missing
+// engine file must be a 404: the SPA fallback would answer 200 with index.html, and the browser
+// then fails on a "magic word" WASM error or a JavaScript syntax error with no hint of the cause.
+const PREVIEW_ENGINES_ROOT = "preview-engines";
+
+function isPreviewEnginesPath(requestPath: string): boolean {
+  return (
+    requestPath === `/${PREVIEW_ENGINES_ROOT}` ||
+    requestPath.startsWith(`/${PREVIEW_ENGINES_ROOT}/`)
+  );
+}
+
+// `/preview-engines/<version>/...` holds files whose path changes whenever their bytes do. The
+// loader at `/preview-engines/loader.js` names the current version and stays revalidated.
+function isVersionedPreviewEngineAsset(distDir: string, resolvedFile: string): boolean {
+  const relative = path.relative(path.resolve(distDir), resolvedFile).split(path.sep);
+  return relative.length > 2 && relative[0] === PREVIEW_ENGINES_ROOT;
+}
+
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
@@ -40,6 +59,7 @@ const CONTENT_TYPES: Record<string, string> = {
   ".otf": "font/otf",
   ".eot": "application/vnd.ms-fontobject",
   ".map": "application/json",
+  ".wasm": "application/wasm",
 };
 
 function getContentType(filePath: string): string {
@@ -144,12 +164,19 @@ function resolveContentEncoding(
   return { finalFile: resolvedFile, contentEncoding: null };
 }
 
-function setResponseCacheHeaders(res: Response, isIndexHtml: boolean, resolvedFile: string): void {
+interface CacheHeaderOptions {
+  distDir: string;
+  isIndexHtml: boolean;
+  resolvedFile: string;
+}
+
+function setResponseCacheHeaders(res: Response, options: CacheHeaderOptions): void {
+  const { distDir, isIndexHtml, resolvedFile } = options;
   if (isIndexHtml) {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
-  } else if (isHashedAsset(resolvedFile)) {
+  } else if (isHashedAsset(resolvedFile) || isVersionedPreviewEngineAsset(distDir, resolvedFile)) {
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
   } else {
     res.setHeader("Cache-Control", "no-cache");
@@ -208,7 +235,8 @@ function serveWebUiFile(options: ServeWebUiFileOptions): void {
   const { distDir, requestPath, label, req, res } = options;
 
   const wellKnown = isWellKnownPath(requestPath);
-  const target = resolveTargetFile({ distDir, requestPath, spaFallback: !wellKnown });
+  const spaFallback = !wellKnown && !isPreviewEnginesPath(requestPath);
+  const target = resolveTargetFile({ distDir, requestPath, spaFallback });
   if (!target) {
     if (wellKnown) {
       res.status(404).json({ error: "Not found" });
@@ -227,7 +255,7 @@ function serveWebUiFile(options: ServeWebUiFileOptions): void {
     res.setHeader("Content-Encoding", contentEncoding);
     res.setHeader("Vary", "Accept-Encoding");
   }
-  setResponseCacheHeaders(res, isIndexHtml, resolvedFile);
+  setResponseCacheHeaders(res, { distDir, isIndexHtml, resolvedFile });
 
   if (req.method === "HEAD") {
     res.status(200).end();

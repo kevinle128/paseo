@@ -331,3 +331,127 @@ describe("daemon web UI route module", () => {
     expect(res.body).toBe("");
   });
 });
+
+describe("daemon web UI preview engine assets", () => {
+  let tempRoot: string;
+  let distDir: string;
+  const engineDir = ["preview-engines", "v0123456789ab", "xlsx"];
+
+  beforeEach(async () => {
+    tempRoot = await mkdtemp(path.join(os.tmpdir(), "paseo-web-ui-engines-"));
+    distDir = path.join(tempRoot, "dist");
+    await mkdir(path.join(distDir, ...engineDir), { recursive: true });
+    await writeFile(
+      path.join(distDir, "index.html"),
+      "<!DOCTYPE html><html><head></head><body>app</body></html>",
+    );
+    await writeFile(
+      path.join(distDir, "preview-engines", "loader.js"),
+      "globalThis.__previewEngines = {};",
+    );
+    await writeFile(path.join(distDir, ...engineDir, "engine_bg.wasm"), "wasm-bytes");
+    await writeFile(path.join(distDir, ...engineDir, "engine_bg.wasm.br"), "wasm-brotli");
+    await writeFile(path.join(distDir, ...engineDir, "worker.mjs"), "export {};");
+    await writeFile(path.join(distDir, ...engineDir, "worker.mjs.gz"), "mjs-gzip");
+    await writeFile(path.join(distDir, ...engineDir, "face.otf.zst"), "font-bytes");
+  });
+
+  afterEach(async () => {
+    await rm(tempRoot, { recursive: true, force: true });
+  });
+
+  const wasmPath = "/preview-engines/v0123456789ab/xlsx/engine_bg.wasm";
+
+  test("serves .wasm as application/wasm", async () => {
+    const app = createApp({ enabled: true, distDir });
+
+    const res = await request(app, "GET", wasmPath);
+
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toBe("application/wasm");
+    expect(res.body).toBe("wasm-bytes");
+  });
+
+  test("serves versioned engine files as immutable", async () => {
+    const app = createApp({ enabled: true, distDir });
+
+    for (const file of [wasmPath, "/preview-engines/v0123456789ab/xlsx/face.otf.zst"]) {
+      const res = await request(app, "GET", file);
+
+      expect(res.status).toBe(200);
+      expect(res.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+    }
+  });
+
+  test("keeps the loader revalidated because it names the current version", async () => {
+    const app = createApp({ enabled: true, distDir });
+
+    const res = await request(app, "GET", "/preview-engines/loader.js");
+
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toBe("application/javascript; charset=utf-8");
+    expect(res.headers["cache-control"]).toBe("no-cache");
+  });
+
+  test("serves a precompressed .wasm with its original content type", async () => {
+    const app = createApp({ enabled: true, distDir });
+
+    const res = await request(app, "GET", wasmPath, { "accept-encoding": "br, gzip" });
+
+    expect(res.status).toBe(200);
+    expect(res.headers["content-encoding"]).toBe("br");
+    expect(res.headers["content-type"]).toBe("application/wasm");
+    expect(res.headers["vary"]).toBe("Accept-Encoding");
+    expect(res.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+    expect(res.body).toBe("wasm-brotli");
+  });
+
+  test("serves a precompressed .mjs", async () => {
+    const app = createApp({ enabled: true, distDir });
+
+    const res = await request(app, "GET", "/preview-engines/v0123456789ab/xlsx/worker.mjs", {
+      "accept-encoding": "gzip",
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.headers["content-encoding"]).toBe("gzip");
+    expect(res.headers["content-type"]).toBe("application/javascript; charset=utf-8");
+    expect(res.body).toBe("mjs-gzip");
+  });
+
+  test.each([
+    "/preview-engines/v0123456789ab/xlsx/missing.wasm",
+    "/preview-engines/v0123456789ab/missing/worker.mjs",
+    "/preview-engines/v9999999999ff/xlsx/engine_bg.wasm",
+    "/preview-engines/v0123456789ab/",
+    "/preview-engines",
+    "/preview-engines/",
+  ])("returns 404 without the SPA page for %s", async (requestPath) => {
+    const app = createApp({ enabled: true, distDir });
+
+    const res = await request(app, "GET", requestPath);
+
+    expect(res.status).toBe(404);
+    expect(res.body).toBe("");
+    expect(res.headers["content-type"]).toBeUndefined();
+  });
+
+  test("still falls back to the SPA for paths that only resemble the engine folder", async () => {
+    const app = createApp({ enabled: true, distDir });
+
+    const res = await request(app, "GET", "/preview-engines-docs");
+
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toBe("text/html; charset=utf-8");
+  });
+
+  test("does not serve files outside the dist directory through the engine folder", async () => {
+    await writeFile(path.join(tempRoot, "secret.txt"), "secret");
+    const app = createApp({ enabled: true, distDir });
+
+    const res = await request(app, "GET", "/preview-engines/%2e%2e/%2e%2e/secret.txt");
+
+    expect(res.status).toBe(404);
+    expect(res.body).toBe("");
+  });
+});

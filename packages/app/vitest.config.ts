@@ -4,6 +4,10 @@ import path from "path";
 import fs from "fs";
 import { transformSync } from "@babel/core";
 import { build } from "esbuild";
+import {
+  requestBlockingCommands,
+  requestRecordingCommands,
+} from "./test-stubs/browser-request-recording";
 
 // Set this before Vite resolves dependencies and Vitest starts its workers.
 Object.assign(process.env, { NODE_ENV: "test" });
@@ -222,8 +226,12 @@ export default defineConfig({
             connectTimeout: 180_000,
             instances: [{ browser: "chromium" }],
             screenshotDirectory: ".vitest-screenshots",
+            commands: { ...requestRecordingCommands, ...requestBlockingCommands },
           },
-          globalSetup: path.resolve(__dirname, "src/runtime/websocket-test-global-setup.ts"),
+          globalSetup: [
+            path.resolve(__dirname, "src/runtime/websocket-test-global-setup.ts"),
+            path.resolve(__dirname, "test-stubs/preview-engines-global-setup.ts"),
+          ],
         },
       },
     ],
@@ -293,6 +301,8 @@ export default defineConfig({
       // Dynamically imported by the excluded react-native-enriched-markdown package;
       // pre-optimizing avoids mid-suite Vite re-optimization invalidating browser imports.
       "katex",
+      // The preview engine test builds workbooks with it; scanning would otherwise find it mid-suite.
+      "jszip",
     ],
     exclude: [
       "react-native-enriched-markdown",
