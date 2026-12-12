@@ -3082,6 +3082,7 @@ export const ja: TranslationResources = {
           ko: "韓国語",
           ptBR: "ブラジルポルトガル語",
           ru: "ロシア語",
+          viVN: "ベトナム語",
           zhCN: "簡体字中国語",
         },
       },

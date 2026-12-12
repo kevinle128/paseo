@@ -9,8 +9,10 @@ import {
 describe("parseAppLanguage", () => {
   it("accepts system and all supported language locales", () => {
     expect(
-      ["system", "ar", "en", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN"].map(parseAppLanguage),
-    ).toEqual(["system", "ar", "en", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN"]);
+      ["system", "ar", "en", "es", "fr", "ja", "ko", "pt-BR", "ru", "vi-VN", "zh-CN"].map(
+        parseAppLanguage,
+      ),
+    ).toEqual(["system", "ar", "en", "es", "fr", "ja", "ko", "pt-BR", "ru", "vi-VN", "zh-CN"]);
   });
 
   it("returns null for unknown values", () => {
@@ -29,6 +31,7 @@ describe("parseAppLanguage", () => {
       "ko",
       "pt-BR",
       "ru",
+      "vi-VN",
       "zh-CN",
     ]);
   });
@@ -101,6 +104,7 @@ describe("resolveSupportedLocale", () => {
     expect(resolveSupportedLocale("ko", ["en-US"])).toBe("ko");
     expect(resolveSupportedLocale("pt-BR", ["en-US"])).toBe("pt-BR");
     expect(resolveSupportedLocale("ru", ["en-US"])).toBe("ru");
+    expect(resolveSupportedLocale("vi-VN", ["en-US"])).toBe("vi-VN");
     expect(resolveSupportedLocale("zh-CN", ["en-US"])).toBe("zh-CN");
   });
 
@@ -114,6 +118,22 @@ describe("resolveSupportedLocale", () => {
     expect(resolveSupportedLocale("system", ["pt-BR"])).toBe("pt-BR");
     expect(resolveSupportedLocale("system", ["pt"])).toBe("pt-BR");
     expect(resolveSupportedLocale("system", ["ru-RU"])).toBe("ru");
+  });
+
+  it("maps Vietnamese system locales to Vietnamese", () => {
+    expect(resolveSupportedLocale("system", ["vi"])).toBe("vi-VN");
+    expect(resolveSupportedLocale("system", ["vi-VN"])).toBe("vi-VN");
+    expect(resolveSupportedLocale("system", ["vi-vn"])).toBe("vi-VN");
+    expect(resolveSupportedLocale("system", ["en-US", "vi-VN"])).toBe("en");
+  });
+
+  it("shows the Vietnamese name in the language picker", () => {
+    const vietnamese = LANGUAGE_OPTIONS.find((option) => option.value === "vi-VN");
+    const english = LANGUAGE_OPTIONS.find((option) => option.value === "en");
+
+    expect(formatLanguageOptionLabel(vietnamese!, "en", "System")).toBe("Tiếng Việt - Vietnamese");
+    expect(formatLanguageOptionLabel(vietnamese!, "vi-VN", "Hệ thống")).toBe("Tiếng Việt");
+    expect(formatLanguageOptionLabel(english!, "vi-VN", "Hệ thống")).toBe("English - tiếng Anh");
   });
 
   it("maps Korean system locales to Korean", () => {

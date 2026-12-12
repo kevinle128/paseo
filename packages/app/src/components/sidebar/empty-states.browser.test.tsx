@@ -67,13 +67,22 @@ function expectActionsInsideCard(card: HTMLElement) {
 }
 
 describe("SidebarProjectEmptyState", () => {
-  const cases = ["en", "ru", "fr", "ja", "es", "pt-BR", "ar", "ko", "zh-CN"].flatMap((language) =>
-    [MIN_SIDEBAR_WIDTH, DEFAULT_SIDEBAR_WIDTH].map((width) => ({ language, width })),
+  const cases = ["en", "ru", "fr", "ja", "es", "pt-BR", "ar", "ko", "zh-CN", "vi-VN"].flatMap(
+    (language) => [MIN_SIDEBAR_WIDTH, DEFAULT_SIDEBAR_WIDTH].map((width) => ({ language, width })),
   );
   it.each(cases)(
     "keeps every action inside the card ($language, $width px sidebar)",
     async ({ language, width }) => {
       expectActionsInsideCard(await mountEmptyState(language, width));
+    },
+  );
+
+  it.each([MIN_SIDEBAR_WIDTH, DEFAULT_SIDEBAR_WIDTH])(
+    "renders the Vietnamese action labels, not an English fallback (%i px sidebar)",
+    async (width) => {
+      const card = await mountEmptyState("vi-VN", width);
+      const labels = getAllByRole(card, "button").map((button) => button.textContent?.trim());
+      expect(labels).toEqual(["Thêm dự án", "Nhập phiên"]);
     },
   );
 

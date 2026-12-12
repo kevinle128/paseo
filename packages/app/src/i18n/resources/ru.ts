@@ -3107,6 +3107,7 @@ export const ru: TranslationResources = {
           ko: "한국어",
           ptBR: "Português brasileiro",
           ru: "Русский",
+          viVN: "Tiếng Việt",
           zhCN: "简体中文",
         },
       },
