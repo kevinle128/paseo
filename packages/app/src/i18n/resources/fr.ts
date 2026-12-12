@@ -2545,6 +2545,7 @@ export const fr: TranslationResources = {
           image: "Image",
           pdf: "PDF",
           audio: "Audio",
+          video: "Vidéo",
           source: "Source",
         },
       },
@@ -2575,6 +2576,7 @@ export const fr: TranslationResources = {
           engineUnreadable: "Impossible de charger le moteur d'aperçu",
           audioUnsupported: "Ce format audio ne peut pas être lu ici",
           audioLoadFailed: "Impossible de charger l'audio",
+          videoUnplayable: "Cette vidéo ne peut pas être lue sur cet appareil",
         },
         audio: {
           play: "Lecture",

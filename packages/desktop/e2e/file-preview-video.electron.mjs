@@ -1,0 +1,123 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect } from "@playwright/test";
+
+const fixturesDir = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../app/e2e/fixtures/video",
+);
+
+// `workspace-file-close-` is followed by the base64url form of the file path.
+const CLOSE_BUTTON_SUFFIX = { "clip.webm": "Y2xpcC53ZWJt", "clip.mp4": "Y2xpcC5tcDQ" };
+
+export function seedVideoPreviewFixtures(workspaceDir) {
+  fs.mkdirSync(workspaceDir, { recursive: true });
+  for (const name of ["clip.webm", "clip.mp4"]) {
+    fs.copyFileSync(path.join(fixturesDir, name), path.join(workspaceDir, name));
+  }
+}
+
+async function switchToWorkspace(page, serverId, workspaceId) {
+  const row = page.getByTestId(`sidebar-workspace-row-${serverId}:${workspaceId}`);
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await row.click();
+  await expect(page).toHaveURL(new RegExp(`/workspace/${workspaceId}$`), { timeout: 30_000 });
+}
+
+/** Opens the Explorer on its Files view. Returns true when this call had to open the Explorer. */
+async function openFilesExplorer(page) {
+  const toggle = page.getByTestId("workspace-explorer-toggle").first();
+  await expect(toggle).toBeVisible({ timeout: 30_000 });
+  const opened = (await toggle.getAttribute("aria-expanded")) !== "true";
+  if (opened) await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const sidebar = page.getByTestId("workspace-explorer-sidebar").filter({ visible: true }).first();
+  await expect(sidebar).toBeVisible({ timeout: 30_000 });
+  const filesTab = sidebar.getByTestId("workspace-tab-files");
+  if ((await filesTab.getAttribute("aria-selected")) !== "true") {
+    await filesTab.click({ position: { x: 12, y: 13 } });
+  }
+  await expect(page.getByTestId("file-explorer-tree-scroll")).toBeVisible({ timeout: 30_000 });
+  return opened;
+}
+
+/** Seeks to 0.5 s and reports the duration, the time reached and whether the frame has a picture. */
+async function checkPicture(page, name, screenshotPath) {
+  // File tabs stay mounted while hidden, so the earlier file's element can still exist.
+  const video = page.getByTestId("video-file-preview").filter({ visible: true });
+  await expect(video).toHaveCount(1, { timeout: 30_000 });
+  await expect(video).toBeVisible();
+  const result = await video.evaluate(async (element) => {
+    if (element.readyState < 1) {
+      await new Promise((resolve) =>
+        element.addEventListener("loadedmetadata", resolve, { once: true }),
+      );
+    }
+    const seeked = new Promise((resolve) =>
+      element.addEventListener("seeked", resolve, { once: true }),
+    );
+    element.currentTime = 0.5;
+    await seeked;
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 48;
+    const context = canvas.getContext("2d");
+    context.drawImage(element, 0, 0, 64, 48);
+    const [r, g, b] = context.getImageData(32, 24, 1, 1).data;
+    return {
+      duration: element.duration,
+      seekedTo: element.currentTime,
+      centerPixel: [r, g, b],
+      hasPicture: r + g + b > 0,
+    };
+  });
+  expect(result.hasPicture, `${name} shows a picture`).toBe(true);
+  expect(Math.abs(result.seekedTo - 0.5)).toBeLessThan(0.1);
+  await page.screenshot({ path: screenshotPath });
+  return result;
+}
+
+async function openAndCheck(page, name, screenshotPath) {
+  await page
+    .getByTestId("file-explorer-tree-scroll")
+    .getByText(name, { exact: true })
+    .first()
+    .click();
+  await expect(page.getByTestId(`workspace-tab-file_${name}`)).toBeVisible({ timeout: 30_000 });
+  return checkPicture(page, name, screenshotPath);
+}
+
+async function closeFileTab(page, name) {
+  const tab = page.getByTestId(`workspace-tab-file_${name}`);
+  await tab.click({ position: { x: 12, y: 13 } });
+  await tab.hover();
+  await page.getByTestId(`workspace-file-close-${CLOSE_BUTTON_SUFFIX[name]}`).click();
+  await expect(page.getByTestId(`workspace-tab-file_${name}`)).toHaveCount(0);
+}
+
+export async function runVideoPreviewRegression({ page, serverId, workspaceId, artifactDir }) {
+  await switchToWorkspace(page, serverId, workspaceId);
+  const openedExplorer = await openFilesExplorer(page);
+
+  const webm = await openAndCheck(
+    page,
+    "clip.webm",
+    path.join(artifactDir, "video-preview-webm.png"),
+  );
+  // H.264: Electron ships the proprietary codecs.
+  const mp4 = await openAndCheck(page, "clip.mp4", path.join(artifactDir, "video-preview-mp4.png"));
+
+  // Leave the state later checks expect.
+  // Opening a file from the Explorer replaces the previous preview tab, so only clip.mp4 is left.
+  await expect(page.getByTestId("workspace-tab-file_clip.webm")).toHaveCount(0);
+  await closeFileTab(page, "clip.mp4");
+  if (openedExplorer) {
+    await page.getByTestId("workspace-explorer-toggle").first().click();
+    await expect(page.getByTestId("workspace-explorer-toggle").first()).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  }
+  return { webm, mp4 };
+}

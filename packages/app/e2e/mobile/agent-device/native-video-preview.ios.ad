@@ -1,0 +1,6 @@
+context platform=ios timeout=60000 retries=0
+env APP_ID=sh.paseo.debug
+
+open "${APP_ID}"
+wait "id=\"video-file-preview\"" 10000
+close

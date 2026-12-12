@@ -2461,6 +2461,7 @@ export const zhCN: TranslationResources = {
           image: "图片",
           pdf: "PDF",
           audio: "音频",
+          video: "视频",
           source: "源代码",
         },
       },
@@ -2491,6 +2492,7 @@ export const zhCN: TranslationResources = {
           engineUnreadable: "无法加载预览引擎",
           audioUnsupported: "此音频格式无法在此处播放",
           audioLoadFailed: "无法加载音频",
+          videoUnplayable: "此设备无法播放该视频",
         },
         audio: {
           play: "播放",

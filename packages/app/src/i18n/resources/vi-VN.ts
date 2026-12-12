@@ -2521,6 +2521,7 @@ export const viVN: TranslationResources = {
           image: "Ảnh",
           pdf: "PDF",
           audio: "Âm thanh",
+          video: "Video",
           source: "Mã nguồn",
         },
       },
@@ -2551,6 +2552,7 @@ export const viVN: TranslationResources = {
           engineUnreadable: "Không thể tải công cụ xem trước",
           audioUnsupported: "Không thể phát định dạng âm thanh này tại đây",
           audioLoadFailed: "Không thể tải âm thanh",
+          videoUnplayable: "Không phát được video này trên thiết bị này",
         },
         audio: {
           play: "Phát",

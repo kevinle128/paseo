@@ -18,6 +18,7 @@ export const PREVIEW_FAILURE_CODES = [
   "engineUnreadable",
   "audioUnsupported",
   "audioLoadFailed",
+  "videoUnplayable",
 ] as const;
 
 export type PreviewFailureCode = (typeof PREVIEW_FAILURE_CODES)[number];

@@ -2515,6 +2515,7 @@ export const ja: TranslationResources = {
           image: "画像",
           pdf: "PDF",
           audio: "オーディオ",
+          video: "動画",
           source: "ソース",
         },
       },
@@ -2545,6 +2546,7 @@ export const ja: TranslationResources = {
           engineUnreadable: "プレビューエンジンを読み込めませんでした",
           audioUnsupported: "この音声形式はここでは再生できません",
           audioLoadFailed: "音声を読み込めません",
+          videoUnplayable: "この動画はこのデバイスで再生できません",
         },
         audio: {
           play: "再生",

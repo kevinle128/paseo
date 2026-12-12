@@ -70,6 +70,9 @@ const VIDEO_MIME_TYPE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
   ["webm", "video/webm"],
 ]);
 
+/** Lower-case video extensions without the dot, in table order. */
+export const VIDEO_PREVIEW_EXTENSIONS: readonly string[] = [...VIDEO_MIME_TYPE_BY_EXTENSION.keys()];
+
 const AUDIO_MIME_TYPE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
   [".mp3", "audio/mpeg"],
   [".wav", "audio/wav"],

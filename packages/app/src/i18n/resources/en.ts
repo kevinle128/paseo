@@ -2520,6 +2520,7 @@ export const en = {
           image: "Image",
           pdf: "PDF",
           audio: "Audio",
+          video: "Video",
           source: "Source",
         },
       },
@@ -2550,6 +2551,7 @@ export const en = {
           engineUnreadable: "The preview engine could not be loaded",
           audioUnsupported: "This audio format can't be played here",
           audioLoadFailed: "Unable to load audio",
+          videoUnplayable: "This video can't be played on this device",
         },
         audio: {
           play: "Play",
