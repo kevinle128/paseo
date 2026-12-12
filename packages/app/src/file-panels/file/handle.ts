@@ -138,7 +138,7 @@ export class FileHandle {
   private currentUrl: {
     key: string;
     size: number;
-    url: Promise<string>;
+    url: string;
     release: () => void;
   } | null = null;
   private disposed = false;
@@ -428,7 +428,7 @@ export class FileHandle {
       if (maxBytes !== undefined && maxBytes !== Infinity && stat.size > maxBytes) {
         return Promise.reject(new PluginFileTooLargeError(stat.size, maxBytes));
       }
-      return current.url;
+      return Promise.resolve(current.url);
     }
     return this.createUrl(options);
   }
@@ -509,7 +509,7 @@ export class FileHandle {
       const published = this.currentUrl;
       if (!published) throw new Error("The file tab was closed.");
       assertWithinCap(published.size, options?.maxBytes);
-      return { url: await published.url, size: published.size };
+      return { url: published.url, size: published.size };
     }
     own.created.release();
     if (signal?.aborted) throw abortReason(signal);
@@ -518,8 +518,9 @@ export class FileHandle {
     if (this.disposed) throw new Error("The file tab was closed.");
     const published = this.currentUrl;
     if (!published) throw new Error("The file tab was closed.");
+    // No await between these checks and the handoff, so a dispose cannot release the URL in between.
     assertWithinCap(published.size, options?.maxBytes);
-    return { url: await published.url, size: published.size };
+    return { url: published.url, size: published.size };
   }
 
   private publishUrl(request: number, own: OwnUrl): PublishedUrl {
@@ -528,7 +529,7 @@ export class FileHandle {
     this.currentUrl = {
       key: own.key,
       size: own.size,
-      url: Promise.resolve(own.created.url),
+      url: own.created.url,
       release: own.created.release,
     };
     return { url: own.created.url, size: own.size };

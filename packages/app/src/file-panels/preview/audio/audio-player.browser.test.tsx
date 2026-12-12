@@ -191,14 +191,22 @@ describe("AudioPlayer in a hidden tab", () => {
     await vi.waitFor(() => expect(audio.getAttribute("src")).toBeTruthy());
     await loaded(audio);
 
-    // A play from outside the panel, such as the browser's media controls. The player pauses it
-    // before it starts, so the play() promise can reject with an AbortError.
+    // A play from outside the panel, such as the browser's media controls. The panel's pause can
+    // reject the pending play with an AbortError, so wait for both events, not the play promise.
+    const played = new Promise((resolve) =>
+      audio.addEventListener("play", resolve, { once: true }),
+    );
+    const paused = new Promise((resolve) =>
+      audio.addEventListener("pause", resolve, { once: true }),
+    );
     await userEvent.click(container);
     audio.muted = true;
-    const played = audio.play().catch(() => undefined);
-
-    await vi.waitFor(() => expect(audio.paused).toBe(true));
+    const request = audio.play().catch((error: unknown) => {
+      if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
+    });
     await played;
+    await paused;
+    await request;
     expect(audio.paused).toBe(true);
   });
 });

@@ -6464,7 +6464,7 @@ export class DaemonClientCore {
     let responseTimeout = timeout;
     if (signal && this.connectionState.status === "connecting") {
       const budget = timeout ?? DEFAULT_SESSION_RPC_TIMEOUT_MS;
-      const startedAt = Date.now();
+      const startedAt = perfNow();
       const timedOut = () =>
         new DaemonConnectionError(
           `No response to file_explorer_request after ${budget}ms`,
@@ -6486,7 +6486,7 @@ export class DaemonClientCore {
       }
       if (signal.aborted) throw abortReason(signal);
       if (budget > 0) {
-        const left = budget - (Date.now() - startedAt);
+        const left = budget - (perfNow() - startedAt);
         if (left <= 0) throw timedOut();
         responseTimeout = left;
       }
