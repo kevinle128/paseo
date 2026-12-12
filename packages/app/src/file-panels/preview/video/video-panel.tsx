@@ -10,10 +10,8 @@ import { useRetainedPanelActive } from "@/components/retained-panel";
 import { useWorkspaceDirectory } from "@/stores/session-store-hooks";
 import { FilePanelLoading } from "../../loading";
 import type { BuiltinFilePanelProps } from "../../panels";
-import { MEDIA_PREVIEW_MAX_BYTES } from "../limits";
 import { PreviewFailureView } from "../preview-chrome";
-import { previewDownloadFailure, previewFailure, type PreviewFailure } from "../preview-failure";
-import { usePreviewReadCap } from "../read-cap";
+import type { PreviewFailure } from "../preview-failure";
 import { useFilePreviewDownload } from "../use-file-preview-download";
 import { videoReadFailure } from "./read-failure";
 import { VideoPlayer } from "./video-player";
@@ -22,8 +20,8 @@ const UNPLAYABLE: PreviewFailure = { code: "videoUnplayable", message: "videoUnp
 
 /**
  * Video: the platform's player for the file, or a message with Try again and Download when the
- * platform cannot play it. The whole file is read before playback, so a file past
- * `MEDIA_PREVIEW_MAX_BYTES` asks for Load anyway first.
+ * platform cannot play it. The whole file is read before playback; there is no size cap, because
+ * media has no read cap in the upstream preview this ports.
  */
 export function VideoPanel({ file, host, workspaceId, params }: BuiltinFilePanelProps) {
   const { t } = useTranslation();
@@ -36,10 +34,7 @@ export function VideoPanel({ file, host, workspaceId, params }: BuiltinFilePanel
     fileName: file.name,
   });
   const [attempt, setAttempt] = useState(0);
-  const cap = usePreviewReadCap(file, MEDIA_PREVIEW_MAX_BYTES, host.id, {
-    appliesLocally: true,
-  });
-  const url = useFileUrl(file, { refreshKey: attempt, maxBytes: cap.maxBytes });
+  const url = useFileUrl(file, { refreshKey: attempt });
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const panelActive = useRetainedPanelActive();
   // A retry reads the file again and makes a new URL.
@@ -56,13 +51,9 @@ export function VideoPanel({ file, host, workspaceId, params }: BuiltinFilePanel
 
   if (url.status === "loading") return <FilePanelLoading />;
   if (url.status === "error") {
-    const tooLarge = previewDownloadFailure(url.error);
     return (
       <PreviewFailureView
-        failure={
-          tooLarge ? previewFailure(tooLarge, "fileLoadFailed") : videoReadFailure(url.error)
-        }
-        onLoadAnyway={tooLarge ? cap.loadAnyway : undefined}
+        failure={videoReadFailure(url.error)}
         onRetry={retry}
         testID="video-file-preview-failure"
       >

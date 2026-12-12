@@ -191,9 +191,14 @@ describe("AudioPlayer in a hidden tab", () => {
     await vi.waitFor(() => expect(audio.getAttribute("src")).toBeTruthy());
     await loaded(audio);
 
-    // A play from outside the panel, such as the browser's media controls.
-    await playMuted(audio);
+    // A play from outside the panel, such as the browser's media controls. The player pauses it
+    // before it starts, so the play() promise can reject with an AbortError.
+    await userEvent.click(container);
+    audio.muted = true;
+    const played = audio.play().catch(() => undefined);
 
     await vi.waitFor(() => expect(audio.paused).toBe(true));
+    await played;
+    expect(audio.paused).toBe(true);
   });
 });

@@ -7,10 +7,8 @@ import { useRetainedPanelActive } from "@/components/retained-panel";
 import { useWorkspaceDirectory } from "@/stores/session-store-hooks";
 import type { BuiltinFilePanelProps } from "../../panels";
 import { FilePanelLoading } from "../../loading";
-import { MEDIA_PREVIEW_MAX_BYTES } from "../limits";
 import { PreviewFailureView } from "../preview-chrome";
-import { previewDownloadFailure, previewFailure, type PreviewFailure } from "../preview-failure";
-import { usePreviewReadCap } from "../read-cap";
+import type { PreviewFailure } from "../preview-failure";
 import { useFilePreviewDownload } from "../use-file-preview-download";
 import { readFailure } from "./audio-model";
 import { AudioPlayer, canPlayAudio } from "./audio-player";
@@ -36,7 +34,7 @@ export function AudioPanel({ file, host, workspaceId, params }: BuiltinFilePanel
       </PreviewFailureView>
     );
   }
-  return <AudioFileView file={file} hostId={host.id} download={download} />;
+  return <AudioFileView file={file} download={download} />;
 }
 
 function DownloadButton({ onPress }: { onPress: () => void }) {
@@ -50,20 +48,15 @@ function DownloadButton({ onPress }: { onPress: () => void }) {
 
 function AudioFileView({
   file,
-  hostId,
   download,
 }: {
   file: BuiltinFilePanelProps["file"];
-  hostId: string;
   download: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const cap = usePreviewReadCap(file, MEDIA_PREVIEW_MAX_BYTES, hostId, {
-    appliesLocally: true,
-  });
   const panelActive = useRetainedPanelActive();
-  const url = useFileUrl(file, { refreshKey: attempt, maxBytes: cap.maxBytes });
+  const url = useFileUrl(file, { refreshKey: attempt });
   // A retry reads the file again and makes a new URL.
   const retry = useCallback(() => {
     setFailedUrl(null);
@@ -73,11 +66,9 @@ function AudioFileView({
   const handleError = useCallback(() => setFailedUrl(readyUrl), [readyUrl]);
   if (url.status === "loading") return <FilePanelLoading />;
   if (url.status === "error") {
-    const tooLarge = previewDownloadFailure(url.error);
     return (
       <PreviewFailureView
-        failure={tooLarge ? previewFailure(tooLarge, "audioLoadFailed") : readFailure(url.error)}
-        onLoadAnyway={tooLarge ? cap.loadAnyway : undefined}
+        failure={readFailure(url.error)}
         onRetry={retry}
         testID="audio-file-preview-failure"
       >
