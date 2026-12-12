@@ -4467,6 +4467,50 @@ test("statFile returns the metadata of a legacy binary payload that carries no b
   }
 });
 
+test("statFile keeps a streamed file's metadata without buffering its chunks", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_unit_test",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+
+  const connectPromise = client.connect();
+  mock.triggerOpen();
+  await connectPromise;
+
+  const responsePromise = client.statFile("/tmp/project", "clip.mp4", "req-stat");
+  mock.triggerMessage(
+    encodeFileTransferFrame({
+      opcode: FileTransferOpcode.FileBegin,
+      requestId: "req-stat",
+      metadata: {
+        mime: "video/mp4",
+        size: 10,
+        encoding: "binary",
+        modifiedAt: "2026-05-02T00:00:00.000Z",
+      },
+    }),
+  );
+  mock.triggerMessage(
+    encodeFileTransferFrame({
+      opcode: FileTransferOpcode.FileChunk,
+      requestId: "req-stat",
+      payload: new TextEncoder().encode("0123456789"),
+    }),
+  );
+  mock.triggerMessage(
+    encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: "req-stat" }),
+  );
+
+  const result = await responsePromise;
+  expect(result).toMatchObject({ mime: "video/mp4", size: 10, path: "clip.mp4" });
+  expect(result.bytes.byteLength).toBe(0);
+});
+
 test("readFile still returns an empty file as zero bytes", async () => {
   const emptyBinary = await readFileFromLegacyPayload(
     { kind: "binary", encoding: "none", size: 0 },

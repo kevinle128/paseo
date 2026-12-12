@@ -527,3 +527,30 @@ describe("worker rpc", () => {
     await expect(client.call("echo", "x")).rejects.toBeInstanceOf(WorkerClosedError);
   });
 });
+
+describe("message port endpoints", () => {
+  it("starts both ends after listening, as a browser MessagePort requires", () => {
+    const events: string[] = [];
+    const endpoint = (name: string) => {
+      const target = new EventTarget();
+      return Object.assign(target, {
+        addEventListener: (type: string, listener: EventListener) => {
+          events.push(`${name}:listen:${type}`);
+          EventTarget.prototype.addEventListener.call(target, type, listener);
+        },
+        postMessage: () => {},
+        terminate: () => {},
+        start: () => events.push(`${name}:start`),
+      });
+    };
+
+    serveWorker<Methods>(endpoint("scope"), baseHandlers as never);
+    createWorkerClient<Methods>(endpoint("worker"));
+
+    expect(events.at(-1)).toBe("worker:start");
+    expect(events.indexOf("scope:start")).toBeGreaterThan(events.indexOf("scope:listen:message"));
+    expect(events.indexOf("worker:start")).toBeGreaterThan(
+      events.lastIndexOf("worker:listen:messageerror"),
+    );
+  });
+});
