@@ -1,5 +1,5 @@
 // The states every preview viewer shares: a failure with Try again or Load anyway, a notice above
-// the content, and the password form of an encrypted file. Ported from t3code (MIT)
+// the content, and the password form of an encrypted file. Ported from t3code (MIT, see LICENSE.t3code)
 // fileSurfaceChrome, built on Paseo's own components. Loading is `FilePanelLoading`.
 import { useCallback, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";

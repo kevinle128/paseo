@@ -1,5 +1,5 @@
 // Adapted from opencode (MIT). Copyright (c) 2025 opencode. See LICENSE.opencode.
-// Through t3code (MIT), where it runs the Office engines. This port drops its schema library.
+// Through t3code (MIT, see LICENSE.t3code), where it runs the Office engines. This port drops its schema library.
 //
 // A preview engine runs in a worker per open file, so no layout, recalculation or painting holds
 // the window. These are the two ends of that worker's protocol: typed calls by method name, a key

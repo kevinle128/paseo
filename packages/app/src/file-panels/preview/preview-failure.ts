@@ -1,6 +1,6 @@
 // A preview failure crosses a worker boundary as plain data: a code the window translates, or the
 // message of a library error. Workers have no i18n catalogs, so they throw a PreviewError and the
-// window picks the text. Ported from t3code (MIT), without its schema library.
+// window picks the text. Ported from t3code (MIT, see LICENSE.t3code), without its schema library.
 
 /**
  * Every code has a string at `panels.file.preview.failure.<code>`. A format adds its own codes

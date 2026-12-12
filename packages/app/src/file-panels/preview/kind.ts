@@ -1,6 +1,6 @@
 // Classification of a file into the kind of preview that opens it, and the MIME tables behind it.
 // Ported from t3code (MIT, https://github.com/pingdotgg/t3code, packages/shared/src/filePreview.ts
-// and mediaPreview.ts). Paseo's daemon derives a file's MIME type from its extension, so the MIME
+// and mediaPreview.ts; see LICENSE.t3code). Paseo's daemon derives a file's MIME type from its extension, so the MIME
 // argument here is either that value or empty; it never carries an independent opinion about the
 // bytes, and the cases t3code needs for an HTTP attachment with a misleading MIME type do not apply.
 

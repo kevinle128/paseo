@@ -1,4 +1,4 @@
-// The password retry loop of a worker that opens encrypted files. Ported from t3code (MIT).
+// The password retry loop of a worker that opens encrypted files. Ported from t3code (MIT). See LICENSE.t3code.
 import { previewFailure, type PreviewFailure, type PreviewFailureCode } from "./preview-failure";
 
 export interface PreviewUnlock {
