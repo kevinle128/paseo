@@ -492,6 +492,34 @@ describe("FileHandle bounded reads", () => {
     }
   });
 
+  it("rejects an older caller that aborts while its answer settles", async () => {
+    // Each count aborts in a later microtask turn, up to the one before the older call's own
+    // promise settles; before the fix, turns 2 and 3 fulfilled the aborted call.
+    for (let ticks = 0; ticks < 4; ticks += 1) {
+      const { session, file } = await openFile("12345");
+      const releaseCreate = session.holdCreateUrl();
+      const controller = new AbortController();
+
+      const older = file.url({ signal: controller.signal }).then(
+        (url) => url,
+        (error: unknown) => error,
+      );
+      await until(() => session.createUrlWaiting === 1);
+      const newer = file.url({ refresh: true }).then(async (url) => {
+        for (let tick = 0; tick < ticks; tick += 1) await Promise.resolve();
+        controller.abort();
+        return url;
+      });
+      await until(() => session.createUrlWaiting === 2);
+      releaseCreate();
+
+      const shared = await newer;
+      expect(await older).toMatchObject({ name: "AbortError" });
+      // The newer caller's URL stays published.
+      expect(session.releasedUrls).not.toContain(shared);
+    }
+  });
+
   it("releases a URL made after its caller aborted, and keeps none of it", async () => {
     const { session, file } = await openFile("12345");
     const release = session.holdCreateUrl();

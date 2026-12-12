@@ -441,9 +441,11 @@ export class FileHandle {
     const request = ++this.urlRequest;
     const result = this.makeUrl(request, options);
     // Promise adoption between the checks in makeUrl and here leaves microtask turns in which a
-    // dispose can release the URL, so disposal is checked again as the public promise settles.
+    // dispose can release the URL or this caller can abort, so both are checked again as the
+    // public promise settles. An aborted caller only rejects: the URL stays published.
     const url = result.then((answer) => {
       this.assertOpen();
+      if (options?.signal?.aborted) throw abortReason(options.signal);
       return answer.url;
     });
     const pending = {
