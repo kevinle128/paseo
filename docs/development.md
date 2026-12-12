@@ -520,7 +520,17 @@ Build the artifact for packaging or measurement with:
 npm run build:daemon-web-ui
 ```
 
-This exports the normal browser web app (not the Electron-flavored desktop renderer) and copies it into `packages/server/dist/server/web-ui`, precompressing `.html`, `.js`, `.css`, and JSON assets as `.br` and `.gz`.
+This exports the normal browser web app (not the Electron-flavored desktop renderer) and copies it into `packages/server/dist/server/web-ui`, precompressing `.html`, `.js`, `.css`, JSON, `.wasm`, and `.mjs` assets as `.br` and `.gz`. The brotli pass over the preview engines takes about two minutes.
+
+### Preview engines
+
+The file preview engines (Office, PDF and SQLite WASM, workers, font packs; about 75 MiB) are not bundled by Metro. `npm run build:preview-engines --workspace=@getpaseo/app` copies them from `node_modules` into `packages/app/public/preview-engines/<version>/`, which is git-ignored. `build:app-deps`, `start:expo` and `web:expo` run it, and it does nothing when the folder is current. Load them only through `ensurePreviewEngines()` in `packages/app/src/file-preview/engines/`, because Metro rejects `import(<variable>)`.
+
+- The copy rewrites the engines' bare `@betteroffice/fonts*` imports and their jsDelivr and bunny.net font URLs to the copied files. Import maps do not apply inside workers, and the engines must not contact a third party. The copy fails if a font host is left.
+- `<version>` changes with the engine versions and the copy script, so `web-ui.ts` serves `/preview-engines/<version>/` as immutable. A missing path under `/preview-engines/` is a 404, never the SPA page.
+- The copy leaves out what a read-only preview never loads: the docx parse, opc, query and preflight WASM, the lean xlsx and pptx WASM, and the sliced copies of the CJK fonts (the whole faces stay). A feature that needs one of them has to add it to `copy-preview-engines.mjs`.
+- Adding a CSP means allowing `'wasm-unsafe-eval'`, or all three Office engines fail to compile.
+- Only `build:daemon-web-ui` precompresses `.wasm` and `.mjs`. The desktop build skips them, which keeps the installer smaller; the opt-in daemon web UI on `app-dist` then serves those files uncompressed.
 
 Measured bundle size for a standard Expo web export:
 

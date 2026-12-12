@@ -8,6 +8,9 @@ $env:PATH = "$RootDir\node_modules\.bin;$env:PATH"
 
 # Build the Electron main process
 npm run build:main
+# Expo starts directly below, so the preview engines are copied here.
+npm --prefix "$RootDir" run build:preview-engines --workspace=@getpaseo/app
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Prefer Metro's stable default port so dev browser storage keeps the same
 # localhost origin across restarts. Fall back only when earlier ports are busy.
