@@ -1,8 +1,12 @@
 import {
   PluginFileConflictError,
   PluginFileDeletedError,
+  PluginFileTooLargeError,
   type PluginFile,
   type PluginFileEvent,
+  type PluginFileRange,
+  type PluginFileReadOptions,
+  type PluginFileReadRangeOptions,
   type PluginFileUrlOptions,
   type PluginFileWriteOptions,
 } from "@getpaseo/plugin/client";
@@ -38,13 +42,42 @@ export interface FileContents {
   revision?: string;
 }
 
+export interface FileRangeContents {
+  bytes: Uint8Array;
+  /** Size of the whole file when the range was read. */
+  size: number;
+  modifiedAt: string;
+  revision: string;
+}
+
 /** What a handle needs from the host. The daemon implementation lives in `./daemon-session`. */
 export interface FileSession {
   observe(
     target: FileTarget,
     onObservation: (observation: FileObservation) => void,
   ): Promise<{ initial: FileObservation; unsubscribe(): void }>;
-  read(target: FileTarget): Promise<FileContents>;
+  /**
+   * The whole file. A finite `maxBytes` rejects with `PluginFileTooLargeError` for a larger file;
+   * `Infinity` lifts the cap. Any `maxBytes` also lifts the request time limit, unless
+   * `defaultTimeout` keeps it (the handle's own deletion check has no signal to end a stalled
+   * read). Aborting `signal` rejects and discards the bytes.
+   */
+  read(
+    target: FileTarget,
+    options?: { maxBytes?: number; signal?: AbortSignal; defaultTimeout?: boolean },
+  ): Promise<FileContents>;
+  /**
+   * Up to `length` bytes at `offset`, 1 to 4 MiB. Rejects with `PluginFileConflictError` when
+   * `expectedRevision` no longer matches the file, and `PluginFileDeletedError` when it is gone.
+   * Aborting `signal` rejects and discards the bytes.
+   */
+  readRange(input: {
+    target: FileTarget;
+    offset: number;
+    length: number;
+    expectedRevision?: string;
+    signal?: AbortSignal;
+  }): Promise<FileRangeContents>;
   write(input: {
     target: FileTarget;
     content: string | Uint8Array;
@@ -105,8 +138,18 @@ export class FileHandle {
   private currentUrl: { key: string; url: Promise<string>; release: () => void } | null = null;
   private disposed = false;
   private urlRequest = 0;
-  /** The request running now, with the version it started on. */
-  private pendingUrl: { key: string | null; url: Promise<string> } | null = null;
+  /** The newest request that has published its URL. */
+  private publishedUrlRequest = 0;
+  /**
+   * The request running now, with the version and cap it started on. A request with a signal is
+   * not joinable: one caller's abort must never reject another caller.
+   */
+  private pendingUrl: {
+    key: string | null;
+    url: Promise<string>;
+    maxBytes: number | undefined;
+    joinable: boolean;
+  } | null = null;
   /** The newest request's answer, kept after it settles for older requests that finish later. */
   private latestUrl: Promise<string> | null = null;
 
@@ -131,8 +174,9 @@ export class FileHandle {
       get mimeType() {
         return stat()?.mimeType ?? "application/octet-stream";
       },
-      readText: () => this.readText(),
-      readBytes: () => this.readBytes(),
+      readText: (options) => this.readText(options),
+      readBytes: (options) => this.readBytes(options),
+      readRange: (offset, length, options) => this.readRange(offset, length, options),
       url: (options) => this.url(options),
       writeText: (text, options) => this.writeText(text, options),
       writeBytes: (bytes, options) => this.write(bytes, options),
@@ -267,14 +311,21 @@ export class FileHandle {
     if (this.confirmingDeletion) return;
     this.confirmingDeletion = true;
     let contents: FileContents | null = null;
+    let exists = false;
     try {
-      contents = await this.session.read(this.target);
-    } catch {
-      // The read failing is the confirmation.
+      // One byte of cap: the read only has to learn whether the file exists, and a file of any
+      // size must not be held whole for that. The default time limit stays, because this read has
+      // no signal and `confirmingDeletion` must end even when a connected host stalls.
+      contents = await this.session.read(this.target, { maxBytes: 1, defaultTimeout: true });
+    } catch (error) {
+      // A file past the cap exists. Any other failure is the confirmation.
+      exists = error instanceof PluginFileTooLargeError;
     } finally {
       this.confirmingDeletion = false;
     }
     if (this.disposed || this.writing > 0 || this.deleted) return;
+    // The observation of the file's new version reaches `notifyChange` by itself.
+    if (exists) return;
     if (contents) {
       this.notifyVersion(contents);
       return;
@@ -288,47 +339,108 @@ export class FileHandle {
     for (const watcher of this.watchers) watcher(event);
   }
 
-  private async readContents(): Promise<FileContents> {
+  /**
+   * `maxBytes` is `undefined`, `Infinity` or a positive safe integer: the wire carries only a
+   * positive integer. Runs before any cache or pending-request answer, so no request is made.
+   */
+  private checkReadOptions(options: PluginFileReadOptions | undefined): void {
+    const maxBytes = options?.maxBytes;
+    if (
+      maxBytes !== undefined &&
+      maxBytes !== Infinity &&
+      !(Number.isSafeInteger(maxBytes) && maxBytes > 0)
+    ) {
+      throw new RangeError("maxBytes must be a positive integer or Infinity.");
+    }
+    // React Native's AbortSignal has no throwIfAborted().
+    if (options?.signal?.aborted) throw abortReason(options.signal);
+  }
+
+  private async readContents(options?: PluginFileReadOptions): Promise<FileContents> {
+    this.checkReadOptions(options);
     this.assertOpen();
     await this.writes;
-    const contents = await this.session.read(this.target);
+    const { maxBytes, signal } = options ?? {};
+    if (signal?.aborted) throw abortReason(signal);
+    if (maxBytes !== undefined && maxBytes !== Infinity && this.stat && this.stat.size > maxBytes) {
+      throw new PluginFileTooLargeError(this.stat.size, maxBytes);
+    }
+    const contents = await this.session.read(this.target, { maxBytes, signal });
     this.assertOpen();
+    // The caller will not show these bytes, so their version must not count as seen.
+    if (signal?.aborted) throw abortReason(signal);
     this.adopt(contents);
     return contents;
   }
 
-  private async readText(): Promise<string> {
-    const { bytes } = await this.readContents();
+  private async readText(options?: PluginFileReadOptions): Promise<string> {
+    const { bytes } = await this.readContents(options);
     this.hasBom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
     return decodeUtf8(bytes);
   }
 
-  private async readBytes(): Promise<Uint8Array> {
-    return (await this.readContents()).bytes;
+  private async readBytes(options?: PluginFileReadOptions): Promise<Uint8Array> {
+    return (await this.readContents(options)).bytes;
+  }
+
+  /** Does not adopt the version: a range is not the whole file, so it must not permit a write. */
+  private async readRange(
+    offset: number,
+    length: number,
+    options?: PluginFileReadRangeOptions,
+  ): Promise<PluginFileRange> {
+    this.assertOpen();
+    await this.writes;
+    const { bytes, size, revision } = await this.session.readRange({
+      target: this.target,
+      offset,
+      length,
+      expectedRevision: options?.expectedRevision,
+      signal: options?.signal,
+    });
+    this.assertOpen();
+    return { bytes, size, revision };
   }
 
   private url(options?: PluginFileUrlOptions): Promise<string> {
+    try {
+      this.checkReadOptions(options);
+    } catch (error) {
+      return Promise.reject(error);
+    }
     const current = this.currentUrl;
     const stat = this.stat;
+    const maxBytes = options?.maxBytes;
+    const pending = this.pendingUrl;
     // A request for this version is still running and will publish over the current URL, so
-    // answering with the current one would hand out a URL that is about to be released.
-    if (!options?.refresh && this.pendingUrl && stat && this.pendingUrl.key === versionKey(stat)) {
-      return this.pendingUrl.url;
+    // answering with the current one would hand out a URL that is about to be released. Only a
+    // call with the same cap and no signal may share that request.
+    if (!options?.refresh && pending && stat && pending.key === versionKey(stat)) {
+      if (pending.joinable && !options?.signal && pending.maxBytes === maxBytes) return pending.url;
+      return this.createUrl(options);
     }
     if (!options?.refresh && current && stat && current.key === versionKey(stat)) {
+      if (maxBytes !== undefined && maxBytes !== Infinity && stat.size > maxBytes) {
+        return Promise.reject(new PluginFileTooLargeError(stat.size, maxBytes));
+      }
       return current.url;
     }
-    return this.createUrl();
+    return this.createUrl(options);
   }
 
   /**
    * Only the newest request publishes its URL. An older request that finishes later releases its
    * own URL and answers with the newest request's, so it can never release a newer one.
    */
-  private createUrl(): Promise<string> {
+  private createUrl(options?: PluginFileUrlOptions): Promise<string> {
     const request = ++this.urlRequest;
-    const url = this.makeUrl(request);
-    const pending = { key: this.stat ? versionKey(this.stat) : null, url };
+    const url = this.makeUrl(request, options);
+    const pending = {
+      key: this.stat ? versionKey(this.stat) : null,
+      url,
+      maxBytes: options?.maxBytes,
+      joinable: !options?.signal,
+    };
     this.pendingUrl = pending;
     this.latestUrl = url;
     const settle = () => {
@@ -338,8 +450,8 @@ export class FileHandle {
     return url;
   }
 
-  private async makeUrl(request: number): Promise<string> {
-    const contents = await this.readContents();
+  private async makeUrl(request: number, options?: PluginFileUrlOptions): Promise<string> {
+    const contents = await this.readContents(options);
     const key = versionKey(contents);
     const created = await this.session.createUrl({
       target: this.target,
@@ -350,10 +462,52 @@ export class FileHandle {
       created.release();
       throw new Error("The file tab was closed.");
     }
-    if (request !== this.urlRequest && this.latestUrl) {
+    // The caller is gone: its URL is released, never published or kept as the current one.
+    if (options?.signal?.aborted) {
       created.release();
-      return this.latestUrl;
+      throw abortReason(options.signal);
     }
+    if (request !== this.urlRequest && this.latestUrl) {
+      return this.answerWithNewerRequest(request, key, created, this.latestUrl);
+    }
+    return this.publishUrl(request, key, created);
+  }
+
+  /**
+   * A newer request replaced this one. Its URL answers this caller when it succeeds. When it
+   * fails, for its own caller's abort or cap, this caller must not inherit that error: its own
+   * URL is published instead, unless a newer URL was published meanwhile.
+   */
+  private async answerWithNewerRequest(
+    request: number,
+    key: string,
+    created: { url: string; release(): void },
+    newer: Promise<string>,
+  ): Promise<string> {
+    let answer: string;
+    try {
+      answer = await newer;
+    } catch {
+      if (this.disposed) {
+        created.release();
+        throw new Error("The file tab was closed.");
+      }
+      if (request > this.publishedUrlRequest) return this.publishUrl(request, key, created);
+      created.release();
+      const published = this.currentUrl;
+      if (!published) throw new Error("The file tab was closed.");
+      return published.url;
+    }
+    created.release();
+    return answer;
+  }
+
+  private publishUrl(
+    request: number,
+    key: string,
+    created: { url: string; release(): void },
+  ): string {
+    this.publishedUrlRequest = request;
     this.currentUrl?.release();
     this.currentUrl = { key, url: Promise.resolve(created.url), release: created.release };
     return created.url;
@@ -423,6 +577,13 @@ export class FileHandle {
     this.snapshot = snapshot;
     for (const listener of this.listeners) listener();
   }
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  if (signal.reason !== undefined) return signal.reason;
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  return error;
 }
 
 function versionKey(version: Version): string {

@@ -128,11 +128,15 @@ export interface WorkerClientOptions {
 export type WorkerHandle = EventTarget & {
   postMessage(message: unknown, transfer: Transferable[]): void;
   terminate(): void;
+  /** A browser `MessagePort` delivers nothing to `addEventListener` until it is started. */
+  start?(): void;
 };
 
 /** What a worker needs of its global scope: `self` in a worker, or a message port. */
 export type WorkerScope = EventTarget & {
   postMessage(message: unknown, transfer: Transferable[]): void;
+  /** A browser `MessagePort` delivers nothing to `addEventListener` until it is started. */
+  start?(): void;
 };
 
 /** A call waiting for its reply. */
@@ -192,6 +196,7 @@ export function createWorkerClient<M extends Methods<M>>(
     fail(message ? new WorkerClosedError(message) : new PreviewError("engineStopped"));
   });
   worker.addEventListener("messageerror", () => fail(new PreviewError("engineUnreadable")));
+  worker.start?.();
 
   return {
     call<K extends keyof M & string>(
@@ -420,6 +425,7 @@ export function serveWorker<M extends Methods<M>>(
     queue.push(data);
     void run();
   });
+  scope.start?.();
 }
 
 /**

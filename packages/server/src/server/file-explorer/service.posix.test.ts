@@ -1,6 +1,7 @@
 // POSIX-only: symlink fixtures
 /* eslint-disable max-nested-callbacks */
-import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, mkdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -9,6 +10,8 @@ import {
   inspectExplorerPath,
   listDirectoryEntries,
   readExplorerFile,
+  readExplorerFileBytes,
+  readExplorerFileRange,
 } from "./service.js";
 import { isPlatform } from "../../test-utils/platform.js";
 
@@ -209,6 +212,153 @@ describe.skipIf(isPlatform("win32"))("service POSIX-only", () => {
     } finally {
       await rm(linkParent, { recursive: true, force: true });
       await rm(realRoot, { recursive: true, force: true });
+    }
+  });
+
+  // Windows cannot open a directory, or rename over or delete a file that is open.
+  describe("range reads", () => {
+    const rangeFixture = async () => {
+      const root = await createTempDir("paseo-file-range-posix-");
+      await writeFile(path.join(root, "data.bin"), "0123456789");
+      return root;
+    };
+
+    it("refuses a directory", async () => {
+      const root = await rangeFixture();
+      try {
+        await mkdir(path.join(root, "dir"));
+        await expect(
+          readExplorerFileRange({ root, relativePath: "dir", offset: 0, length: 4 }),
+        ).rejects.toThrow("Requested path is not a file");
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+
+    it("returns file_changed without a version when the file is replaced during the read", async () => {
+      const root = await rangeFixture();
+      try {
+        const result = await readExplorerFileRange({
+          root,
+          relativePath: "data.bin",
+          offset: 0,
+          length: 4,
+          afterRead: async () => {
+            await writeFile(path.join(root, "replacement.bin"), "9876543210");
+            await rename(path.join(root, "replacement.bin"), path.join(root, "data.bin"));
+          },
+        });
+        expect(result).toEqual({ status: "file_changed" });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+
+    it("does not report an outside file that replaces the path with a link during the read", async () => {
+      const root = await rangeFixture();
+      const outside = await createTempDir("paseo-file-range-outside-");
+      try {
+        await writeFile(path.join(outside, "secret.bin"), "outside-secret-contents");
+        const result = await readExplorerFileRange({
+          root,
+          relativePath: "data.bin",
+          offset: 0,
+          length: 4,
+          afterRead: async () => {
+            await rm(path.join(root, "data.bin"));
+            await symlink(path.join(outside, "secret.bin"), path.join(root, "data.bin"));
+          },
+        });
+        expect(result.status).toBe("file_changed");
+        if (result.status !== "file_changed") throw new Error("unexpected");
+        expect(result.size).not.toBe("outside-secret-contents".length);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(outside, { recursive: true, force: true });
+      }
+    });
+
+    it("does not report an outside file reached through a parent directory swapped during the read", async () => {
+      const root = await rangeFixture();
+      const outside = await createTempDir("paseo-file-range-outside-");
+      try {
+        await mkdir(path.join(root, "sub"));
+        await writeFile(path.join(root, "sub", "data.bin"), "0123456789");
+        await writeFile(path.join(outside, "data.bin"), "outside-secret-contents");
+        const result = await readExplorerFileRange({
+          root,
+          relativePath: "sub/data.bin",
+          offset: 0,
+          length: 4,
+          afterRead: async () => {
+            await rm(path.join(root, "sub"), { recursive: true });
+            await symlink(outside, path.join(root, "sub"));
+          },
+        });
+        expect(result).toEqual({ status: "file_changed" });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(outside, { recursive: true, force: true });
+      }
+    });
+
+    it("does not report a link revision when an in-workspace link replaces the file during the read", async () => {
+      const root = await rangeFixture();
+      try {
+        await writeFile(path.join(root, "other.bin"), "abcdefghij");
+        const result = await readExplorerFileRange({
+          root,
+          relativePath: "data.bin",
+          offset: 0,
+          length: 4,
+          afterRead: async () => {
+            await rm(path.join(root, "data.bin"));
+            await symlink(path.join(root, "other.bin"), path.join(root, "data.bin"));
+          },
+        });
+        expect(result).toEqual({ status: "file_changed" });
+        const retry = await readExplorerFileRange({
+          root,
+          relativePath: "data.bin",
+          offset: 0,
+          length: 4,
+        });
+        expect(retry).toMatchObject({ status: "ok", size: 10 });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+
+    it("returns not_found when the file is deleted during the read", async () => {
+      const root = await rangeFixture();
+      try {
+        const result = await readExplorerFileRange({
+          root,
+          relativePath: "data.bin",
+          offset: 0,
+          length: 4,
+          afterRead: () => rm(path.join(root, "data.bin")),
+        });
+        expect(result).toEqual({ status: "not_found" });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+  });
+
+  it("refuses a FIFO without waiting for a writer", async () => {
+    const root = await createTempDir("paseo-file-fifo-");
+    try {
+      execFileSync("mkfifo", [path.join(root, "pipe")]);
+
+      await expect(
+        readExplorerFileRange({ root, relativePath: "pipe", offset: 0, length: 4 }),
+      ).rejects.toThrow("Requested path is not a file");
+      await expect(readExplorerFileBytes({ root, relativePath: "pipe" })).rejects.toThrow(
+        "Requested path is not a file",
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 });

@@ -20,7 +20,9 @@ import {
   duplicateExplorerEntry,
   getExplorerFileVersion,
   getDownloadableFileInfo,
+  MAX_FILE_RANGE_BYTES,
   readExplorerFileBytes,
+  readExplorerFileRange,
   readExplorerFile,
   renameExplorerEntry,
   streamExplorerFile,
@@ -939,6 +941,220 @@ describe("file explorer service", () => {
       await expect(
         deleteExplorerEntry({ root, relativePath: "../outside" }),
       ).resolves.toMatchObject({ status: "error" });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("readExplorerFileRange", () => {
+  const rangeFixture = async (content: string | Buffer = "0123456789") => {
+    const root = await createTempDir("paseo-file-range-");
+    await writeFile(path.join(root, "data.bin"), content);
+    return root;
+  };
+
+  it("reads the requested bytes and reports the file version", async () => {
+    const root = await rangeFixture();
+    try {
+      const version = await getExplorerFileVersion({ root, relativePath: "data.bin" });
+      const result = await readExplorerFileRange({
+        root,
+        relativePath: "data.bin",
+        offset: 2,
+        length: 4,
+      });
+      expect(result.status).toBe("ok");
+      if (result.status !== "ok" || version.status !== "ready") throw new Error("unexpected");
+      expect(result.bytes.toString("utf8")).toBe("2345");
+      expect(result.size).toBe(10);
+      expect(result.revision).toBe(version.revision);
+      expect(result.modifiedAt).toBe(version.modifiedAt);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("truncates a range that crosses the end of the file", async () => {
+    const root = await rangeFixture();
+    try {
+      const result = await readExplorerFileRange({
+        root,
+        relativePath: "data.bin",
+        offset: 8,
+        length: 100,
+      });
+      expect(result).toMatchObject({ status: "ok", size: 10 });
+      expect(result.status === "ok" && result.bytes.toString("utf8")).toBe("89");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("returns no bytes and the size for an offset at or past the end", async () => {
+    const root = await rangeFixture();
+    try {
+      for (const offset of [10, 11, 1_000_000]) {
+        const result = await readExplorerFileRange({
+          root,
+          relativePath: "data.bin",
+          offset,
+          length: 4,
+        });
+        expect(result).toMatchObject({ status: "ok", size: 10 });
+        expect(result.status === "ok" && result.bytes.byteLength).toBe(0);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reads an empty file at offset 0 as zero bytes", async () => {
+    const root = await rangeFixture("");
+    try {
+      const result = await readExplorerFileRange({
+        root,
+        relativePath: "data.bin",
+        offset: 0,
+        length: 4,
+      });
+      expect(result).toMatchObject({ status: "ok", size: 0 });
+      expect(result.status === "ok" && result.bytes.byteLength).toBe(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reads the 4 MiB limit in full", async () => {
+    const root = await rangeFixture(Buffer.alloc(MAX_FILE_RANGE_BYTES + 10, 7));
+    try {
+      const result = await readExplorerFileRange({
+        root,
+        relativePath: "data.bin",
+        offset: 5,
+        length: MAX_FILE_RANGE_BYTES,
+      });
+      expect(result.status === "ok" && result.bytes.byteLength).toBe(MAX_FILE_RANGE_BYTES);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["a negative offset", -1, 4],
+    ["a fractional offset", 1.5, 4],
+    ["an offset past the safe integer range", Number.MAX_SAFE_INTEGER + 1, 4],
+    ["a non-finite offset", Number.POSITIVE_INFINITY, 4],
+    ["a NaN offset", Number.NaN, 4],
+    ["a zero length", 0, 0],
+    ["a negative length", 0, -4],
+    ["a fractional length", 0, 2.5],
+    ["a length over 4 MiB", 0, MAX_FILE_RANGE_BYTES + 1],
+  ])("rejects %s", async (_name, offset, length) => {
+    const root = await rangeFixture();
+    try {
+      await expect(
+        readExplorerFileRange({ root, relativePath: "data.bin", offset, length }),
+      ).resolves.toEqual({ status: "invalid_range" });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a missing file as not found", async () => {
+    const root = await rangeFixture();
+    try {
+      await expect(
+        readExplorerFileRange({ root, relativePath: "gone.bin", offset: 0, length: 4 }),
+      ).resolves.toEqual({ status: "not_found" });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("returns file_changed with the new version when the expected revision is stale", async () => {
+    const root = await rangeFixture();
+    try {
+      const before = await getExplorerFileVersion({ root, relativePath: "data.bin" });
+      if (before.status !== "ready") throw new Error("unexpected");
+      await writeFile(path.join(root, "data.bin"), "0123456789abcdef");
+      const after = await getExplorerFileVersion({ root, relativePath: "data.bin" });
+      if (after.status !== "ready") throw new Error("unexpected");
+
+      const result = await readExplorerFileRange({
+        root,
+        relativePath: "data.bin",
+        offset: 0,
+        length: 4,
+        expectedRevision: before.revision,
+      });
+      expect(result).toEqual({
+        status: "file_changed",
+        size: 16,
+        modifiedAt: after.modifiedAt,
+        revision: after.revision,
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reads when the expected revision matches", async () => {
+    const root = await rangeFixture();
+    try {
+      const current = await getExplorerFileVersion({ root, relativePath: "data.bin" });
+      if (current.status !== "ready") throw new Error("unexpected");
+      const result = await readExplorerFileRange({
+        root,
+        relativePath: "data.bin",
+        offset: 0,
+        length: 3,
+        expectedRevision: current.revision,
+      });
+      expect(result.status === "ok" && result.bytes.toString("utf8")).toBe("012");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("returns file_changed when the file is rewritten during the read", async () => {
+    const root = await rangeFixture();
+    try {
+      const result = await readExplorerFileRange({
+        root,
+        relativePath: "data.bin",
+        offset: 0,
+        length: 4,
+        afterRead: () => writeFile(path.join(root, "data.bin"), "0123456789 and more"),
+      });
+      expect(result).toMatchObject({ status: "file_changed", size: 19 });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a path outside the workspace", async () => {
+    const root = await rangeFixture();
+    try {
+      await expect(
+        readExplorerFileRange({ root, relativePath: "../outside", offset: 0, length: 4 }),
+      ).rejects.toThrow("Access outside of workspace is not allowed");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("returns file_changed when the file shrinks during the read", async () => {
+    const root = await rangeFixture();
+    try {
+      const result = await readExplorerFileRange({
+        root,
+        relativePath: "data.bin",
+        offset: 0,
+        length: 8,
+        afterRead: () => truncate(path.join(root, "data.bin"), 3),
+      });
+      expect(result).toMatchObject({ status: "file_changed", size: 3 });
     } finally {
       await rm(root, { recursive: true, force: true });
     }

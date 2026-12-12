@@ -875,6 +875,54 @@ export interface FileReadResult {
   modifiedAt: string;
   revision?: string;
 }
+export interface FileRangeResult {
+  bytes: Uint8Array;
+  /** Size of the whole file when the range was read. */
+  size: number;
+  modifiedAt: string;
+  revision: string;
+}
+
+/** The daemon's refusal of a file past `maxBytes`. The client raises `FileTooLargeError` for it. */
+const FILE_TOO_LARGE_MESSAGE = "File is too large to display";
+
+/** The file is larger than the read's `maxBytes`. `size` is unknown when the daemon refused it before streaming. */
+export class FileTooLargeError extends Error {
+  readonly size: number | undefined;
+
+  constructor(size?: number) {
+    super(FILE_TOO_LARGE_MESSAGE);
+    this.name = "FileTooLargeError";
+    this.size = size;
+  }
+}
+
+/**
+ * A range the daemon refused. `file_changed` carries the file's new version, so the caller can
+ * restart from its first range.
+ */
+export class FileRangeError extends Error {
+  readonly code: string;
+  readonly revision?: string;
+  readonly size?: number;
+  readonly modifiedAt?: string;
+
+  constructor(params: {
+    code: string;
+    message?: string;
+    revision?: string;
+    size?: number;
+    modifiedAt?: string;
+  }) {
+    super(params.message ?? `File range read failed: ${params.code}`);
+    this.name = "FileRangeError";
+    this.code = params.code;
+    this.revision = params.revision;
+    this.size = params.size;
+    this.modifiedAt = params.modifiedAt;
+  }
+}
+
 export interface FileUploadInput {
   fileName: string;
   mimeType: string;
@@ -1307,6 +1355,8 @@ interface PendingBinaryFileRead {
   cwd: string;
   path: string;
   maxBytes?: number;
+  /** A stat: keep the streamed metadata and drop the chunks instead of buffering them. */
+  metadataOnly?: boolean;
 }
 
 interface BinaryFileTransferState extends PendingBinaryFileRead {
@@ -1319,6 +1369,16 @@ interface BinaryFileTransferState extends PendingBinaryFileRead {
   modifiedAt: string;
   revision?: string;
   chunks: Uint8Array[];
+  /** Bytes collected in `chunks`. */
+  received: number;
+}
+
+/** The frames of one range read, collected until its response arrives. */
+interface PendingFileRange {
+  expectedBytes: number | null;
+  received: number;
+  chunks: Uint8Array[];
+  complete: boolean;
 }
 
 type RpcWaitResult<T> = { kind: "ok"; value: T } | { kind: "error"; error: DaemonRpcError };
@@ -1499,7 +1559,10 @@ export class FileBytesUnavailableError extends Error {
 function legacyExplorerFileToBytes(
   file: LegacyFileExplorerFilePayload,
   requireBytes: boolean,
+  maxBytes?: number,
 ): FileReadResult {
+  // The JSON message is already in memory; refusing here avoids decoding it as well.
+  if (maxBytes && file.size > maxBytes) throw new FileTooLargeError(file.size);
   let bytes: Uint8Array;
   if (file.encoding === "base64" && file.content) {
     bytes = decodeBase64ToBytes(file.content);
@@ -1512,6 +1575,7 @@ function legacyExplorerFileToBytes(
   } else {
     bytes = new Uint8Array();
   }
+  if (maxBytes && bytes.byteLength > maxBytes) throw new FileTooLargeError();
 
   return {
     bytes,
@@ -1532,6 +1596,13 @@ function binaryFileKind(mime: string, encoding: string): FileReadResult["kind"] 
     return "text";
   }
   return "binary";
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  if (signal.reason !== undefined) return signal.reason;
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  return error;
 }
 
 function concatByteChunks(chunks: Uint8Array[], size: number): Uint8Array {
@@ -1805,6 +1876,9 @@ export class DaemonClientCore {
   private readonly terminalStreams = new TerminalStreamRouter();
   private pendingBinaryFileReads = new Map<string, PendingBinaryFileRead>();
   private activeBinaryFileTransfers = new Map<string, BinaryFileTransferState>();
+  // Separate from whole-file reads: a range ends on its own response, and an unknown requestId
+  // (a cancelled range) drops its frames.
+  private pendingFileRanges = new Map<string, PendingFileRange>();
   private completedBinaryFileReads = new Map<string, FileReadResult>();
   /** The last catalog's client bundles by plugin id, so later catalogs can leave them out. */
   private pluginClientBundles = new Map<
@@ -6340,6 +6414,10 @@ export class DaemonClientCore {
    * `timeout` bounds the whole transfer, not each frame. `0` disables the timer (as
    * `workspace.create` does) for files that legitimately take longer than the default over a
    * slow link; a dead connection still rejects on disconnect.
+   *
+   * A `maxBytes` read rejects with `FileTooLargeError` when the file is larger, and never collects
+   * more than `maxBytes` bytes. Aborting `signal` rejects the call and drops the read's frames; the
+   * daemon has no cancel message, so it sends the rest of the file to this socket.
    */
   async readFile(
     cwd: string,
@@ -6347,13 +6425,22 @@ export class DaemonClientCore {
     requestId?: string,
     maxBytes?: number,
     timeout?: number,
+    signal?: AbortSignal,
   ): Promise<FileReadResult> {
-    return this.loadFile({ cwd, path, requestId, maxBytes, timeout, requireBytes: true });
+    return this.loadFile({
+      cwd,
+      path,
+      requestId,
+      maxBytes,
+      timeout,
+      signal,
+      requireBytes: true,
+    });
   }
 
   /**
-   * A file's metadata for a host that cannot observe files. Its `bytes` are empty when the host
-   * sent none, so use `readFile` for content.
+   * A file's metadata for a host that cannot observe files. A streamed body is dropped as it
+   * arrives rather than buffered, so `bytes` may be empty; use `readFile` for content.
    */
   async statFile(cwd: string, path: string, requestId?: string): Promise<FileReadResult> {
     return this.loadFile({ cwd, path, requestId, requireBytes: false });
@@ -6365,13 +6452,26 @@ export class DaemonClientCore {
     requestId?: string;
     maxBytes?: number;
     timeout?: number;
+    signal?: AbortSignal;
     requireBytes: boolean;
   }): Promise<FileReadResult> {
-    const { cwd, path, maxBytes, timeout } = input;
-    const resolvedRequestId = this.createRequestId(input.requestId);
-    this.pendingBinaryFileReads.set(resolvedRequestId, { cwd, path, maxBytes });
+    const { cwd, path, maxBytes, timeout, signal } = input;
+    // React Native's AbortSignal has no throwIfAborted().
+    if (signal?.aborted) throw abortReason(signal);
+    // A fresh id with a signal: frames carry only the id, so the late frames of an aborted read
+    // never match a later read.
+    const resolvedRequestId = signal
+      ? this.createRequestId()
+      : this.createRequestId(input.requestId);
+    this.pendingBinaryFileReads.set(resolvedRequestId, {
+      cwd,
+      path,
+      maxBytes,
+      metadataOnly: !input.requireBytes,
+    });
+    let onAbort: (() => void) | undefined;
     try {
-      const payload = await this.requestFileExplorer(
+      const response = this.requestFileExplorer(
         cwd,
         path,
         "file",
@@ -6380,21 +6480,126 @@ export class DaemonClientCore {
         maxBytes,
         timeout,
       );
+      // The abort listener attaches before any await, so an abort after the send is not lost.
+      const aborted = new Promise<never>((_resolve, reject) => {
+        if (!signal) return;
+        onAbort = () => {
+          // The late frames are dropped, so no response would ever settle this waiter, and with
+          // `timeout: 0` no timer would remove it before a disconnect.
+          const abortError = new Error("The operation was aborted.");
+          abortError.name = "AbortError";
+          this.rejectWaitersForRequestId(resolvedRequestId, abortError);
+          this.pendingBinaryFileReads.delete(resolvedRequestId);
+          this.activeBinaryFileTransfers.delete(resolvedRequestId);
+          this.completedBinaryFileReads.delete(resolvedRequestId);
+          reject(abortReason(signal));
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      // The loser of the race may reject later; its outcome is discarded either way.
+      response.catch(() => {});
+      const payload = await Promise.race([response, aborted]);
       if (payload.error) {
-        throw new Error(payload.error);
+        throw payload.error === FILE_TOO_LARGE_MESSAGE
+          ? new FileTooLargeError()
+          : new Error(payload.error);
       }
       const binaryResult = this.completedBinaryFileReads.get(resolvedRequestId);
       if (binaryResult) {
         this.completedBinaryFileReads.delete(resolvedRequestId);
+        if (maxBytes && binaryResult.size > maxBytes)
+          throw new FileTooLargeError(binaryResult.size);
         return binaryResult;
       }
       if (!payload.file) {
         throw new Error("File unavailable.");
       }
-      return legacyExplorerFileToBytes(payload.file, input.requireBytes);
+      return legacyExplorerFileToBytes(payload.file, input.requireBytes, maxBytes);
     } finally {
+      if (onAbort) signal?.removeEventListener("abort", onAbort);
       this.pendingBinaryFileReads.delete(resolvedRequestId);
       this.activeBinaryFileTransfers.delete(resolvedRequestId);
+    }
+  }
+
+  /**
+   * Reads up to `length` bytes (1 to 4 MiB) at `offset`. Requires `server_info.features.fileReadRange`;
+   * callers check it once at their client boundary. Several ranges may run at once.
+   * Aborting `signal` rejects the call and discards the bytes; the daemon needs no cancel message.
+   * Rejects with `FileRangeError` when the daemon refuses the range.
+   */
+  async readFileRange(input: {
+    cwd: string;
+    path: string;
+    offset: number;
+    length: number;
+    expectedRevision?: string;
+    timeout?: number;
+    signal?: AbortSignal;
+  }): Promise<FileRangeResult> {
+    const { signal } = input;
+    // React Native's AbortSignal has no throwIfAborted().
+    if (signal?.aborted) throw abortReason(signal);
+    // Always a fresh id. Frames carry only the id, so the late frames of an aborted range can never
+    // match a later request.
+    const requestId = this.createRequestId();
+    const range: PendingFileRange = {
+      expectedBytes: null,
+      received: 0,
+      chunks: [],
+      complete: false,
+    };
+    this.pendingFileRanges.set(requestId, range);
+    let onAbort: (() => void) | undefined;
+    try {
+      const response = this.sendNamespacedCorrelatedSessionRequest<"fs.file.read_range.response">({
+        requestId,
+        message: {
+          type: "fs.file.read_range.request",
+          cwd: input.cwd,
+          path: input.path,
+          offset: input.offset,
+          length: input.length,
+          ...(input.expectedRevision !== undefined
+            ? { expectedRevision: input.expectedRevision }
+            : {}),
+        },
+        timeout: input.timeout,
+      });
+      const aborted = new Promise<never>((_resolve, reject) => {
+        if (!signal) return;
+        onAbort = () => reject(abortReason(signal));
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      // The loser of the race may reject later; its outcome is discarded either way.
+      response.catch(() => {});
+      const payload = await Promise.race([response, aborted]);
+      if (payload.error) {
+        throw new FileRangeError({
+          code: payload.error.code,
+          message: payload.error.message,
+          revision: payload.revision,
+          size: payload.size,
+          modifiedAt: payload.modifiedAt,
+        });
+      }
+      if (
+        !range.complete ||
+        payload.size === undefined ||
+        payload.modifiedAt === undefined ||
+        payload.revision === undefined
+      ) {
+        throw new Error("File range transfer incomplete.");
+      }
+      return {
+        bytes: concatByteChunks(range.chunks, range.received),
+        size: payload.size,
+        modifiedAt: payload.modifiedAt,
+        revision: payload.revision,
+      };
+    } finally {
+      if (onAbort) signal?.removeEventListener("abort", onAbort);
+      this.pendingFileRanges.delete(requestId);
     }
   }
 
@@ -8639,9 +8844,19 @@ export class DaemonClientCore {
   }
 
   private handleFileTransferFrame(frame: FileTransferFrame): void {
+    const range = this.pendingFileRanges.get(frame.requestId);
+    if (range) {
+      this.collectFileRangeFrame(range, frame);
+      return;
+    }
     if (frame.opcode === FileTransferOpcode.FileBegin) {
       const pending = this.pendingBinaryFileReads.get(frame.requestId);
       if (!pending) {
+        return;
+      }
+      if (pending.maxBytes && frame.metadata.size > pending.maxBytes) {
+        // No transfer is created, so the chunks that follow find none and are dropped.
+        this.rejectWaitersForRequestId(frame.requestId, new FileTooLargeError(frame.metadata.size));
         return;
       }
       this.activeBinaryFileTransfers.set(frame.requestId, {
@@ -8652,6 +8867,7 @@ export class DaemonClientCore {
         modifiedAt: frame.metadata.modifiedAt,
         revision: frame.metadata.revision,
         chunks: [],
+        received: 0,
       });
       return;
     }
@@ -8662,35 +8878,35 @@ export class DaemonClientCore {
     }
 
     if (frame.opcode === FileTransferOpcode.FileChunk) {
-      // COMPAT(fileReadByteBudget): added in v0.5.0, remove after 2027-02-21 once daemon floor >= v0.5.0.
-      // Old daemons stream despite maxBytes; discard before client-side accumulation.
-      if (transfer.maxBytes && transfer.size > transfer.maxBytes) {
+      if (transfer.metadataOnly) {
+        return;
+      }
+      // The daemon checks the cap on a stat before it opens the stream, so a file that grows in
+      // between, or an old daemon that ignores maxBytes, reaches the client; the cap is enforced
+      // here for every daemon, before the chunk is kept.
+      const total = transfer.received + frame.payload.byteLength;
+      if (transfer.maxBytes && total > transfer.maxBytes) {
+        this.activeBinaryFileTransfers.delete(frame.requestId);
+        this.rejectWaitersForRequestId(frame.requestId, new FileTooLargeError());
+        return;
+      }
+      if (total > transfer.size) {
+        this.activeBinaryFileTransfers.delete(frame.requestId);
+        this.rejectWaitersForRequestId(
+          frame.requestId,
+          new Error(
+            `File transfer incomplete: expected ${transfer.size} bytes, received ${total}.`,
+          ),
+        );
         return;
       }
       transfer.chunks.push(frame.payload);
+      transfer.received = total;
       return;
     }
 
-    // COMPAT(fileReadByteBudget): added in v0.5.0, remove after 2027-02-21 once daemon floor >= v0.5.0.
-    if (transfer.maxBytes && transfer.size > transfer.maxBytes) {
-      this.activeBinaryFileTransfers.delete(frame.requestId);
-      this.handleSessionMessage({
-        type: "file_explorer_response",
-        payload: {
-          cwd: transfer.cwd,
-          path: transfer.path,
-          mode: "file",
-          directory: null,
-          file: null,
-          error: "File is too large to display",
-          requestId: frame.requestId,
-        },
-      });
-      return;
-    }
-
-    const received = transfer.chunks.reduce((total, chunk) => total + chunk.byteLength, 0);
-    if (received !== transfer.size) {
+    const received = transfer.received;
+    if (!transfer.metadataOnly && received !== transfer.size) {
       this.activeBinaryFileTransfers.delete(frame.requestId);
       this.rejectWaitersForRequestId(
         frame.requestId,
@@ -8701,7 +8917,9 @@ export class DaemonClientCore {
       return;
     }
 
-    const bytes = concatByteChunks(transfer.chunks, transfer.size);
+    const bytes = transfer.metadataOnly
+      ? new Uint8Array()
+      : concatByteChunks(transfer.chunks, transfer.size);
     this.activeBinaryFileTransfers.delete(frame.requestId);
     this.completedBinaryFileReads.set(frame.requestId, {
       bytes,
@@ -8724,6 +8942,20 @@ export class DaemonClientCore {
         requestId: frame.requestId,
       },
     });
+  }
+
+  private collectFileRangeFrame(range: PendingFileRange, frame: FileTransferFrame): void {
+    if (frame.opcode === FileTransferOpcode.FileBegin) {
+      range.expectedBytes = frame.metadata.size;
+      return;
+    }
+    if (range.expectedBytes === null) return;
+    if (frame.opcode === FileTransferOpcode.FileChunk) {
+      range.received += frame.payload.byteLength;
+      if (range.received <= range.expectedBytes) range.chunks.push(frame.payload);
+      return;
+    }
+    range.complete = range.received === range.expectedBytes;
   }
 
   private updateConnectionState(

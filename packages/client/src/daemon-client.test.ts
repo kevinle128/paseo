@@ -8,6 +8,7 @@ import {
   DaemonHelloRejectedError,
   getDaemonAuthFailureReason,
   FileBytesUnavailableError,
+  FileTooLargeError,
   getDaemonHelloRejection,
   normalizeHelloRejection,
   supportsUsageReports,
@@ -4467,6 +4468,50 @@ test("statFile returns the metadata of a legacy binary payload that carries no b
   }
 });
 
+test("statFile keeps a streamed file's metadata without buffering its chunks", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_unit_test",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+
+  const connectPromise = client.connect();
+  mock.triggerOpen();
+  await connectPromise;
+
+  const responsePromise = client.statFile("/tmp/project", "clip.mp4", "req-stat");
+  mock.triggerMessage(
+    encodeFileTransferFrame({
+      opcode: FileTransferOpcode.FileBegin,
+      requestId: "req-stat",
+      metadata: {
+        mime: "video/mp4",
+        size: 10,
+        encoding: "binary",
+        modifiedAt: "2026-05-02T00:00:00.000Z",
+      },
+    }),
+  );
+  mock.triggerMessage(
+    encodeFileTransferFrame({
+      opcode: FileTransferOpcode.FileChunk,
+      requestId: "req-stat",
+      payload: new TextEncoder().encode("0123456789"),
+    }),
+  );
+  mock.triggerMessage(
+    encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: "req-stat" }),
+  );
+
+  const result = await responsePromise;
+  expect(result).toMatchObject({ mime: "video/mp4", size: 10, path: "clip.mp4" });
+  expect(result.bytes.byteLength).toBe(0);
+});
+
 test("readFile still returns an empty file as zero bytes", async () => {
   const emptyBinary = await readFileFromLegacyPayload(
     { kind: "binary", encoding: "none", size: 0 },
@@ -4551,7 +4596,7 @@ test("readFile resolves from binary file frames when the daemon supports them", 
   expect(new TextDecoder().decode(result.bytes)).toBe("hello");
 });
 
-test("readFile drops an old daemon's over-budget binary chunks and reports the refusal", async () => {
+test("rejects at FileBegin when the advertised size passes maxBytes, and drops the later frames", async () => {
   const mock = createMockTransport();
   const client = new DaemonClient({
     url: "ws://test",
@@ -4567,6 +4612,10 @@ test("readFile drops an old daemon's over-budget binary chunks and reports the r
   await connectPromise;
 
   const responsePromise = client.readFile("/tmp/project", "large.txt", "req-budget", 10);
+  const settled = responsePromise.then(
+    () => null,
+    (error: unknown) => error,
+  );
   expect(JSON.parse(assertStr(mock.sent[0]))).toEqual({
     type: "session",
     message: {
@@ -4592,6 +4641,11 @@ test("readFile drops an old daemon's over-budget binary chunks and reports the r
       },
     }),
   );
+  // The read rejects on the header alone, before any chunk is sent.
+  const error = await settled;
+  expect(error).toBeInstanceOf(FileTooLargeError);
+  expect(error).toMatchObject({ size: 100, message: "File is too large to display" });
+
   mock.triggerMessage(
     encodeFileTransferFrame({
       opcode: FileTransferOpcode.FileChunk,
@@ -4603,7 +4657,181 @@ test("readFile drops an old daemon's over-budget binary chunks and reports the r
     encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: "req-budget" }),
   );
 
-  await expect(responsePromise).rejects.toThrow("File is too large to display");
+  const next = client.readFile("/tmp/project", "small.txt", "req-next", 10);
+  sendBinaryFile(mock, "req-next", 5, ["hello"]);
+  mock.triggerMessage(
+    encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: "req-next" }),
+  );
+  expect(new TextDecoder().decode((await next).bytes)).toBe("hello");
+});
+
+test("stops a stream whose chunks pass maxBytes", async () => {
+  const { mock, client } = await connectFileClient("clsk_file_stream_cap");
+
+  const responsePromise = client.readFile("/tmp/project", "grow.bin", "req-grow", 10);
+  const settled = responsePromise.then(
+    () => null,
+    (error: unknown) => error,
+  );
+  sendBinaryFile(mock, "req-grow", 8, ["abcdef"]);
+  mock.triggerMessage(
+    encodeFileTransferFrame({
+      opcode: FileTransferOpcode.FileChunk,
+      requestId: "req-grow",
+      payload: new TextEncoder().encode("ghijkl"),
+    }),
+  );
+
+  // No FileEnd is needed: the second chunk crosses the cap.
+  const error = await settled;
+  expect(error).toBeInstanceOf(FileTooLargeError);
+  expect((error as FileTooLargeError).size).toBeUndefined();
+});
+
+test("a stream past its announced size but under the cap is incomplete", async () => {
+  const { mock, client } = await connectFileClient("clsk_file_under_cap");
+
+  const responsePromise = client.readFile("/tmp/project", "odd.bin", "req-odd", 10);
+  const settled = responsePromise.then(
+    () => null,
+    (error: unknown) => error,
+  );
+  sendBinaryFile(mock, "req-odd", 8, ["abcdef", "ghi"]);
+
+  expect(await settled).toMatchObject({
+    message: "File transfer incomplete: expected 8 bytes, received 9.",
+  });
+});
+
+test("maps the daemon's refusal to FileTooLargeError with no size", async () => {
+  const { mock, client } = await connectFileClient("clsk_file_refused");
+
+  const responsePromise = client.readFile("/tmp/project", "huge.bin", "req-refused", 10);
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "file_explorer_response",
+      payload: {
+        cwd: "/tmp/project",
+        path: "huge.bin",
+        mode: "file",
+        directory: null,
+        file: null,
+        error: "File is too large to display",
+        requestId: "req-refused",
+      },
+    }),
+  );
+
+  const error = await responsePromise.then(
+    () => null,
+    (cause: unknown) => cause,
+  );
+  expect(error).toBeInstanceOf(FileTooLargeError);
+  expect((error as FileTooLargeError).size).toBeUndefined();
+});
+
+test("a legacy JSON file is refused from its reported size before it is decoded", async () => {
+  const { mock, client } = await connectFileClient("clsk_file_legacy_cap");
+
+  const responsePromise = client.readFile("/tmp/project", "legacy.bin", "req-legacy", 10);
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "file_explorer_response",
+      payload: {
+        cwd: "/tmp/project",
+        path: "legacy.bin",
+        mode: "file",
+        directory: null,
+        file: {
+          path: "legacy.bin",
+          kind: "binary",
+          encoding: "base64",
+          // Not valid base64: a client that decoded it before checking the size would throw a
+          // different error.
+          content: "!!not base64!!",
+          size: 100,
+          modifiedAt: "2026-12-12T00:00:00.000Z",
+        },
+        error: null,
+        requestId: "req-legacy",
+      },
+    }),
+  );
+
+  const error = await responsePromise.then(
+    () => null,
+    (cause: unknown) => cause,
+  );
+  expect(error).toBeInstanceOf(FileTooLargeError);
+  expect(error).toMatchObject({ size: 100 });
+});
+
+test("aborting a read rejects it, and its late frames resolve nothing else", async () => {
+  const { mock, client } = await connectFileClient("clsk_file_abort");
+  const controller = new AbortController();
+
+  const aborted = client.readFile(
+    "/tmp/project",
+    "big.bin",
+    undefined,
+    undefined,
+    0,
+    controller.signal,
+  );
+  const abortedSettled = aborted.then(
+    () => null,
+    (error: unknown) => error,
+  );
+  const abortedId = JSON.parse(assertStr(mock.sent[mock.sent.length - 1])).message
+    .requestId as string;
+  sendBinaryFile(mock, abortedId, 10, ["hello"]);
+  controller.abort(new Error("cancelled by the viewer"));
+  expect(await abortedSettled).toMatchObject({ message: "cancelled by the viewer" });
+
+  // The daemon still sends the rest of the file and its response. Nothing settles.
+  sendBinaryFile(mock, abortedId, 10, ["world"]);
+  mock.triggerMessage(
+    encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: abortedId }),
+  );
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "file_explorer_response",
+      payload: {
+        cwd: "/tmp/project",
+        path: "big.bin",
+        mode: "file",
+        directory: null,
+        file: null,
+        error: null,
+        requestId: abortedId,
+      },
+    }),
+  );
+
+  // The next read of the same file resolves with its own bytes.
+  const next = client.readFile("/tmp/project", "big.bin", "req-after-abort");
+  sendBinaryFile(mock, "req-after-abort", 5, ["fresh"]);
+  mock.triggerMessage(
+    encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: "req-after-abort" }),
+  );
+  expect(new TextDecoder().decode((await next).bytes)).toBe("fresh");
+});
+
+test("a read with a signal that has no throwIfAborted still aborts", async () => {
+  const { mock, client } = await connectFileClient("clsk_file_native_signal");
+  const sentBefore = mock.sent.length;
+  const already = nativeStyleSignal();
+  already.abort(new Error("already cancelled"));
+
+  await expect(
+    client.readFile("/tmp/project", "big.bin", undefined, undefined, 0, already.signal),
+  ).rejects.toThrow("already cancelled");
+  expect(mock.sent.length).toBe(sentBefore);
+
+  const live = nativeStyleSignal();
+  const cancelled = client.readFile("/tmp/project", "big.bin", undefined, 10, 0, live.signal);
+  live.abort();
+  await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
 });
 
 async function connectFileClient(clientId: string) {
@@ -4650,6 +4878,356 @@ function sendBinaryFile(
     );
   }
 }
+
+type RangeInput = Parameters<InstanceType<typeof DaemonClient>["readFileRange"]>[0];
+
+/** Starts a range read and returns the request id the client generated for it. */
+function startRange(
+  mock: ReturnType<typeof createMockTransport>,
+  client: InstanceType<typeof DaemonClient>,
+  input: RangeInput,
+) {
+  const sentBefore = mock.sent.length;
+  const result = client.readFileRange(input);
+  const request = JSON.parse(assertStr(mock.sent[sentBefore])).message;
+  return { result, id: request.requestId as string, request };
+}
+
+function sendRangeFrames(
+  mock: ReturnType<typeof createMockTransport>,
+  requestId: string,
+  content: string,
+  chunkSize = content.length || 1,
+) {
+  const bytes = new TextEncoder().encode(content);
+  mock.triggerMessage(
+    encodeFileTransferFrame({
+      opcode: FileTransferOpcode.FileBegin,
+      requestId,
+      metadata: {
+        mime: "application/octet-stream",
+        size: bytes.byteLength,
+        encoding: "binary",
+        modifiedAt: "2026-12-12T00:00:00.000Z",
+        revision: "rev-1",
+      },
+    }),
+  );
+  for (let position = 0; position < bytes.byteLength; position += chunkSize) {
+    mock.triggerMessage(
+      encodeFileTransferFrame({
+        opcode: FileTransferOpcode.FileChunk,
+        requestId,
+        payload: bytes.subarray(position, position + chunkSize),
+      }),
+    );
+  }
+  mock.triggerMessage(encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId }));
+}
+
+function sendRangeResponse(
+  mock: ReturnType<typeof createMockTransport>,
+  requestId: string,
+  payload: Record<string, unknown> = {},
+) {
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "fs.file.read_range.response",
+      payload: {
+        requestId,
+        size: 100,
+        modifiedAt: "2026-12-12T00:00:00.000Z",
+        revision: "rev-1",
+        error: null,
+        ...payload,
+      },
+    }),
+  );
+}
+
+test("readFileRange sends a range request and returns the bytes once the response arrives", async () => {
+  const { mock, client } = await connectFileClient("clsk_range_basic");
+
+  const { result, id, request } = startRange(mock, client, {
+    cwd: "/tmp/project",
+    path: "big.log",
+    offset: 10,
+    length: 5,
+    expectedRevision: "rev-0",
+  });
+
+  expect(request).toEqual({
+    type: "fs.file.read_range.request",
+    cwd: "/tmp/project",
+    path: "big.log",
+    offset: 10,
+    length: 5,
+    expectedRevision: "rev-0",
+    requestId: id,
+  });
+  sendRangeFrames(mock, id, "hello", 2);
+  sendRangeResponse(mock, id);
+
+  const read = await result;
+  expect(new TextDecoder().decode(read.bytes)).toBe("hello");
+  expect(read).toMatchObject({
+    size: 100,
+    modifiedAt: "2026-12-12T00:00:00.000Z",
+    revision: "rev-1",
+  });
+});
+
+test("readFileRange resolves an empty range", async () => {
+  const { mock, client } = await connectFileClient("clsk_range_empty");
+
+  const { result, id } = startRange(mock, client, {
+    cwd: "/tmp/project",
+    path: "big.log",
+    offset: 100,
+    length: 5,
+  });
+  sendRangeFrames(mock, id, "");
+  sendRangeResponse(mock, id);
+
+  expect((await result).bytes.byteLength).toBe(0);
+});
+
+test("readFileRange keeps interleaved concurrent ranges apart", async () => {
+  const { mock, client } = await connectFileClient("clsk_range_interleaved");
+  const first = startRange(mock, client, {
+    cwd: "/tmp/project",
+    path: "big.log",
+    offset: 0,
+    length: 6,
+  });
+  const second = startRange(mock, client, {
+    cwd: "/tmp/project",
+    path: "big.log",
+    offset: 6,
+    length: 6,
+  });
+  expect(first.id).not.toBe(second.id);
+  const metadata = {
+    mime: "application/octet-stream",
+    size: 6,
+    encoding: "binary" as const,
+    modifiedAt: "2026-12-12T00:00:00.000Z",
+  };
+  const chunk = (requestId: string, text: string) =>
+    mock.triggerMessage(
+      encodeFileTransferFrame({
+        opcode: FileTransferOpcode.FileChunk,
+        requestId,
+        payload: new TextEncoder().encode(text),
+      }),
+    );
+  for (const requestId of [first.id, second.id]) {
+    mock.triggerMessage(
+      encodeFileTransferFrame({ opcode: FileTransferOpcode.FileBegin, requestId, metadata }),
+    );
+  }
+  chunk(first.id, "aaa");
+  chunk(second.id, "bbb");
+  chunk(second.id, "BBB");
+  chunk(first.id, "AAA");
+  mock.triggerMessage(
+    encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: second.id }),
+  );
+  mock.triggerMessage(
+    encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: first.id }),
+  );
+  // The responses arrive in the other order.
+  sendRangeResponse(mock, second.id, { revision: "rev-b" });
+  sendRangeResponse(mock, first.id, { revision: "rev-a" });
+
+  const [a, b] = await Promise.all([first.result, second.result]);
+  expect(new TextDecoder().decode(a.bytes)).toBe("aaaAAA");
+  expect(a.revision).toBe("rev-a");
+  expect(new TextDecoder().decode(b.bytes)).toBe("bbbBBB");
+  expect(b.revision).toBe("rev-b");
+});
+
+test("readFileRange does not disturb a whole-file read in flight", async () => {
+  const { mock, client } = await connectFileClient("clsk_range_and_file");
+  const whole = client.readFile("/tmp/project", "notes.bin", "req-whole");
+  const range = startRange(mock, client, {
+    cwd: "/tmp/project",
+    path: "notes.bin",
+    offset: 0,
+    length: 3,
+  });
+
+  sendBinaryFile(mock, "req-whole", 5, ["whole"]);
+  sendRangeFrames(mock, range.id, "par");
+  mock.triggerMessage(
+    encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: "req-whole" }),
+  );
+  sendRangeResponse(mock, range.id);
+
+  expect(new TextDecoder().decode((await whole).bytes)).toBe("whole");
+  expect(new TextDecoder().decode((await range.result).bytes)).toBe("par");
+});
+
+test("aborting a range rejects it, and its late frames resolve nothing else", async () => {
+  const { mock, client } = await connectFileClient("clsk_range_cancel");
+  const controller = new AbortController();
+  const cancelled = startRange(mock, client, {
+    cwd: "/tmp/project",
+    path: "big.log",
+    offset: 0,
+    length: 5,
+    signal: controller.signal,
+  });
+  const kept = startRange(mock, client, {
+    cwd: "/tmp/project",
+    path: "big.log",
+    offset: 5,
+    length: 5,
+  });
+  const whole = client.readFile("/tmp/project", "notes.bin", "req-whole-pending");
+  const wholeSettled = vi.fn();
+  whole.then(wholeSettled, wholeSettled);
+
+  sendRangeFrames(mock, cancelled.id, "he");
+  controller.abort(new Error("cancelled by the viewer"));
+  await expect(cancelled.result).rejects.toThrow("cancelled by the viewer");
+
+  // The daemon still answers the cancelled range. The client drops it: it touches neither the
+  // other range nor the pending whole-file read.
+  sendRangeFrames(mock, cancelled.id, "hello");
+  sendRangeResponse(mock, cancelled.id);
+  sendRangeFrames(mock, kept.id, "world");
+  sendRangeResponse(mock, kept.id);
+  expect(new TextDecoder().decode((await kept.result).bytes)).toBe("world");
+  await Promise.resolve();
+  expect(wholeSettled).not.toHaveBeenCalled();
+
+  sendBinaryFile(mock, "req-whole-pending", 5, ["whole"]);
+  mock.triggerMessage(
+    encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: "req-whole-pending" }),
+  );
+  expect(new TextDecoder().decode((await whole).bytes)).toBe("whole");
+});
+
+test("readFileRange rejects an already aborted signal without sending", async () => {
+  const { mock, client } = await connectFileClient("clsk_range_pre_aborted");
+  const sentBefore = mock.sent.length;
+
+  await expect(
+    client.readFileRange({
+      cwd: "/tmp/project",
+      path: "big.log",
+      offset: 0,
+      length: 5,
+      signal: AbortSignal.abort(new Error("already cancelled")),
+    }),
+  ).rejects.toThrow("already cancelled");
+  expect(mock.sent.length).toBe(sentBefore);
+});
+
+test("readFileRange rejects with the code and the new version when the file changed", async () => {
+  const { mock, client } = await connectFileClient("clsk_range_changed");
+  const { result, id } = startRange(mock, client, {
+    cwd: "/tmp/project",
+    path: "big.log",
+    offset: 0,
+    length: 5,
+    expectedRevision: "rev-0",
+  });
+  sendRangeResponse(mock, id, {
+    size: 200,
+    revision: "rev-2",
+    error: { code: "file_changed" },
+  });
+
+  await expect(result).rejects.toMatchObject({
+    name: "FileRangeError",
+    code: "file_changed",
+    revision: "rev-2",
+    size: 200,
+  });
+});
+
+test.each([
+  ["ends short of the announced size", 10],
+  ["exceeds the announced size", 4],
+])("readFileRange rejects a transfer that %s", async (_name, announced) => {
+  const { mock, client } = await connectFileClient("clsk_range_bad_size");
+  const { result, id } = startRange(mock, client, {
+    cwd: "/tmp/project",
+    path: "big.log",
+    offset: 0,
+    length: 10,
+  });
+  mock.triggerMessage(
+    encodeFileTransferFrame({
+      opcode: FileTransferOpcode.FileBegin,
+      requestId: id,
+      metadata: {
+        mime: "application/octet-stream",
+        size: announced,
+        encoding: "binary",
+        modifiedAt: "2026-12-12T00:00:00.000Z",
+      },
+    }),
+  );
+  mock.triggerMessage(
+    encodeFileTransferFrame({
+      opcode: FileTransferOpcode.FileChunk,
+      requestId: id,
+      payload: new TextEncoder().encode("hello"),
+    }),
+  );
+  mock.triggerMessage(
+    encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId: id }),
+  );
+  sendRangeResponse(mock, id);
+
+  await expect(result).rejects.toThrow("File range transfer incomplete.");
+});
+
+/** An AbortSignal as React Native provides it: no throwIfAborted(). */
+function nativeStyleSignal() {
+  const target = new EventTarget();
+  const state = { aborted: false, reason: undefined as unknown };
+  const signal = Object.assign(target, state) as unknown as AbortSignal;
+  return {
+    signal,
+    abort(reason?: unknown) {
+      Object.assign(signal, { aborted: true, reason });
+      target.dispatchEvent(new Event("abort"));
+    },
+  };
+}
+
+test("readFileRange works with an AbortSignal that has no throwIfAborted", async () => {
+  const { mock, client } = await connectFileClient("clsk_range_native_signal");
+  const sentBefore = mock.sent.length;
+  const already = nativeStyleSignal();
+  already.abort(new Error("already cancelled"));
+
+  await expect(
+    client.readFileRange({
+      cwd: "/tmp/project",
+      path: "big.log",
+      offset: 0,
+      length: 5,
+      signal: already.signal,
+    }),
+  ).rejects.toThrow("already cancelled");
+  expect(mock.sent.length).toBe(sentBefore);
+
+  const live = nativeStyleSignal();
+  const cancelled = client.readFileRange({
+    cwd: "/tmp/project",
+    path: "big.log",
+    offset: 0,
+    length: 5,
+    signal: live.signal,
+  });
+  live.abort();
+  await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+});
 
 test("readFile with timeout 0 outlives the default request timeout", async () => {
   useHeartbeatClock();

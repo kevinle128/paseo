@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
-import { precompressAssets } from "./precompress-assets.mjs";
+import { DAEMON_COMPRESS_EXTENSIONS, precompressAssets } from "./precompress-assets.mjs";
 
 async function exists(filePath) {
   return stat(filePath).then(
@@ -63,5 +63,23 @@ test("is idempotent and never compresses its own output", async () => {
     assert.equal(await exists(`${file}.br.br`), false);
     assert.equal(await exists(`${file}.gz.gz`), false);
     assert.equal(brotliDecompressSync(await readFile(`${file}.br`)).toString(), body);
+  });
+});
+
+test("compresses WASM and module scripts only for the daemon extension set", async () => {
+  await withDir(async (dir) => {
+    const wasm = path.join(dir, "preview-engines", "v1", "engine.wasm");
+    const mjs = path.join(dir, "preview-engines", "v1", "worker.mjs");
+    await mkdir(path.dirname(wasm), { recursive: true });
+    await writeFile(wasm, Buffer.alloc(4096, 7));
+    await writeFile(mjs, "export const a = 1;\n".repeat(200));
+
+    await precompressAssets(dir, { brotliQuality: 4 });
+    assert.equal(await exists(`${wasm}.br`), false);
+    assert.equal(await exists(`${mjs}.gz`), false);
+
+    await precompressAssets(dir, { brotliQuality: 4, extensions: DAEMON_COMPRESS_EXTENSIONS });
+    assert.equal(brotliDecompressSync(await readFile(`${wasm}.br`)).length, 4096);
+    assert.equal(await exists(`${mjs}.gz`), true);
   });
 });

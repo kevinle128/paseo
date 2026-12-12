@@ -1,5 +1,16 @@
+import {
+  PluginFileConflictError,
+  PluginFileDeletedError,
+  PluginFileTooLargeError,
+} from "@getpaseo/plugin/client";
 import type { FileWriteResult } from "@getpaseo/protocol/messages";
-import type { FileContents, FileObservation, FileSession, FileTarget } from "./handle";
+import type {
+  FileContents,
+  FileObservation,
+  FileRangeContents,
+  FileSession,
+  FileTarget,
+} from "./handle";
 
 interface StoredFile {
   bytes: Uint8Array;
@@ -14,6 +25,11 @@ export class InMemoryFileSession implements FileSession {
   readonly createdUrls: string[] = [];
   readonly releasedUrls: string[] = [];
   readonly writes: string[] = [];
+  /** One entry per `read`, with the options it was called with. */
+  readonly reads: Array<{ maxBytes?: number; signal?: AbortSignal; defaultTimeout?: boolean }> = [];
+  /** The `createUrl` calls that wait for `holdCreateUrl` now. */
+  createUrlWaiting = 0;
+  private createUrlGate: Promise<void> | null = null;
   private readonly files = new Map<string, StoredFile>();
   private readonly observers = new Set<{
     path: string;
@@ -44,11 +60,31 @@ export class InMemoryFileSession implements FileSession {
     return release;
   }
 
-  /** Writes the file as another program would. */
-  put(path: string, content: string | Uint8Array): void {
+  /**
+   * Writes the file as another program would. `silent` stores it without telling observers, as a
+   * write the watcher has not reported yet; `announce` tells them.
+   */
+  put(path: string, content: string | Uint8Array, options: { silent?: boolean } = {}): void {
     const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
     this.files.set(path, { bytes, revision: ++this.revision });
+    if (!options.silent) this.notify(path);
+  }
+
+  /** Tells observers about the stored version of the file. */
+  announce(path: string): void {
     this.notify(path);
+  }
+
+  /** Holds `createUrl` until the returned function is called. */
+  holdCreateUrl(): () => void {
+    let release!: () => void;
+    this.createUrlGate = new Promise<void>((resolve) => {
+      release = () => {
+        this.createUrlGate = null;
+        resolve();
+      };
+    });
+    return release;
   }
 
   remove(path: string): void {
@@ -76,18 +112,49 @@ export class InMemoryFileSession implements FileSession {
     };
   }
 
-  async read(target: FileTarget): Promise<FileContents> {
+  async read(
+    target: FileTarget,
+    options: { maxBytes?: number; signal?: AbortSignal; defaultTimeout?: boolean } = {},
+  ): Promise<FileContents> {
+    this.reads.push({ ...options });
+    // Only on entry: a daemon read that has started cannot be stopped by this fake either.
+    if (options.signal?.aborted) throw abortReason(options.signal);
     const gate = this.nextReadGate;
     this.nextReadGate = null;
-    const file = this.files.get(target.path);
     if (this.nextReadError) {
       const error = this.nextReadError;
       this.nextReadError = null;
       throw new Error(error);
     }
     if (gate) await gate;
+    // Looked up after the hold, so a file stored while the read waits is the one it returns.
+    const file = this.files.get(target.path);
     if (!file) throw new Error("File not found");
-    return { bytes: file.bytes, ...version(file) };
+    const { maxBytes } = options;
+    if (maxBytes !== undefined && maxBytes !== Infinity && file.bytes.length > maxBytes) {
+      throw new PluginFileTooLargeError(file.bytes.length, maxBytes);
+    }
+    return { bytes: file.bytes.slice(), ...version(file) };
+  }
+
+  async readRange(input: {
+    target: FileTarget;
+    offset: number;
+    length: number;
+    expectedRevision?: string;
+    signal?: AbortSignal;
+  }): Promise<FileRangeContents> {
+    input.signal?.throwIfAborted();
+    const file = this.files.get(input.target.path);
+    if (!file) throw new PluginFileDeletedError();
+    const current = version(file);
+    if (input.expectedRevision !== undefined && input.expectedRevision !== current.revision) {
+      throw new PluginFileConflictError();
+    }
+    return {
+      bytes: file.bytes.slice(input.offset, input.offset + input.length),
+      ...current,
+    };
   }
 
   async write(input: {
@@ -123,6 +190,15 @@ export class InMemoryFileSession implements FileSession {
   }
 
   async createUrl() {
+    const gate = this.createUrlGate;
+    if (gate) {
+      this.createUrlWaiting += 1;
+      try {
+        await gate;
+      } finally {
+        this.createUrlWaiting -= 1;
+      }
+    }
     const url = `blob:test/${++this.urlCount}`;
     this.createdUrls.push(url);
     return { url, release: () => this.releasedUrls.push(url) };
@@ -140,6 +216,13 @@ export class InMemoryFileSession implements FileSession {
       if (observer.path === path) observer.onObservation(observation);
     }
   }
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  if (signal.reason !== undefined) return signal.reason;
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  return error;
 }
 
 function version(file: StoredFile) {
