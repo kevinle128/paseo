@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  AUDIO_PREVIEW_EXTENSIONS,
   filePreviewKind,
   hostPreviewMimeTypeFromExtension,
   isWorkspaceFontPreviewPath,
@@ -7,6 +8,7 @@ import {
   isWorkspacePreviewEntryPath,
   mediaKindFromPath,
   officePreviewKind,
+  VIDEO_PREVIEW_EXTENSIONS,
 } from "./kind";
 
 // The daemon derives a file's MIME type from its extension, so this suite skips the cases where a
@@ -209,5 +211,57 @@ describe("attachment preview classification", () => {
 
   it("keeps a daemon-reported image MIME type authoritative over the name", () => {
     expect(filePreviewKind({ name: "download", mimeType: "image/heic" })).toBe("image");
+  });
+});
+
+describe("AUDIO_PREVIEW_EXTENSIONS", () => {
+  it("lists the audio extensions without the dot, in table order", () => {
+    expect(AUDIO_PREVIEW_EXTENSIONS).toEqual([
+      "mp3",
+      "wav",
+      "ogg",
+      "oga",
+      "flac",
+      "aac",
+      "m4a",
+      "opus",
+      "aiff",
+      "weba",
+    ]);
+  });
+});
+
+describe("VIDEO_PREVIEW_EXTENSIONS", () => {
+  const hostMimeTypes = [
+    ["avi", "video/x-msvideo"],
+    ["m4v", "video/mp4"],
+    ["mkv", "video/x-matroska"],
+    ["mov", "video/quicktime"],
+    ["mp4", "video/mp4"],
+    ["ogv", "video/ogg"],
+    ["webm", "video/webm"],
+  ] as const;
+
+  it("lists the video extensions without the dot, in table order", () => {
+    expect(VIDEO_PREVIEW_EXTENSIONS).toEqual(["avi", "m4v", "mkv", "mov", "mp4", "ogv", "webm"]);
+  });
+
+  it.each(hostMimeTypes)(
+    "recognizes .%s as video with the host MIME type %s",
+    (extension, mime) => {
+      expect(filePreviewKind({ name: `sample.${extension}` })).toBe("video");
+      expect(hostPreviewMimeTypeFromExtension(`.${extension}`)).toBe(mime);
+    },
+  );
+
+  it("recognizes a saved video with a generic picker MIME type", () => {
+    expect(filePreviewKind({ name: "Recording.MOV", mimeType: "application/octet-stream" })).toBe(
+      "video",
+    );
+    expect(hostPreviewMimeTypeFromExtension(".MOV")).toBe("video/quicktime");
+  });
+
+  it("does not treat a TypeScript file with a transport-stream MIME type as video", () => {
+    expect(filePreviewKind({ name: "clamp.ts", mimeType: "video/vnd.dlna.mpeg-tts" })).toBe("text");
   });
 });

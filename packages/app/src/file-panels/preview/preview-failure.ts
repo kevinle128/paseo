@@ -16,6 +16,9 @@ export const PREVIEW_FAILURE_CODES = [
   "timeout",
   "engineStopped",
   "engineUnreadable",
+  "audioUnsupported",
+  "audioLoadFailed",
+  "videoUnplayable",
 ] as const;
 
 export type PreviewFailureCode = (typeof PREVIEW_FAILURE_CODES)[number];
@@ -47,13 +50,31 @@ export function isPreviewFailureCode(value: unknown): value is PreviewFailureCod
   return PREVIEW_FAILURE_CODES.some((code) => code === value);
 }
 
+/**
+ * A file read past its `maxBytes` is a `documentTooLarge` failure with the size. Matched by name,
+ * with no import: workers load this file through `worker-rpc`, and the plugin client package pulls
+ * in React hooks that a worker bundle must not carry. The name is set in the error's constructor,
+ * so minification keeps it.
+ */
+function toPreviewError(cause: unknown): unknown {
+  if (cause instanceof Error && cause.name === "PluginFileTooLargeError") {
+    const sizeBytes: unknown = Reflect.get(cause, "sizeBytes");
+    return new PreviewError("documentTooLarge", {
+      sizeBytes: typeof sizeBytes === "number" ? sizeBytes : undefined,
+    });
+  }
+  return cause;
+}
+
 /** The error to show a "Load anyway" action for, or null when the failure is another kind. */
 export function previewDownloadFailure(cause: unknown): PreviewError | null {
-  return isPreviewError(cause) && cause.code === "documentTooLarge" ? cause : null;
+  const error = toPreviewError(cause);
+  return isPreviewError(error) && error.code === "documentTooLarge" ? error : null;
 }
 
 /** Turns anything a viewer or worker threw into data that can cross a worker boundary. */
-export function previewFailure(cause: unknown, fallback: PreviewFailureCode): PreviewFailure {
+export function previewFailure(rawCause: unknown, fallback: PreviewFailureCode): PreviewFailure {
+  const cause = toPreviewError(rawCause);
   if (isPreviewError(cause)) {
     return {
       code: cause.code,

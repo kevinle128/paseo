@@ -1,5 +1,13 @@
-import { FileRangeError, type DaemonClient } from "@getpaseo/client/internal/daemon-client";
-import { PluginFileConflictError, PluginFileDeletedError } from "@getpaseo/plugin/client";
+import {
+  FileRangeError,
+  FileTooLargeError,
+  type DaemonClient,
+} from "@getpaseo/client/internal/daemon-client";
+import {
+  PluginFileConflictError,
+  PluginFileDeletedError,
+  PluginFileTooLargeError,
+} from "@getpaseo/plugin/client";
 import { describe, expect, it } from "vitest";
 import { createDaemonFileSession, type DaemonFileFeatures } from "./daemon-session";
 
@@ -13,13 +21,18 @@ const supported: DaemonFileFeatures = {
 /** A client that answers range reads from a script, and records what it was asked. */
 function scriptedClient(answer: () => Promise<unknown>) {
   const asked: unknown[] = [];
+  const readCalls: unknown[][] = [];
   const client = {
     readFileRange: (input: unknown) => {
       asked.push(input);
       return answer();
     },
+    readFile: (...args: unknown[]) => {
+      readCalls.push(args);
+      return answer();
+    },
   } as unknown as DaemonClient;
-  return { client, asked };
+  return { client, asked, readCalls };
 }
 
 describe("createDaemonFileSession readRange", () => {
@@ -59,5 +72,59 @@ describe("createDaemonFileSession readRange", () => {
     await expect(refuse("file_changed")).rejects.toBeInstanceOf(PluginFileConflictError);
     await expect(refuse("not_found")).rejects.toBeInstanceOf(PluginFileDeletedError);
     await expect(refuse("invalid_range")).rejects.toBeInstanceOf(FileRangeError);
+  });
+});
+
+describe("createDaemonFileSession read", () => {
+  const file = { bytes: new Uint8Array([1]), size: 1, modifiedAt: "t", revision: "r" };
+
+  it("lifts the cap and the time limit for Infinity", async () => {
+    const { client, readCalls } = scriptedClient(async () => file);
+    const session = createDaemonFileSession(client, supported);
+    const signal = new AbortController().signal;
+
+    await session.read(target, { maxBytes: Infinity, signal });
+
+    expect(readCalls).toEqual([["/repo", "big.log", undefined, undefined, 0, signal]]);
+  });
+
+  it("passes a finite cap and the signal, with no time limit", async () => {
+    const { client, readCalls } = scriptedClient(async () => file);
+    const session = createDaemonFileSession(client, supported);
+    const signal = new AbortController().signal;
+
+    await session.read(target, { maxBytes: 10, signal });
+
+    expect(readCalls).toEqual([["/repo", "big.log", undefined, 10, 0, signal]]);
+  });
+
+  it("keeps the default time limit for the deletion check", async () => {
+    const { client, readCalls } = scriptedClient(async () => file);
+    const session = createDaemonFileSession(client, supported);
+
+    await session.read(target, { maxBytes: 1, defaultTimeout: true });
+
+    expect(readCalls).toEqual([["/repo", "big.log", undefined, 1, undefined, undefined]]);
+  });
+
+  it("keeps today's request for a read without options", async () => {
+    const { client, readCalls } = scriptedClient(async () => file);
+    const session = createDaemonFileSession(client, supported);
+
+    await session.read(target);
+
+    expect(readCalls).toEqual([["/repo", "big.log", undefined, undefined, undefined, undefined]]);
+  });
+
+  it("reports a file past the cap as a PluginFileTooLargeError with the size", async () => {
+    const { client } = scriptedClient(async () => {
+      throw new FileTooLargeError(50);
+    });
+    const session = createDaemonFileSession(client, supported);
+
+    const refused = await session.read(target, { maxBytes: 10 }).catch((error: unknown) => error);
+
+    expect(refused).toBeInstanceOf(PluginFileTooLargeError);
+    expect(refused).toMatchObject({ sizeBytes: 50, maxBytes: 10 });
   });
 });

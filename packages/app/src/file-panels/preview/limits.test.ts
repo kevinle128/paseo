@@ -21,6 +21,12 @@ describe("previewByteLimit", () => {
   it("has no cap for kinds the browser loads by URL", () => {
     expect(previewByteLimit("image")).toBeNull();
     expect(previewByteLimit("pdf")).toBeNull();
+    expect(previewByteLimit("audio")).toBeNull();
+  });
+
+  it("has no cap for video, so a large video is never blocked", () => {
+    expect(previewByteLimit("video")).toBeNull();
+    expect(exceedsPreviewLimit("video", Number.MAX_SAFE_INTEGER)).toBe(false);
   });
 });
 

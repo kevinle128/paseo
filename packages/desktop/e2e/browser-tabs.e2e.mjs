@@ -29,6 +29,10 @@ import { runSettingsMemoryRegression } from "./settings-memory.electron.mjs";
 
 import { seedPluginLinks, runPluginLinksRegression } from "./plugin-links.electron.mjs";
 import { runWorkspaceSwitcherDesktopRegression } from "./workspace-switcher.electron.mjs";
+import {
+  runVideoPreviewRegression,
+  seedVideoPreviewFixtures,
+} from "./file-preview-video.electron.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const desktopDir = path.resolve(scriptDir, "..");
@@ -1537,6 +1541,7 @@ async function main() {
   seedPaseoHome(paseoHome, listen, workspaceRoot, true);
   const target = await startTargetPage();
   seedPluginLinks(paseoHome, workspaceIds[0], target.url, workspaceIds[1]);
+  seedVideoPreviewFixtures(path.join(workspaceRoot, "workspace-1"));
   const remoteHome = path.join(runtimeDir, "remote-home");
   seedPaseoHome(remoteHome, `127.0.0.1:${remotePort}`, path.join(runtimeDir, "remote-workspaces"));
   const children = [];
@@ -1707,6 +1712,13 @@ async function main() {
         externalOpenLog,
         evaluateMain: (expression) => evaluateDesktopWindow(inspectorPort, expression),
       });
+    const checkVideoPreview = () =>
+      runVideoPreviewRegression({
+        page,
+        serverId: status.serverId,
+        workspaceId: workspaceIds[0],
+        artifactDir,
+      });
     const checkFocusIsolation = (browserClient, callerAgentId, typingAgent) =>
       runBrowserFocusIsolationRegression({
         page,
@@ -1767,6 +1779,12 @@ async function main() {
       const pluginLinks = await checkPluginLinks();
       writeJson(path.join(artifactDir, "result.json"), { pluginLinks });
       console.log("Plugin external links and workspace browser passed.");
+      return;
+    }
+    if (process.env.PASEO_DESKTOP_VIDEO_PREVIEW_ONLY === "1") {
+      const videoPreview = await checkVideoPreview();
+      writeJson(path.join(artifactDir, "result.json"), { videoPreview });
+      console.log("Video file preview passed.");
       return;
     }
     const settingsScroll = await runSettingsScrollRegression(page, (size) =>
@@ -1833,6 +1851,7 @@ async function main() {
     } finally {
       await routingClient.close();
     }
+    const videoPreview = await checkVideoPreview();
     // Last: the profile journey relaunches Electron.
     const profiles = await checkProfiles();
     writeJson(path.join(artifactDir, "result.json"), {
@@ -1843,6 +1862,7 @@ async function main() {
       permissions,
       settingsMemory,
       pluginLinks,
+      videoPreview,
       adaptiveTheme,
       browserHostRouting: "passed",
       profiles,

@@ -35,6 +35,8 @@ export interface PreviewFailureViewProps {
   /** Set for a "too large" failure: the user may read the file past its cap. */
   readonly onLoadAnyway?: () => void;
   readonly testID?: string;
+  /** Extra actions after the main one, such as Download. */
+  readonly children?: ReactNode;
 }
 
 /**
@@ -46,6 +48,7 @@ export function PreviewFailureView({
   onRetry,
   onLoadAnyway,
   testID = "file-preview-failure",
+  children,
 }: PreviewFailureViewProps) {
   const { t } = useTranslation();
   const text = usePreviewFailureText();
@@ -61,6 +64,7 @@ export function PreviewFailureView({
           {onLoadAnyway ? t("panels.file.preview.loadAnyway") : t("panels.file.preview.tryAgain")}
         </Button>
       ) : null}
+      {children}
     </View>
   );
 }
