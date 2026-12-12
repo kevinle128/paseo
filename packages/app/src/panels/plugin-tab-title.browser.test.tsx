@@ -124,6 +124,19 @@ function setHostRuntimeClient(serverId: string, client: DaemonClient | null) {
   ).updateSnapshot({ client });
 }
 
+function fakeFileRead(path: string) {
+  return {
+    path,
+    content: "hello from file",
+    encoding: "utf-8",
+    kind: "text",
+    mime: "text/plain",
+    size: 15,
+    modifiedAt: "2026-12-04T00:00:00.000Z",
+    revision: "rev-1",
+  };
+}
+
 function createFakeClient() {
   const client = new DaemonClient({
     url: "ws://127.0.0.1:1",
@@ -136,16 +149,9 @@ function createFakeClient() {
       subscribe: () => noop,
       release: async () => undefined,
     }),
-    readFile: async (_cwd: string, path: string) => ({
-      path,
-      content: "hello from file",
-      encoding: "utf-8",
-      kind: "text",
-      mime: "text/plain",
-      size: 15,
-      modifiedAt: "2026-12-04T00:00:00.000Z",
-      revision: "rev-1",
-    }),
+    readFile: async (_cwd: string, path: string) => fakeFileRead(path),
+    // COMPAT(workspaceFileEditing): a host without file observation answers the stat with a read.
+    statFile: async (_cwd: string, path: string) => fakeFileRead(path),
     subscribeFile: async () => ({
       initial: {
         status: "ready",

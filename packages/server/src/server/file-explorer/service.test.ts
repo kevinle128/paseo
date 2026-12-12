@@ -364,6 +364,12 @@ describe("file explorer service", () => {
       await writeFile(path.join(root, "zone.db"), zone);
       const sqlite = Buffer.concat([Buffer.from("SQLite format 3\0"), Buffer.alloc(100)]);
       await writeFile(path.join(root, "app.db"), sqlite);
+      // A Berkeley DB hash file: binary, but not SQLite.
+      const berkeley = Buffer.concat([
+        Buffer.from([0, 0, 0, 0, 0x61, 0x15, 0x06, 0]),
+        Buffer.alloc(100),
+      ]);
+      await writeFile(path.join(root, "cache.db"), berkeley);
 
       const textTarget = { root, relativePath: "zone.db" };
       const sqliteTarget = { root, relativePath: "app.db" };
@@ -391,6 +397,24 @@ describe("file explorer service", () => {
       expect(await getExplorerFileVersion(sqliteTarget)).toMatchObject({
         kind: "binary",
         mimeType: mime,
+      });
+
+      const otherTarget = { root, relativePath: "cache.db" };
+      const generic = "application/octet-stream";
+      expect(await readExplorerFile(otherTarget)).toMatchObject({
+        kind: "binary",
+        mimeType: generic,
+      });
+      expect(await readExplorerFileBytes(otherTarget)).toMatchObject({
+        kind: "binary",
+        mimeType: generic,
+      });
+      await streamExplorerFile(otherTarget, async (file) => {
+        expect(file.mimeType).toBe(generic);
+      });
+      expect(await getExplorerFileVersion(otherTarget)).toMatchObject({
+        kind: "binary",
+        mimeType: generic,
       });
     } finally {
       await rm(root, { recursive: true, force: true });

@@ -161,16 +161,29 @@ function matchesExpectedRevision(
     : stats.mtime.toISOString() === expectedModifiedAt;
 }
 
-// An extension shared by text and binary formats: the MIME type applies only once the content is
-// known to be binary, so a text file with the extension (a DNS zone file) keeps its text kind.
-const BINARY_MIME_TYPES_WHEN_SNIFFED: Record<string, string> = {
-  ".db": "application/vnd.sqlite3",
+// An extension shared by several formats: the MIME type applies only when the file starts with the
+// format's signature, so a DNS zone file or a Berkeley DB file named .db is not typed as SQLite.
+const BINARY_MIME_TYPES_BY_SIGNATURE: Record<string, { mimeType: string; signature: Buffer }> = {
+  ".db": { mimeType: "application/vnd.sqlite3", signature: Buffer.from("SQLite format 3\0") },
 };
 
-function binaryMimeType(ext: string): string {
-  return (
-    BINARY_MIME_TYPES[ext] ?? BINARY_MIME_TYPES_WHEN_SNIFFED[ext] ?? "application/octet-stream"
-  );
+/** The longest signature, so a caller knows how many leading bytes to pass. */
+const BINARY_SIGNATURE_BYTES = 16;
+
+function binaryMimeType(ext: string, head: Buffer): string {
+  const known = BINARY_MIME_TYPES[ext];
+  if (known) return known;
+  const signed = BINARY_MIME_TYPES_BY_SIGNATURE[ext];
+  if (signed && head.subarray(0, signed.signature.length).equals(signed.signature)) {
+    return signed.mimeType;
+  }
+  return "application/octet-stream";
+}
+
+async function readFileHead(handle: FileHandle, size: number): Promise<Buffer> {
+  const head = Buffer.alloc(Math.min(BINARY_SIGNATURE_BYTES, size));
+  const { bytesRead } = await handle.read(head, 0, head.length, 0);
+  return head.subarray(0, bytesRead);
 }
 
 const IMAGE_MIME_TYPES: Record<string, string> = {
@@ -340,7 +353,7 @@ export async function readExplorerFileBytes({
         kind: "binary",
         encoding: "binary",
         bytes: buffer,
-        mimeType: binaryMimeType(ext),
+        mimeType: binaryMimeType(ext, buffer),
       };
     }
 
@@ -382,7 +395,7 @@ export async function streamExplorerFile(
       mimeType = IMAGE_MIME_TYPES[ext];
     } else if (isBinary) {
       kind = "binary";
-      mimeType = binaryMimeType(ext);
+      mimeType = binaryMimeType(ext, await readFileHead(handle, advertisedSize));
     }
 
     await consume({
@@ -1087,15 +1100,13 @@ async function sniffFileType(
   ext: string,
 ): Promise<{ kind: ExplorerFileKind; mimeType: string }> {
   if (ext in IMAGE_MIME_TYPES) return { kind: "image", mimeType: IMAGE_MIME_TYPES[ext] };
-  const binary = {
-    kind: "binary" as const,
-    mimeType: binaryMimeType(ext),
-  };
-  if (ext in BINARY_MIME_TYPES) return binary;
+  if (ext in BINARY_MIME_TYPES) return { kind: "binary", mimeType: BINARY_MIME_TYPES[ext] };
   const sample = Buffer.alloc(FILE_TYPE_SAMPLE_BYTES);
   const { bytesRead } = await handle.read(sample, 0, sample.length, 0);
   const chunk = sample.subarray(0, bytesRead);
-  if (isLikelyBinary(chunk) || !isValidUtf8Prefix(chunk)) return binary;
+  if (isLikelyBinary(chunk) || !isValidUtf8Prefix(chunk)) {
+    return { kind: "binary", mimeType: binaryMimeType(ext, chunk) };
+  }
   return { kind: "text", mimeType: textMimeTypeForExtension(ext) };
 }
 

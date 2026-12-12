@@ -108,6 +108,9 @@ const BINARY_MIME_TYPE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
   [".db", "application/vnd.sqlite3"],
 ]);
 
+/** Binary-preview extensions that text formats use too, so text/plain is a real answer for them. */
+const TEXT_SHARED_EXTENSIONS: ReadonlySet<string> = new Set([".db"]);
+
 const OFFICE_MIME_TYPES = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -255,7 +258,10 @@ export function binaryPreviewKind(file: PreviewFileRef): "archive" | "sqlite" | 
     return "archive";
   }
   if (!isGenericMime(mime)) return null;
-  const inferred = BINARY_MIME_TYPE_BY_EXTENSION.get(extensionOf(file.name));
+  const extension = extensionOf(file.name);
+  // The daemon reports a .db file whose bytes are text (a DNS zone file) as text/plain.
+  if (mime === "text/plain" && TEXT_SHARED_EXTENSIONS.has(extension)) return null;
+  const inferred = BINARY_MIME_TYPE_BY_EXTENSION.get(extension);
   if (!inferred) return null;
   return inferred === "application/vnd.sqlite3" ? "sqlite" : "archive";
 }

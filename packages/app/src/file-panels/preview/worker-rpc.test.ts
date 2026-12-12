@@ -21,6 +21,7 @@ interface Methods {
   hang: { input: undefined; output: string };
   fail: { input: undefined; output: never };
   sendPort: { input: undefined; output: string };
+  returnPort: { input: undefined; output: MessagePort };
 }
 
 function deferred<T = void>() {
@@ -143,6 +144,9 @@ const baseHandlers = {
     throw new PreviewError("documentTooLarge", { sizeBytes: 90 });
   },
   sendPort: () => "unreachable",
+  returnPort: () => {
+    throw new Error("unreachable");
+  },
 };
 
 describe("worker rpc", () => {
@@ -375,13 +379,33 @@ describe("worker rpc", () => {
   });
 
   it("bitmap cleanup: keeps what a live call receives open", async () => {
-    const { transferred } = watchedPort();
+    const { port1, port2 } = channel();
     const { client } = connect({
       ...baseHandlers,
-      sendPort: () => new Transfer("done", [transferred]),
+      returnPort: () => new Transfer(port1, [port1]),
     });
 
-    await expect(client.call("sendPort", undefined)).resolves.toBe("done");
+    const received = await client.call("returnPort", undefined);
+    ports.push(received);
+    const message = new Promise<unknown>((resolve) => {
+      port2.addEventListener("message", (event) => resolve(event.data), { once: true });
+    });
+    port2.start();
+    received.postMessage("still open", []);
+    expect(await message).toBe("still open");
+  });
+
+  it("send failure: settles a call the worker could not receive and leaves no deadline", async () => {
+    const scheduler = new ManualScheduler();
+    const { client } = connect(baseHandlers, { scheduler });
+    const { port1 } = channel();
+
+    // A transfer list that names the same port twice fails structured cloning.
+    await expect(client.call("echo", "x", { transfer: [port1, port1] })).rejects.toMatchObject({
+      name: "DataCloneError",
+    });
+    expect(scheduler.pending).toBe(0);
+    await expect(client.call("echo", "after")).resolves.toBe("after");
   });
 
   it("cancel: starts the next call only after a cancelled handler that ignores its signal settles", async () => {

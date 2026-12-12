@@ -255,9 +255,15 @@ export function createWorkerClient<M extends Methods<M>>(
             reject(error);
           },
         });
-        worker.postMessage({ id, method, key: callOptions.key, input } satisfies Request, [
-          ...(callOptions.transfer ?? []),
-        ]);
+        try {
+          worker.postMessage({ id, method, key: callOptions.key, input } satisfies Request, [
+            ...(callOptions.transfer ?? []),
+          ]);
+        } catch (cause: unknown) {
+          // The worker never received a call it could not clone, so there is nothing to cancel.
+          finish();
+          reject(cause instanceof Error ? cause : new Error(String(cause)));
+        }
       });
     },
     /** Whether the worker stopped answering, so every call fails. */

@@ -48,6 +48,14 @@ describe("workspace file previews", () => {
     expect(filePreviewKind({ name: `sample.${extension}` })).toBe(kind);
   });
 
+  it("keeps a .db file the host reports as text in the source viewer", () => {
+    expect(filePreviewKind({ name: "zone.db", mimeType: "text/plain" })).toBe("text");
+    expect(filePreviewKind({ name: "app.db", mimeType: "application/octet-stream" })).toBe(
+      "sqlite",
+    );
+    expect(filePreviewKind({ name: "app.db", mimeType: "application/vnd.sqlite3" })).toBe("sqlite");
+  });
+
   it("previews a TypeScript file the OS labels as MPEG transport stream as text", () => {
     expect(filePreviewKind({ name: "clamp.ts", mimeType: "video/mp2t" })).toBe("text");
   });
