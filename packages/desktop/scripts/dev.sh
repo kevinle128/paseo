@@ -32,6 +32,8 @@ export PASEO_DAEMON_ENDPOINT="$DAEMON_ENDPOINT"
 export PASEO_CORS_ORIGINS="${PASEO_CORS_ORIGINS:-*}"
 
 npm --prefix "$DESKTOP_DIR" run build:main
+# The dev runner starts Expo directly, so the preview engines are copied here.
+npm --prefix "$ROOT_DIR" run build:preview-engines --workspace=@getpaseo/app
 
 echo "══════════════════════════════════════════════════════"
 echo "  Paseo Desktop Dev"

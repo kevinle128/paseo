@@ -102,7 +102,10 @@
     "cross-env",
     "expo-module-scripts",
     "buffer",
-    "metro-config"
+    "metro-config",
+    "@betteroffice/fonts",
+    "@betteroffice/fonts-cjk",
+    "sql.js"
   ],
   "ignoreBinaries": [
     "expo-module",

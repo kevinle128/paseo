@@ -1,0 +1,71 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { copyPreviewEngines } from "../../../scripts/copy-preview-engines.mjs";
+
+const appDir = path.resolve(__dirname, "../../..");
+
+describe("copyPreviewEngines", () => {
+  let workDir: string;
+  let outputRoot: string;
+
+  beforeEach(async () => {
+    // A throwaway app folder that borrows this checkout's node_modules, so no run touches the real
+    // public/ folder that other tests and the dev server read.
+    workDir = await mkdtemp(path.join(os.tmpdir(), "preview-engines-copy-"));
+    await symlink(path.resolve(appDir, "../../node_modules"), path.join(workDir, "node_modules"));
+    outputRoot = path.join(workDir, "public", "preview-engines");
+  });
+
+  afterEach(async () => {
+    await rm(workDir, { recursive: true, force: true });
+  });
+
+  test("two copies that start together leave one complete folder and no work folders", async () => {
+    const quiet = () => {};
+
+    const results = await Promise.all([
+      copyPreviewEngines({ appDir: workDir, log: quiet }),
+      copyPreviewEngines({ appDir: workDir, log: quiet }),
+    ]);
+
+    expect(results[0].version).toBe(results[1].version);
+    expect(results.filter((result) => result.copied)).toHaveLength(1);
+    const entries = readdirSync(outputRoot).toSorted();
+    expect(entries).toEqual([results[0].version, "loader.js"].toSorted());
+    expect(readFileSync(path.join(results[0].dir, ".complete"), "utf8").trim()).toBe(
+      results[0].version,
+    );
+    expect(readFileSync(path.join(outputRoot, "loader.js"), "utf8")).toContain(results[0].version);
+    const third = await copyPreviewEngines({ appDir: workDir, log: quiet });
+    expect(third.copied).toBe(false);
+  }, 120_000);
+
+  test("many copies of an already complete version all finish and leave one loader", async () => {
+    const quiet = () => {};
+    const first = await copyPreviewEngines({ appDir: workDir, log: quiet });
+
+    // Each call skips the copy and only rewrites the loader, so they land in the same millisecond.
+    const results = await Promise.all(
+      Array.from({ length: 50 }, () => copyPreviewEngines({ appDir: workDir, log: quiet })),
+    );
+
+    expect(results.every((result) => !result.copied)).toBe(true);
+    expect(readdirSync(outputRoot).toSorted()).toEqual([first.version, "loader.js"].toSorted());
+  }, 120_000);
+
+  test("ships the files a preview loads and leaves out the editor-only parts", async () => {
+    const { dir } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
+
+    expect(existsSync(path.join(dir, "docx/generated/edit/docx_edit_bg.wasm"))).toBe(true);
+    expect(existsSync(path.join(dir, "xlsx/generated/xlsx_wasm_bg.wasm"))).toBe(true);
+    expect(existsSync(path.join(dir, "pptx/generated/pptx_wasm_bg.wasm"))).toBe(true);
+    expect(existsSync(path.join(dir, "xlsx/generated/xlsx_wasm_lean_bg.wasm"))).toBe(false);
+    expect(existsSync(path.join(dir, "docx/generated/parse"))).toBe(false);
+    const cjkAssets = path.join(dir, "npm/@betteroffice/fonts-cjk@0.5.0/assets");
+    expect(existsSync(path.join(cjkAssets, "NotoSansSC-Regular.otf.zst"))).toBe(true);
+    expect(existsSync(path.join(cjkAssets, "NotoSansSC-Regular"))).toBe(false);
+  }, 120_000);
+});

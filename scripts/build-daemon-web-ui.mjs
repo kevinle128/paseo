@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { cp, mkdir, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { precompressAssets } from "./precompress-assets.mjs";
+import { DAEMON_COMPRESS_EXTENSIONS, precompressAssets } from "./precompress-assets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -89,7 +89,7 @@ async function main() {
 
   await cleanTarget();
   await copyAssets();
-  await precompressAssets(TARGET_DIST);
+  await precompressAssets(TARGET_DIST, { extensions: DAEMON_COMPRESS_EXTENSIONS });
 
   const sizes = await measureBundle(TARGET_DIST);
   console.log("Daemon web UI bundle:");
