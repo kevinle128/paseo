@@ -2522,6 +2522,7 @@ export const viVN: TranslationResources = {
           pdf: "PDF",
           audio: "Âm thanh",
           video: "Video",
+          font: "Phông chữ",
           source: "Mã nguồn",
         },
       },
@@ -2553,6 +2554,7 @@ export const viVN: TranslationResources = {
           audioUnsupported: "Không thể phát định dạng âm thanh này tại đây",
           audioLoadFailed: "Không thể tải âm thanh",
           videoUnplayable: "Không phát được video này trên thiết bị này",
+          fontDamaged: "Phông chữ bị hỏng hoặc không được hỗ trợ",
         },
         audio: {
           play: "Phát",
@@ -2560,6 +2562,10 @@ export const viVN: TranslationResources = {
           loading: "Đang tải…",
           back15: "Lùi 15 giây",
           forward15: "Tiến 15 giây",
+        },
+        font: {
+          heading: "Xem trước phông chữ",
+          sample: "Con cáo nâu nhanh nhẹn nhảy qua con chó lười biếng.",
         },
       },
       editor: {

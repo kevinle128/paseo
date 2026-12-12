@@ -2519,6 +2519,7 @@ export const ko: TranslationResources = {
           pdf: "PDF",
           audio: "오디오",
           video: "비디오",
+          font: "글꼴",
           source: "소스",
         },
       },
@@ -2550,6 +2551,7 @@ export const ko: TranslationResources = {
           audioUnsupported: "이 오디오 형식은 여기에서 재생할 수 없습니다",
           audioLoadFailed: "오디오를 불러올 수 없습니다",
           videoUnplayable: "이 비디오는 이 기기에서 재생할 수 없습니다",
+          fontDamaged: "글꼴이 손상되었거나 지원되지 않습니다",
         },
         audio: {
           play: "재생",
@@ -2557,6 +2559,10 @@ export const ko: TranslationResources = {
           loading: "불러오는 중…",
           back15: "15초 뒤로",
           forward15: "15초 앞으로",
+        },
+        font: {
+          heading: "글꼴 미리보기",
+          sample: "빠른 갈색 여우가 게으른 개를 뛰어넘습니다.",
         },
       },
       editor: {

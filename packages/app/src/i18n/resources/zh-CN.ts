@@ -2462,6 +2462,7 @@ export const zhCN: TranslationResources = {
           pdf: "PDF",
           audio: "音频",
           video: "视频",
+          font: "字体",
           source: "源代码",
         },
       },
@@ -2493,6 +2494,7 @@ export const zhCN: TranslationResources = {
           audioUnsupported: "此音频格式无法在此处播放",
           audioLoadFailed: "无法加载音频",
           videoUnplayable: "此设备无法播放该视频",
+          fontDamaged: "字体已损坏或不受支持",
         },
         audio: {
           play: "播放",
@@ -2500,6 +2502,10 @@ export const zhCN: TranslationResources = {
           loading: "加载中…",
           back15: "后退 15 秒",
           forward15: "前进 15 秒",
+        },
+        font: {
+          heading: "字体预览",
+          sample: "敏捷的棕色狐狸跳过了懒惰的狗。",
         },
       },
       editor: {

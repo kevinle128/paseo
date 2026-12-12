@@ -2521,6 +2521,7 @@ export const en = {
           pdf: "PDF",
           audio: "Audio",
           video: "Video",
+          font: "Font",
           source: "Source",
         },
       },
@@ -2552,6 +2553,7 @@ export const en = {
           audioUnsupported: "This audio format can't be played here",
           audioLoadFailed: "Unable to load audio",
           videoUnplayable: "This video can't be played on this device",
+          fontDamaged: "The font is damaged or unsupported",
         },
         audio: {
           play: "Play",
@@ -2559,6 +2561,10 @@ export const en = {
           loading: "Loading…",
           back15: "Back 15 seconds",
           forward15: "Forward 15 seconds",
+        },
+        font: {
+          heading: "Font preview",
+          sample: "The quick brown fox jumps over the lazy dog.",
         },
       },
       editor: {

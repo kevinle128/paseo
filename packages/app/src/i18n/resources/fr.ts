@@ -2546,6 +2546,7 @@ export const fr: TranslationResources = {
           pdf: "PDF",
           audio: "Audio",
           video: "Vidéo",
+          font: "Police",
           source: "Source",
         },
       },
@@ -2577,6 +2578,7 @@ export const fr: TranslationResources = {
           audioUnsupported: "Ce format audio ne peut pas être lu ici",
           audioLoadFailed: "Impossible de charger l'audio",
           videoUnplayable: "Cette vidéo ne peut pas être lue sur cet appareil",
+          fontDamaged: "La police est endommagée ou non prise en charge",
         },
         audio: {
           play: "Lecture",
@@ -2584,6 +2586,10 @@ export const fr: TranslationResources = {
           loading: "Chargement…",
           back15: "Reculer de 15 secondes",
           forward15: "Avancer de 15 secondes",
+        },
+        font: {
+          heading: "Aperçu de la police",
+          sample: "Portez ce vieux whisky au juge blond qui fume.",
         },
       },
       editor: {

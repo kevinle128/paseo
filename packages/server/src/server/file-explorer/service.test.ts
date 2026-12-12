@@ -324,6 +324,7 @@ describe("file explorer service", () => {
     ["face.ttf", "binary", "font/ttf"],
     ["face.otf", "binary", "font/otf"],
     ["face.woff", "binary", "font/woff"],
+    ["face.woff2", "binary", "font/woff2"],
     ["scan.bmp", "image", "image/bmp"],
     ["photo.heic", "image", "image/heic"],
     ["photo.heif", "image", "image/heif"],

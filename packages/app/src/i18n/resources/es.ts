@@ -2549,6 +2549,7 @@ export const es: TranslationResources = {
           pdf: "PDF",
           audio: "Audio",
           video: "Vídeo",
+          font: "Fuente",
           source: "Código fuente",
         },
       },
@@ -2580,6 +2581,7 @@ export const es: TranslationResources = {
           audioUnsupported: "Este formato de audio no se puede reproducir aquí",
           audioLoadFailed: "No se pudo cargar el audio",
           videoUnplayable: "Este vídeo no se puede reproducir en este dispositivo",
+          fontDamaged: "La fuente está dañada o no es compatible",
         },
         audio: {
           play: "Reproducir",
@@ -2587,6 +2589,10 @@ export const es: TranslationResources = {
           loading: "Cargando…",
           back15: "Retroceder 15 segundos",
           forward15: "Avanzar 15 segundos",
+        },
+        font: {
+          heading: "Vista previa de la fuente",
+          sample: "El veloz murciélago hindú comía feliz cardillo y kiwi.",
         },
       },
       editor: {

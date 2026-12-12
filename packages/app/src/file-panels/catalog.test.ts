@@ -155,6 +155,16 @@ describe("video panel", () => {
   });
 });
 
+describe("font panel", () => {
+  it("opens font files with the Font panel alone", () => {
+    for (const path of ["face.ttf", "face.otf", "face.woff", "face.woff2", "FONTS/FACE.TTF"]) {
+      expect(candidateIds({ path, kind: "binary" })).toEqual(["builtin:font"]);
+      expect(candidateIds({ path, kind: "text" })).toEqual(["builtin:source"]);
+      expect(candidateIds({ path, kind: "image" })).toEqual([]);
+    }
+  });
+});
+
 describe("audio panel", () => {
   const extensions = ["mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "opus", "aiff", "weba"];
 

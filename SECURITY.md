@@ -104,6 +104,10 @@ Native builds narrow this gap rather than closing it outright. The WebView refus
 
 If you don't trust a page, read it in `Source`, which executes nothing. Source is available as an editable view on supported web hosts and a read-only view everywhere else.
 
+## Font file preview
+
+The web and desktop apps check font bytes with the browser's font sanitizer (`FontFace`) before they show them. The specimen is a `sandbox=""` frame with a CSP that allows only inline styles and `data:` fonts, so no script runs and nothing loads from the network. iOS, Android and the GPUI desktop build do not render fonts and offer Download.
+
 ## Agent authentication
 
 Paseo wraps agent CLIs (Claude Code, Codex, OpenCode) but does not manage their authentication. Each agent provider handles its own credentials. Paseo never stores or transmits provider API keys. Agents run in your user context with your existing credentials.

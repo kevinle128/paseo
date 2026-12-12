@@ -2531,6 +2531,7 @@ export const ru: TranslationResources = {
           pdf: "PDF",
           audio: "Аудио",
           video: "Видео",
+          font: "Шрифт",
           source: "Исходный текст",
         },
       },
@@ -2562,6 +2563,7 @@ export const ru: TranslationResources = {
           audioUnsupported: "Этот аудиоформат нельзя воспроизвести здесь",
           audioLoadFailed: "Не удалось загрузить аудио",
           videoUnplayable: "Это видео нельзя воспроизвести на этом устройстве",
+          fontDamaged: "Шрифт повреждён или не поддерживается",
         },
         audio: {
           play: "Воспроизвести",
@@ -2569,6 +2571,10 @@ export const ru: TranslationResources = {
           loading: "Загрузка…",
           back15: "Назад на 15 секунд",
           forward15: "Вперёд на 15 секунд",
+        },
+        font: {
+          heading: "Предпросмотр шрифта",
+          sample: "Съешь ещё этих мягких французских булок, да выпей чаю.",
         },
       },
       editor: {

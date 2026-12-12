@@ -2516,6 +2516,7 @@ export const ja: TranslationResources = {
           pdf: "PDF",
           audio: "オーディオ",
           video: "動画",
+          font: "フォント",
           source: "ソース",
         },
       },
@@ -2547,6 +2548,7 @@ export const ja: TranslationResources = {
           audioUnsupported: "この音声形式はここでは再生できません",
           audioLoadFailed: "音声を読み込めません",
           videoUnplayable: "この動画はこのデバイスで再生できません",
+          fontDamaged: "フォントが破損しているか、対応していません",
         },
         audio: {
           play: "再生",
@@ -2554,6 +2556,10 @@ export const ja: TranslationResources = {
           loading: "読み込み中…",
           back15: "15秒戻る",
           forward15: "15秒進む",
+        },
+        font: {
+          heading: "フォントのプレビュー",
+          sample: "素早い茶色の狐がのろまな犬を飛び越えます。",
         },
       },
       editor: {

@@ -2531,6 +2531,7 @@ export const ptBR: TranslationResources = {
           pdf: "PDF",
           audio: "Áudio",
           video: "Vídeo",
+          font: "Fonte",
           source: "Fonte",
         },
       },
@@ -2562,6 +2563,7 @@ export const ptBR: TranslationResources = {
           audioUnsupported: "Este formato de áudio não pode ser reproduzido aqui",
           audioLoadFailed: "Não foi possível carregar o áudio",
           videoUnplayable: "Este vídeo não pode ser reproduzido neste dispositivo",
+          fontDamaged: "A fonte está danificada ou não é compatível",
         },
         audio: {
           play: "Reproduzir",
@@ -2569,6 +2571,10 @@ export const ptBR: TranslationResources = {
           loading: "Carregando…",
           back15: "Voltar 15 segundos",
           forward15: "Avançar 15 segundos",
+        },
+        font: {
+          heading: "Pré-visualização da fonte",
+          sample: "A rápida raposa marrom salta sobre o cão preguiçoso.",
         },
       },
       editor: {

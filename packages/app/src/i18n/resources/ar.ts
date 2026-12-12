@@ -2489,6 +2489,7 @@ export const ar: TranslationResources = {
           pdf: "PDF",
           audio: "الصوت",
           video: "الفيديو",
+          font: "الخط",
           source: "المصدر",
         },
       },
@@ -2520,6 +2521,7 @@ export const ar: TranslationResources = {
           audioUnsupported: "لا يمكن تشغيل تنسيق الصوت هذا هنا",
           audioLoadFailed: "تعذر تحميل الملف الصوتي",
           videoUnplayable: "لا يمكن تشغيل هذا الفيديو على هذا الجهاز",
+          fontDamaged: "الخط تالف أو غير مدعوم",
         },
         audio: {
           play: "تشغيل",
@@ -2527,6 +2529,10 @@ export const ar: TranslationResources = {
           loading: "جارٍ التحميل…",
           back15: "رجوع 15 ثانية",
           forward15: "تقدم 15 ثانية",
+        },
+        font: {
+          heading: "معاينة الخط",
+          sample: "نص حكيم له سر قاطع وذو شأن عظيم مكتوب على ثوب أخضر وغطاء الجبل.",
         },
       },
       editor: {
