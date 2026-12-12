@@ -1,0 +1,1166 @@
+// Ported from t3code (MIT), apps/web/src/components/files/VirtualTablePreview.tsx @ 5769aab5. See ../LICENSE.t3code
+/* oxlint-disable react/no-array-index-key -- Positions identify source rows and columns. */
+/* oxlint-disable complexity, no-nested-ternary, react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-function-as-prop -- Ported scroll math. Its branches, names and inline styles carry the pixel-exact row and scroll behaviour of the table. */
+import {
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
+import { flushSync } from "react-dom";
+import { withUnistyles } from "react-native-unistyles";
+import { createPositionMemory, PreviewPositionKey } from "./position-memory";
+import { PREVIEW_PAGE_ROWS } from "./protocol";
+import { selectRenderedContentOnSelectAll } from "../select-all.web";
+
+const savedRowPositions = createPositionMemory<{
+  position: number | "end";
+  revealKey: string | null;
+}>();
+
+/** The colors and fonts of the table. The scroll math below depends on exact pixel metrics, so sizes are fixed here. */
+export interface VirtualTableTheme {
+  colors: {
+    border: string;
+    surface0: string;
+    surface2: string;
+    foreground: string;
+    foregroundMuted: string;
+    accent: string;
+  };
+  fontFamily: { ui: string; mono: string };
+  fontSize: number;
+}
+
+export interface VirtualTableProps {
+  readonly theme: VirtualTableTheme;
+  readonly name: string;
+  readonly count: number;
+  readonly columns: number;
+  readonly getRows: (page: number) => readonly (readonly string[])[] | undefined;
+  readonly loadPage?: (page: number) => void;
+  readonly indexing?: boolean;
+  readonly onCopyAll?: (clipboard: DataTransfer) => void;
+  readonly header?: readonly string[] | undefined;
+  readonly rowIndexes?: readonly number[] | undefined;
+  readonly columnIndexes?: readonly number[] | undefined;
+  readonly source?: boolean;
+  readonly wrap?: boolean;
+  readonly revealLine?: number | null;
+  readonly revealRequestId?: number;
+}
+
+const BASE_ROW_HEIGHT = 29;
+const CELL_HORIZONTAL_INSET = 25;
+const CELL_VERTICAL_INSET = 13;
+const MAX_MEASURED_CELLS_PER_ROW = 16;
+// Wider than any common glyph, so estimates never undercount lines.
+const MAX_GLYPH_WIDTH_EM = 1.35;
+const MAX_CACHED_ROW_HEIGHTS = 512;
+const MAX_SYNC_SCAN_CHARS = 128_000;
+
+function mix(color: string, percent: number): string {
+  return `color-mix(in srgb, ${color} ${percent}%, transparent)`;
+}
+
+/** Pixel metrics: 12px text on a 16px line, 6px and 12px cell padding, 1px borders (29px rows). */
+function tableCss(theme: VirtualTableTheme) {
+  const border = `1px solid ${theme.colors.border}`;
+  const softBorder = `1px solid ${mix(theme.colors.border, 40)}`;
+  const text: CSSProperties = { fontSize: theme.fontSize, lineHeight: "16px" };
+  return {
+    text,
+    border,
+    softBorder,
+    measuringTable: {
+      ...text,
+      boxSizing: "border-box",
+      visibility: "hidden",
+      position: "absolute",
+      top: 0,
+      borderCollapse: "separate",
+      borderSpacing: 0,
+    } satisfies CSSProperties,
+    measuringHeaderCell: {
+      boxSizing: "border-box",
+      minWidth: 128,
+      maxWidth: 320,
+      borderBottom: border,
+      padding: "6px 12px",
+      textAlign: "left",
+      fontWeight: 500,
+      whiteSpace: "nowrap",
+    } satisfies CSSProperties,
+    measuringCell: {
+      boxSizing: "border-box",
+      maxWidth: 320,
+      borderBottom: border,
+      padding: "6px 12px",
+      whiteSpace: "pre-wrap",
+      overflowWrap: "break-word",
+      fontVariantNumeric: "tabular-nums",
+    } satisfies CSSProperties,
+    root: {
+      ...text,
+      boxSizing: "border-box",
+      display: "flex",
+      height: "100%",
+      minHeight: 0,
+      flexDirection: "column",
+      color: theme.colors.foreground,
+      fontFamily: theme.fontFamily.ui,
+    } satisfies CSSProperties,
+    headerRow: {
+      boxSizing: "border-box",
+      position: "relative",
+      zIndex: 10,
+      display: "flex",
+      minHeight: 29,
+      flexShrink: 0,
+      borderBottom: border,
+      backgroundColor: theme.colors.surface2,
+      fontWeight: 500,
+    } satisfies CSSProperties,
+    corner: {
+      boxSizing: "border-box",
+      position: "sticky",
+      left: 0,
+      zIndex: 10,
+      width: 56,
+      flexShrink: 0,
+      borderRight: border,
+      backgroundColor: theme.colors.surface0,
+    } satisfies CSSProperties,
+    headerCell: {
+      boxSizing: "border-box",
+      flexShrink: 0,
+      overflow: "hidden",
+      borderRight: softBorder,
+      padding: "6px 12px",
+      textOverflow: "ellipsis",
+      whiteSpace: "pre",
+    } satisfies CSSProperties,
+    rowHeader: {
+      boxSizing: "border-box",
+      zIndex: 1,
+      flexShrink: 0,
+      borderRight: border,
+      backgroundColor: theme.colors.surface0,
+      padding: "6px 8px",
+      textAlign: "right",
+      fontWeight: 400,
+      color: theme.colors.foregroundMuted,
+      fontVariantNumeric: "tabular-nums",
+      userSelect: "none",
+    } satisfies CSSProperties,
+    cell: {
+      boxSizing: "border-box",
+      flexShrink: 0,
+      borderRight: softBorder,
+      padding: "6px 12px",
+      whiteSpace: "pre-wrap",
+      overflowWrap: "break-word",
+      fontVariantNumeric: "tabular-nums",
+    } satisfies CSSProperties,
+    sourceCell: {
+      boxSizing: "border-box",
+      minWidth: 0,
+      flex: "1 1 0%",
+      padding: "4px 12px",
+    } satisfies CSSProperties,
+  };
+}
+
+function observeResize(node: HTMLElement, update: () => void): () => void {
+  // flushSync commits the size state before paint, so no frame shows rows laid out for the old size.
+  const observer = new ResizeObserver(() => flushSync(update));
+  observer.observe(node);
+  return () => observer.disconnect();
+}
+
+function VirtualTable(props: VirtualTableProps) {
+  const css = tableCss(props.theme);
+  const ref = useRef<HTMLDivElement>(null);
+  const [left, setLeft] = useState(0);
+  const [size, setSize] = useState({ width: 0, height: 600 });
+  const { width } = size;
+  const widthRef = useRef(0);
+  const measureRef = useRef<HTMLTableElement>(null);
+  const [measured, setMeasured] = useState<number[] | null>(null);
+  // Measure the viewport before paint and observe container resizes to invalidate column measurements.
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const update = () => {
+      // oxlint-disable-next-line no-shadow
+      const width = node.clientWidth;
+      const height = node.clientHeight;
+      setSize((old) => (old.width === width && old.height === height ? old : { width, height }));
+      if (widthRef.current !== width) {
+        widthRef.current = width;
+        setMeasured(null);
+      }
+    };
+    update();
+    return observeResize(node, update);
+  }, []);
+  // Read the browser's laid-out table column widths before displaying the virtual table.
+  useLayoutEffect(() => {
+    if (!width || !props.header || !measureRef.current || measured) return;
+    const widths = [...measureRef.current.querySelectorAll("thead th")].map(
+      (cell) => cell.getBoundingClientRect().width,
+    );
+    if (widths.length) setMeasured(widths);
+  }, [measured, width, props.header]);
+  const columnWidth = props.source
+    ? 0
+    : Math.max(128, Math.min(320, (width - 56) / Math.min(props.columns, 6)));
+  const rowHeader = 56;
+  const sizes = Array.from(
+    { length: props.columns },
+    (_, column) => measured?.[column] ?? columnWidth,
+  );
+  const offsets = [0];
+  // oxlint-disable-next-line no-shadow
+  for (const size of sizes) offsets.push(offsets[offsets.length - 1]! + size);
+  const firstColumn = props.source
+    ? 0
+    : Math.max(0, sizes.findIndex((_, column) => offsets[column + 1]! > left - rowHeader) - 1);
+  const lastColumn = props.source
+    ? 1
+    : Math.min(
+        props.columns,
+        offsets.findIndex((offset) => offset >= left + width - rowHeader) + 1 || props.columns,
+      );
+  const columns = Array.from(
+    { length: Math.max(0, lastColumn - firstColumn) },
+    (_, i) => firstColumn + i,
+  );
+  const offset = (column: number) => offsets[column]!;
+  const tableWidth = props.source ? "100%" : Math.max(width, offset(props.columns) + rowHeader);
+  const hasHorizontalOverflow = !props.source && offset(props.columns) + rowHeader > width;
+  return (
+    <div
+      ref={ref}
+      style={{
+        position: "relative",
+        minHeight: 0,
+        flex: "1 1 0%",
+        overflowX: "auto",
+        contain: "strict",
+      }}
+      onScroll={(event) => {
+        event.currentTarget.style.setProperty(
+          "--preview-scroll-left",
+          `${event.currentTarget.scrollLeft}px`,
+        );
+        setLeft(event.currentTarget.scrollLeft);
+      }}
+    >
+      {props.header && props.columns <= 30 && !measured && width > 0 ? (
+        <table
+          ref={measureRef}
+          aria-hidden="true"
+          style={{ ...css.measuringTable, width: Math.max(width - rowHeader, props.columns * 128) }}
+        >
+          <thead>
+            <tr>
+              {props.header.map((cell, i) => (
+                <th key={i} style={css.measuringHeaderCell}>
+                  {cell}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {props
+              .getRows(0)
+              ?.slice(1, 20)
+              .map((row, i) => (
+                <tr key={i}>
+                  {row.map((cell, j) => (
+                    <td key={j} style={css.measuringCell}>
+                      {cell}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      ) : null}
+      {width > 0 && (!props.header || props.columns > 30 || measured) ? (
+        <div
+          role={props.source ? "region" : "table"}
+          aria-label={props.name}
+          aria-rowcount={props.count}
+          aria-colcount={props.source ? undefined : props.columns}
+          style={{ ...css.root, width: tableWidth }}
+          onKeyDown={selectRenderedContentOnSelectAll}
+          onCopy={
+            props.onCopyAll
+              ? (event) => {
+                  const table = event.currentTarget;
+                  const selection = table.ownerDocument.getSelection();
+                  if (selection?.rangeCount !== 1 || selection.isCollapsed) return;
+                  const range = selection.getRangeAt(0);
+                  if (
+                    range.startContainer !== table ||
+                    range.startOffset !== 0 ||
+                    range.endContainer !== table ||
+                    range.endOffset !== table.childNodes.length
+                  )
+                    return;
+                  event.preventDefault();
+                  props.onCopyAll?.(event.clipboardData);
+                }
+              : undefined
+          }
+        >
+          {!props.source ? (
+            <div role="row" style={css.headerRow}>
+              <div style={css.corner} />
+              <div style={{ width: offset(firstColumn), flexShrink: 0 }} />
+              {columns.map((column) => {
+                const label =
+                  props.header?.[column] ?? columnLabel(props.columnIndexes?.[column] ?? column);
+                return (
+                  <div
+                    key={column}
+                    role="columnheader"
+                    aria-colindex={column + 1}
+                    title={label}
+                    style={{ ...css.headerCell, width: sizes[column] }}
+                  >
+                    {label}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+          <ScaledRows
+            {...props}
+            columnsVisible={columns}
+            sizes={sizes}
+            hasHorizontalOverflow={hasHorizontalOverflow}
+            rowHeader={rowHeader}
+            firstColumn={firstColumn}
+            viewportHeight={size.height - (props.source ? 0 : 29)}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The table with the Paseo theme applied; the viewer and other formats render this one. */
+export const ThemedVirtualTable = withUnistyles(VirtualTable, (theme) => ({
+  theme: {
+    colors: {
+      border: theme.colors.border,
+      surface0: theme.colors.surface0,
+      surface2: theme.colors.surface2,
+      foreground: theme.colors.foreground,
+      foregroundMuted: theme.colors.foregroundMuted,
+      accent: theme.colors.accent,
+    },
+    fontFamily: { ui: theme.fontFamily.ui, mono: theme.fontFamily.mono },
+    fontSize: theme.fontSize.sm,
+  },
+}));
+
+export { VirtualTable };
+
+type RowPageProps = VirtualTableProps & {
+  page: number;
+  columnsVisible: number[];
+  sizes: number[];
+  rowHeights?: ReadonlyMap<number, number> | undefined;
+  rowHeader: number;
+  firstColumn: number;
+  viewportHeight: number;
+  limit?: number;
+};
+
+function RowPage(props: RowPageProps) {
+  const css = tableCss(props.theme);
+  const rows = props.getRows(props.page);
+  // A page stays mounted while the worker fills it, preserving the scroll position.
+  const { loadPage, page } = props;
+  // Request this page's rows from the indexing worker when they are missing or incomplete.
+  useEffect(() => {
+    const expected = Math.min(PREVIEW_PAGE_ROWS, props.count - page * PREVIEW_PAGE_ROWS);
+    if (!rows || rows.length < expected) loadPage?.(page);
+  }, [rows, page, loadPage, props.count]);
+  const start = props.page * PREVIEW_PAGE_ROWS;
+  const count = Math.min(PREVIEW_PAGE_ROWS, props.count - start, props.limit ?? PREVIEW_PAGE_ROWS);
+  return (
+    <div role="rowgroup">
+      {Array.from({ length: count }, (_, local) => {
+        const row = rows?.[local];
+        const index = start + local;
+        if (props.header && index === 0) return null;
+        const rowMinHeight = !props.source && row ? props.rowHeights?.get(index) : undefined;
+        const revealed =
+          props.revealLine != null &&
+          Math.min(props.count, Math.max(1, props.revealLine)) === index + 1;
+        const rowStyle: CSSProperties = props.source
+          ? {
+              display: "flex",
+              minHeight: 29,
+              fontFamily: props.theme.fontFamily.mono,
+              backgroundColor: revealed ? mix(props.theme.colors.accent, 10) : undefined,
+            }
+          : {
+              boxSizing: "border-box",
+              display: "flex",
+              minHeight: 29,
+              borderBottom: `1px solid ${mix(props.theme.colors.border, 60)}`,
+              backgroundColor:
+                (index - (props.header ? 1 : 0)) % 2
+                  ? mix(props.theme.colors.surface2, 30)
+                  : undefined,
+            };
+        return (
+          <div
+            key={local}
+            data-preview-row={index}
+            role={props.source ? undefined : "row"}
+            aria-rowindex={props.source ? undefined : index + 1}
+            style={rowMinHeight ? { ...rowStyle, minHeight: rowMinHeight } : rowStyle}
+            data-preview-reveal={revealed ? "true" : undefined}
+          >
+            <div
+              role={props.source ? undefined : "rowheader"}
+              style={{
+                ...css.rowHeader,
+                position: props.source ? "sticky" : "relative",
+                left: props.source ? 0 : undefined,
+                width: props.rowHeader,
+                transform: props.source ? undefined : "translateX(var(--preview-scroll-left, 0px))",
+              }}
+            >
+              <span style={{ position: "sticky", top: 0, display: "block" }}>
+                {(props.rowIndexes?.[index] ?? index - (props.header ? 1 : 0)) + 1}
+              </span>
+            </div>
+            {!props.source ? (
+              <div
+                style={{
+                  width: props.sizes.slice(0, props.firstColumn).reduce((a, b) => a + b, 0),
+                  flexShrink: 0,
+                }}
+              />
+            ) : null}
+            {props.columnsVisible.map((column) => (
+              <div
+                key={column}
+                role={props.source ? undefined : "cell"}
+                aria-colindex={props.source ? undefined : column + 1}
+                style={
+                  props.source
+                    ? {
+                        ...css.sourceCell,
+                        whiteSpace: props.wrap ? "pre-wrap" : "pre",
+                        overflowWrap: props.wrap ? "break-word" : undefined,
+                      }
+                    : { ...css.cell, width: props.sizes[column] }
+                }
+              >
+                {row?.[column] ?? ""}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+interface ScrollModel {
+  scale: number;
+  maxFirst: number;
+  heights: number[];
+}
+
+function logicalScrollTop(scrollTop: number, model: ScrollModel): number {
+  const trackEnd = model.maxFirst * 29;
+  let logicalTop = Math.min(trackEnd, scrollTop / model.scale);
+  let remaining = Math.max(0, scrollTop - trackEnd * model.scale);
+  for (const height of model.heights) {
+    if (!remaining) break;
+    logicalTop += Math.min(1, remaining / height) * 29;
+    remaining = Math.max(0, remaining - height);
+  }
+  return logicalTop;
+}
+
+function pendingEndAt(node: HTMLElement, expectedTop: number | null): number | null {
+  if (expectedTop === null) return null;
+  // Layout can clamp the scroll offset while the bottom stays pinned.
+  if (node.scrollHeight - node.clientHeight - node.scrollTop <= 1) return node.scrollTop;
+  return Math.abs(node.scrollTop - expectedTop) > 1 ? null : expectedTop;
+}
+
+interface PendingReveal {
+  row: number;
+  attempts: number;
+  expectedTop?: number | undefined;
+}
+
+function pendingRevealAt(node: HTMLElement, pending: PendingReveal | null): PendingReveal | null {
+  if (pending?.expectedTop === undefined) return pending;
+  const clampedTop = Math.min(pending.expectedTop, node.scrollHeight - node.clientHeight);
+  return Math.abs(node.scrollTop - clampedTop) > 1 ? null : pending;
+}
+
+// Other modified keys belong to the browser, OS, and app shortcuts.
+const MODIFIED_SCROLL_KEYS = new Set([
+  "Shift+ ",
+  "Alt+ArrowDown",
+  "Alt+ArrowUp",
+  "Control+Home",
+  "Control+End",
+]);
+
+function ScaledRows(
+  props: Omit<RowPageProps, "page" | "rowHeights"> & {
+    hasHorizontalOverflow: boolean;
+  },
+) {
+  const ref = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const rowProbeRef = useRef<HTMLDivElement>(null);
+  const rowHeightCacheRef = useRef<{
+    key: string;
+    entries: Map<number, CachedRowHeight>;
+  }>({ key: "", entries: new Map() });
+  const [rowHeights, setRowHeights] = useState<{
+    key: string;
+    heights: ReadonlyMap<number, number>;
+  }>({ key: "", heights: new Map() });
+  const [, setRowMeasureTick] = useState(0);
+  const typographyKey = `${props.theme.fontFamily.ui}:${props.theme.fontSize}`;
+  const [layout, setLayout] = useState({ offset: 0, height: 0, rowHeight: 29 });
+  const [top, setTop] = useState(0);
+  const pendingReveal = useRef<PendingReveal | null>(null);
+  const pendingEnd = useRef<number | null>(null);
+  const positionKey = useContext(PreviewPositionKey);
+  const savedPosition = savedRowPositions.get(positionKey);
+  const handledReveal = useRef<string | null>(savedPosition?.revealKey ?? null);
+  const pendingRestore = useRef(savedPosition?.position);
+  const position = { top, height: props.viewportHeight };
+  const scrollHeight = Math.min(8_000_000, props.count * 29);
+  // Chromium caps a scroll surface at 33 million pixels. Scale the track for
+  // multi-million-line logs while retaining real row heights in the viewport.
+  const headerRows = props.header ? 1 : 0;
+  const maxFirst = Math.max(0, props.count - headerRows - Math.floor(position.height / 29));
+  const scale = Math.max(1, scrollHeight - position.height) / Math.max(1, maxFirst * 29);
+  const first = Math.min(maxFirst, Math.floor(position.top / scale / 29)) + headerRows;
+  // The final mounted rows keep their measured height and scroll natively.
+  const nativeTail = first - headerRows === maxFirst;
+  const scrollModel = useRef<ScrollModel>({ scale, maxFirst, heights: [] });
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- Measure native tail rows and preserve the DOM scroll position when the virtual track scale changes. It runs after every commit.
+  useLayoutEffect(() => {
+    const previous = scrollModel.current;
+    const heights = nativeTail
+      ? Array.from(contentRef.current?.querySelectorAll<HTMLElement>("[data-preview-row]") ?? [])
+          .filter((row) => Number(row.dataset.previewRow) >= first)
+          .map((row) => row.offsetHeight)
+      : [];
+    scrollModel.current = { scale, maxFirst, heights };
+    const node = ref.current;
+    if (!node || (previous.scale === scale && previous.maxFirst === maxFirst)) return;
+    pendingReveal.current = pendingRevealAt(node, pendingReveal.current);
+    pendingEnd.current = pendingEndAt(node, pendingEnd.current);
+    // Native-tail pixels cross rows of different heights before returning to the scaled track.
+    const logicalTop = logicalScrollTop(node.scrollTop, previous);
+    let nativeOffset = 0;
+    let remaining = Math.max(0, logicalTop / 29 - maxFirst);
+    for (const height of heights) {
+      nativeOffset += Math.min(1, remaining) * height;
+      remaining = Math.max(0, remaining - 1);
+      if (!remaining) break;
+    }
+    node.scrollTop = Math.min(maxFirst * 29, logicalTop) * scale + nativeOffset;
+    if (pendingEnd.current !== null) pendingEnd.current = node.scrollTop;
+    const reveal = pendingReveal.current;
+    if (reveal?.expectedTop !== undefined) reveal.expectedTop = node.scrollTop;
+    setTop(node.scrollTop);
+  });
+  // Scroll the DOM viewport to a requested line after its virtual track has committed.
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (props.revealLine == null) {
+      if (!props.indexing) handledReveal.current = null;
+      pendingReveal.current = null;
+      return;
+    }
+    const key = `${props.revealRequestId}:${props.revealLine}`;
+    if (!node || !props.count || handledReveal.current === key) return;
+    pendingRestore.current = undefined;
+    const row = Math.min(props.count, Math.max(1, props.revealLine)) - 1;
+    node.scrollTop = Math.max(0, (row - headerRows) * 29) * scale;
+    setTop(node.scrollTop);
+    pendingEnd.current = null;
+    pendingReveal.current = { row, attempts: 0 };
+    handledReveal.current = key;
+  }, [props.indexing, props.revealLine, props.revealRequestId, props.count, headerRows, scale]);
+  // Return a reopened file to its saved row once that row has streamed in.
+  useLayoutEffect(() => {
+    const saved = pendingRestore.current;
+    const node = ref.current;
+    if (saved === undefined || !node) return;
+    if (saved === "end" ? props.indexing : saved >= props.count) return;
+    pendingRestore.current = undefined;
+    node.scrollTop =
+      saved === "end" ? node.scrollHeight : Math.max(0, (saved - headerRows) * 29) * scale;
+    setTop(node.scrollTop);
+    if (saved === "end") pendingEnd.current = node.scrollTop;
+    else
+      pendingReveal.current = {
+        row: saved,
+        attempts: 0,
+        expectedTop: saved > maxFirst + headerRows ? node.scrollTop : undefined,
+      };
+  }, [props.count, props.indexing, headerRows, maxFirst, scale]);
+  const atStart = position.top === 0;
+  const rowHeight = () =>
+    contentRef.current?.querySelector<HTMLElement>(`[data-preview-row="${first}"]`)?.offsetHeight ||
+    29;
+  const onWheel = useEffectEvent((event: WheelEvent) => {
+    const node = ref.current;
+    if (!node || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    const delta =
+      event.deltaY * (event.deltaMode === 1 ? 29 : event.deltaMode === 2 ? node.clientHeight : 1);
+    if (!delta) return;
+    event.preventDefault();
+    pendingEnd.current = null;
+    if (pendingReveal.current?.expectedTop !== undefined) pendingReveal.current = null;
+    node.scrollTop += delta * (nativeTail ? 1 : (scale * 29) / rowHeight());
+  });
+  // Install a non-passive native wheel listener so virtual scrolling can prevent the browser's default scroll.
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const wheel = (event: WheelEvent) => onWheel(event);
+    node.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      node.removeEventListener("wheel", wheel);
+    };
+  }, []);
+  const page = Math.floor(first / PREVIEW_PAGE_ROWS);
+  const visibleEnd = (first % PREVIEW_PAGE_ROWS) + Math.ceil(position.height / 29) + 1;
+  const sizesKey = `${props.sizes.join(",")}|${typographyKey}`;
+  const pageCount = Math.min(
+    Math.ceil(visibleEnd / PREVIEW_PAGE_ROWS),
+    Math.ceil(props.count / PREVIEW_PAGE_ROWS) - page,
+  );
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- Measure mounted rows across all columns before paint so horizontal column virtualization keeps row heights and vertical scroll position stable. It runs after every commit.
+  useLayoutEffect(() => {
+    const probe = rowProbeRef.current;
+    if (!props.hasHorizontalOverflow || !probe) return;
+    const probeStyle = getComputedStyle(probe);
+    const cacheKey = `${sizesKey}|${probeStyle.font}`;
+    if (rowHeightCacheRef.current.key !== cacheKey) {
+      rowHeightCacheRef.current = { key: cacheKey, entries: new Map() };
+    }
+    const cache = rowHeightCacheRef.current.entries;
+    const mountedIndices: number[] = [];
+    const uncached: Array<{ index: number; row: readonly string[] }> = [];
+    for (let pageOffset = 0; pageOffset < pageCount; pageOffset++) {
+      const currentPage = page + pageOffset;
+      const rows = props.getRows(currentPage);
+      if (!rows) continue;
+      const start = currentPage * PREVIEW_PAGE_ROWS;
+      const limit = visibleEnd - pageOffset * PREVIEW_PAGE_ROWS;
+      const count = Math.min(PREVIEW_PAGE_ROWS, props.count - start, limit);
+      for (let local = 0; local < count; local++) {
+        const index = start + local;
+        if (props.header && index === 0) continue;
+        const row = rows[local];
+        if (!row) continue;
+        mountedIndices.push(index);
+        const existing = cache.get(index);
+        if (existing && (existing.row === row || sameRowCells(existing.row, row))) {
+          existing.row = row;
+        } else {
+          uncached.push({ index, row });
+        }
+      }
+    }
+    let hasRemainingUncached = false;
+    if (uncached.length > 0) {
+      const fontSize = Number.parseFloat(probeStyle.fontSize) || 12;
+      const lineHeight = Number.parseFloat(probeStyle.lineHeight) || fontSize * 1.333;
+      const { measured, remaining } = measureRowsFullHeight(
+        probe,
+        uncached,
+        props.columns,
+        props.sizes,
+        fontSize,
+        lineHeight,
+        MAX_SYNC_SCAN_CHARS,
+      );
+      hasRemainingUncached = remaining;
+      for (const [index, entry] of measured) cache.set(index, entry);
+      if (cache.size > MAX_CACHED_ROW_HEIGHTS) {
+        const keep = new Set(mountedIndices);
+        for (const key of cache.keys()) {
+          if (cache.size <= MAX_CACHED_ROW_HEIGHTS) break;
+          if (!keep.has(key)) cache.delete(key);
+        }
+      }
+    }
+    const next = new Map<number, number>();
+    for (const index of mountedIndices) {
+      const height = cache.get(index)?.height;
+      if (height && height > BASE_ROW_HEIGHT) next.set(index, height);
+    }
+    setRowHeights((old) =>
+      old.key === cacheKey && sameRowHeightMap(old.heights, next)
+        ? old
+        : { key: cacheKey, heights: next },
+    );
+    if (hasRemainingUncached) {
+      const frameId = requestAnimationFrame(() => setRowMeasureTick((tick) => tick + 1));
+      return () => cancelAnimationFrame(frameId);
+    }
+    return undefined;
+  });
+  const activeRowHeights =
+    props.hasHorizontalOverflow && rowHeights.key.startsWith(`${sizesKey}|`)
+      ? rowHeights.heights
+      : undefined;
+  function tailRowsReady(last: number) {
+    for (let index = first; index <= last; index++) {
+      if (!props.getRows(Math.floor(index / PREVIEW_PAGE_ROWS))?.[index % PREVIEW_PAGE_ROWS])
+        return false;
+      if (props.hasHorizontalOverflow) {
+        const measured = rowHeightCacheRef.current.entries.get(index);
+        if (!measured || (activeRowHeights?.get(index) ?? BASE_ROW_HEIGHT) !== measured.height)
+          return false;
+      }
+    }
+    return true;
+  }
+  // Measure mounted row offsets and observe content resizes to position the virtual rows against the scroll track.
+  useLayoutEffect(() => {
+    if (atStart) return;
+    const node = contentRef.current;
+    if (!node) return;
+    const update = () => {
+      const row = node.querySelector<HTMLElement>(`[data-preview-row="${first}"]`);
+      const offset = row ? row.getBoundingClientRect().top - node.getBoundingClientRect().top : 0;
+      const height = node.clientHeight;
+      // The measured height keeps the name of the layout field it feeds.
+      // oxlint-disable-next-line no-shadow
+      const rowHeight = row?.offsetHeight || 29;
+      setLayout((old) =>
+        old.offset === offset && old.height === height && old.rowHeight === rowHeight
+          ? old
+          : { offset, height, rowHeight },
+      );
+    };
+    update();
+    return observeResize(node, update);
+  }, [first, atStart]);
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- Correct the DOM scroll position once a requested worker row has loaded and its actual bounds are measurable. It runs after every commit.
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const pending = pendingRevealAt(node, pendingReveal.current);
+    pendingReveal.current = pending;
+    if (!pending) return;
+    const alignStart = pending.expectedTop !== undefined;
+    const row = contentRef.current?.querySelector<HTMLElement>(
+      `[data-preview-row="${pending.row}"]`,
+    );
+    if (
+      !row ||
+      !props.getRows(Math.floor(pending.row / PREVIEW_PAGE_ROWS))?.[pending.row % PREVIEW_PAGE_ROWS]
+    )
+      return;
+    if (alignStart && !tailRowsReady(pending.row)) return;
+    const content = contentRef.current!;
+    const firstRow = content.querySelector<HTMLElement>(`[data-preview-row="${first}"]`);
+    if (
+      !atStart &&
+      (layout.height !== content.clientHeight ||
+        layout.offset !==
+          (firstRow
+            ? firstRow.getBoundingClientRect().top - content.getBoundingClientRect().top
+            : 0))
+    )
+      return;
+    const bounds = row.getBoundingClientRect();
+    const viewport = node.getBoundingClientRect();
+    const delta =
+      alignStart || bounds.top < viewport.top
+        ? bounds.top - viewport.top
+        : Math.min(bounds.bottom, bounds.top + viewport.height) > viewport.bottom
+          ? Math.min(bounds.bottom, bounds.top + viewport.height) - viewport.bottom
+          : 0;
+    if (Math.abs(delta) < 1 || pending.attempts++ >= 8) {
+      pendingReveal.current = null;
+      return;
+    }
+    const before = node.scrollTop;
+    node.scrollTop += delta * (nativeTail ? 1 : (scale * 29) / Math.max(29, bounds.height));
+    if (Math.abs(node.scrollTop - before) < 1) pendingReveal.current = null;
+    else if (alignStart) pending.expectedTop = node.scrollTop;
+    setTop(node.scrollTop);
+  });
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- Complete End-key scrolling after the final worker row has loaded and its DOM layout has settled. It runs after every commit.
+  useLayoutEffect(() => {
+    const node = ref.current;
+    const content = contentRef.current;
+    if (!node) return;
+    pendingEnd.current = pendingEndAt(node, pendingEnd.current);
+    if (pendingEnd.current === null || !nativeTail || !content || !props.count) return;
+    const last = props.count - 1;
+    if (!props.getRows(Math.floor(last / PREVIEW_PAGE_ROWS))?.[last % PREVIEW_PAGE_ROWS]) return;
+    const row = content.querySelector<HTMLElement>(`[data-preview-row="${last}"]`);
+    const firstRow = content.querySelector<HTMLElement>(`[data-preview-row="${first}"]`);
+    if (
+      !row ||
+      (!atStart &&
+        (layout.height !== content.clientHeight ||
+          layout.offset !==
+            (firstRow
+              ? firstRow.getBoundingClientRect().top - content.getBoundingClientRect().top
+              : 0)))
+    )
+      return;
+    node.scrollTop = node.scrollHeight;
+    setTop(node.scrollTop);
+    pendingEnd.current =
+      Math.abs(row.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom) < 1 &&
+      tailRowsReady(last)
+        ? null
+        : node.scrollTop;
+  });
+  return (
+    <div
+      ref={ref}
+      data-testid="table-preview-viewport"
+      tabIndex={0}
+      aria-keyshortcuts="Space Shift+Space"
+      style={{ minHeight: 0, flex: "1 1 0%", overflow: "auto" }}
+      onKeyDown={(event) => {
+        const modifiers =
+          (event.altKey ? "Alt+" : "") +
+          (event.ctrlKey ? "Control+" : "") +
+          (event.metaKey ? "Meta+" : "") +
+          (event.shiftKey ? "Shift+" : "");
+        if (
+          event.defaultPrevented ||
+          (modifiers && !MODIFIED_SCROLL_KEYS.has(modifiers + event.key))
+        )
+          return;
+        const node = event.currentTarget;
+        const delta =
+          event.key === "ArrowDown"
+            ? 29
+            : event.key === "ArrowUp"
+              ? -29
+              : event.key === "PageDown"
+                ? node.clientHeight
+                : event.key === "PageUp"
+                  ? -node.clientHeight
+                  : event.key === " " && event.target === node
+                    ? (event.shiftKey ? -1 : 1) * node.clientHeight
+                    : null;
+        if (delta !== null) {
+          pendingEnd.current = null;
+          if (pendingReveal.current?.expectedTop !== undefined) pendingReveal.current = null;
+          event.preventDefault();
+          node.scrollTop += delta * (nativeTail ? 1 : (scale * 29) / rowHeight());
+        } else if (event.key === "Home" || event.key === "End") {
+          event.preventDefault();
+          pendingReveal.current = null;
+          node.scrollTop = event.key === "Home" ? 0 : node.scrollHeight;
+          pendingEnd.current = event.key === "End" ? node.scrollTop : null;
+          setTop(node.scrollTop);
+        }
+      }}
+      onScroll={(event) => {
+        const node = event.currentTarget;
+        const scrolled = node.scrollTop;
+        setTop(scrolled);
+        pendingRestore.current = undefined;
+        const atEnd = scrolled > 0 && node.scrollHeight - node.clientHeight - scrolled <= 1;
+        // Native scrolling can move away from the last offset written by the End effects.
+        pendingEnd.current = pendingEndAt(node, pendingEnd.current);
+        pendingReveal.current = pendingRevealAt(node, pendingReveal.current);
+        savedRowPositions.set(positionKey, {
+          position:
+            atEnd && !props.indexing
+              ? "end"
+              : Math.min(
+                  props.count - 1,
+                  Math.floor(logicalScrollTop(scrolled, scrollModel.current) / 29) + headerRows,
+                ),
+          revealKey: handledReveal.current,
+        });
+      }}
+    >
+      <div style={{ position: "relative", height: scrollHeight }}>
+        {!props.source ? (
+          <div
+            ref={rowProbeRef}
+            aria-hidden="true"
+            style={{
+              pointerEvents: "none",
+              visibility: "hidden",
+              position: "absolute",
+              top: 0,
+              left: 0,
+              height: 0,
+              width: 0,
+              overflow: "hidden",
+            }}
+          />
+        ) : null}
+        <div
+          ref={contentRef}
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            top:
+              maxFirst === 0
+                ? 0
+                : nativeTail
+                  ? maxFirst * scale * 29 - layout.offset
+                  : position.top +
+                    (atStart
+                      ? 0
+                      : -layout.offset - ((position.top / scale / 29) % 1) * layout.rowHeight),
+          }}
+        >
+          {Array.from({ length: pageCount }, (_, offset) => (
+            <RowPage
+              key={page + offset}
+              {...props}
+              page={page + offset}
+              rowHeights={activeRowHeights}
+              limit={visibleEnd - offset * PREVIEW_PAGE_ROWS}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface CachedRowHeight {
+  row: readonly string[];
+  height: number;
+}
+
+interface RowCellCandidate {
+  readonly column: number;
+  readonly text: string;
+  readonly upperLines: number;
+}
+
+/** Conservative greedy word-wrap upper bound on rendered lines without native text shaping. */
+function estimateUpperLines(text: string, innerWidth: number, fontSize: number): number {
+  const length = text.length;
+  let lines = 1;
+  let lineWidth = 0;
+  let wordWidth = 0;
+  for (let index = 0; index < length; index++) {
+    const code = text.charCodeAt(index);
+    if (code === 10 || code === 13) {
+      if (code === 13 && index + 1 < length && text.charCodeAt(index + 1) === 10) index++;
+      if (wordWidth > 0) {
+        if (lineWidth > 0 && lineWidth + wordWidth > innerWidth) lines++;
+        wordWidth = 0;
+      }
+      lines++;
+      lineWidth = 0;
+      continue;
+    }
+    if (code === 32 || code === 9) {
+      const spaceWidth = (code === 9 ? 4.5 : 0.38) * fontSize;
+      if (wordWidth > 0) {
+        if (lineWidth > 0 && lineWidth + wordWidth > innerWidth) {
+          lines++;
+          lineWidth = wordWidth;
+        } else {
+          lineWidth += wordWidth;
+        }
+        wordWidth = 0;
+      }
+      lineWidth += spaceWidth;
+      if (lineWidth > innerWidth) {
+        lines++;
+        lineWidth = 0;
+      }
+      continue;
+    }
+    const charWidth = MAX_GLYPH_WIDTH_EM * fontSize;
+    wordWidth += charWidth;
+    if (wordWidth > innerWidth) {
+      if (lineWidth > 0) {
+        lines++;
+        lineWidth = 0;
+      }
+      lines++;
+      wordWidth = charWidth;
+    }
+  }
+  if (wordWidth > 0 && lineWidth > 0 && lineWidth + wordWidth > innerWidth) lines++;
+  return lines;
+}
+
+function collectRowHeightCandidates(
+  row: readonly string[],
+  columns: number,
+  sizes: readonly number[],
+  fontSize: number,
+): { candidates: RowCellCandidate[]; scannedChars: number } {
+  const candidates: RowCellCandidate[] = [];
+  const limit = Math.min(columns, row.length);
+  const maxGlyphWidth = fontSize * MAX_GLYPH_WIDTH_EM;
+  let scannedChars = 0;
+  for (let column = 0; column < limit; column++) {
+    const text = row[column];
+    if (!text) continue;
+    const width = sizes[column];
+    if (!width) continue;
+    const innerWidth = Math.max(1, width - CELL_HORIZONTAL_INSET);
+    const hasControlWhitespace = text.includes("\n") || text.includes("\r") || text.includes("\t");
+    if (!hasControlWhitespace && text.length * maxGlyphWidth <= innerWidth) continue;
+    scannedChars += text.length;
+    const upperLines = estimateUpperLines(text, innerWidth, fontSize);
+    if (!hasControlWhitespace && upperLines <= 1) continue;
+    candidates.push({ column, text, upperLines });
+  }
+  if (candidates.length > MAX_MEASURED_CELLS_PER_ROW) {
+    candidates.sort((left, right) => right.upperLines - left.upperLines);
+  }
+  return { candidates, scannedChars };
+}
+
+/** A probe cell has the same box as a table cell, so its height is the height the cell would take. */
+const PROBE_CELL_STYLE: Partial<CSSStyleDeclaration> = {
+  boxSizing: "border-box",
+  borderRight: "1px solid transparent",
+  borderBottom: "1px solid transparent",
+  padding: "6px 12px",
+  whiteSpace: "pre-wrap",
+  overflowWrap: "break-word",
+  fontVariantNumeric: "tabular-nums",
+};
+
+function measureProbeEntries(
+  probe: HTMLElement,
+  entries: ReadonlyArray<{ index: number; column: number; text: string }>,
+  sizes: readonly number[],
+  results: Map<number, CachedRowHeight>,
+): void {
+  if (entries.length === 0) return;
+  const fragment = document.createDocumentFragment();
+  const nodes: Array<{ index: number; node: HTMLDivElement }> = [];
+  for (const entry of entries) {
+    const node = document.createElement("div");
+    Object.assign(node.style, PROBE_CELL_STYLE);
+    node.style.width = `${sizes[entry.column]}px`;
+    node.textContent = entry.text;
+    fragment.append(node);
+    nodes.push({ index: entry.index, node });
+  }
+  probe.replaceChildren(fragment);
+  for (const { index, node } of nodes) {
+    const height = node.getBoundingClientRect().height;
+    const current = results.get(index);
+    if (current && height > current.height) current.height = height;
+  }
+  probe.replaceChildren();
+}
+
+function measureRowsFullHeight(
+  probe: HTMLElement,
+  rows: ReadonlyArray<{ index: number; row: readonly string[] }>,
+  columns: number,
+  sizes: readonly number[],
+  fontSize: number,
+  lineHeight: number,
+  maxScanChars: number,
+): { measured: Map<number, CachedRowHeight>; remaining: boolean } {
+  const measured = new Map<number, CachedRowHeight>();
+  const firstPassEntries: Array<{ index: number; column: number; text: string }> = [];
+  const overflowRows: Array<{ index: number; candidates: RowCellCandidate[] }> = [];
+  let scannedChars = 0;
+  let remaining = false;
+  for (const { index, row } of rows) {
+    if (measured.size > 0 && scannedChars >= maxScanChars) {
+      remaining = true;
+      break;
+    }
+    const collected = collectRowHeightCandidates(row, columns, sizes, fontSize);
+    scannedChars += collected.scannedChars;
+    measured.set(index, { row, height: BASE_ROW_HEIGHT });
+    const firstBatchCount = Math.min(collected.candidates.length, MAX_MEASURED_CELLS_PER_ROW);
+    for (let candidateIndex = 0; candidateIndex < firstBatchCount; candidateIndex++) {
+      const candidate = collected.candidates[candidateIndex]!;
+      firstPassEntries.push({ index, column: candidate.column, text: candidate.text });
+    }
+    if (collected.candidates.length > MAX_MEASURED_CELLS_PER_ROW) {
+      overflowRows.push({ index, candidates: collected.candidates });
+    }
+  }
+  measureProbeEntries(probe, firstPassEntries, sizes, measured);
+  if (overflowRows.length > 0) {
+    const secondPassEntries: Array<{ index: number; column: number; text: string }> = [];
+    for (const { index, candidates } of overflowRows) {
+      const bestHeight = measured.get(index)?.height ?? BASE_ROW_HEIGHT;
+      const measuredLines = Math.max(
+        1,
+        Math.floor((bestHeight - CELL_VERTICAL_INSET + 0.5) / lineHeight),
+      );
+      for (
+        let candidateIndex = MAX_MEASURED_CELLS_PER_ROW;
+        candidateIndex < candidates.length;
+        candidateIndex++
+      ) {
+        const candidate = candidates[candidateIndex]!;
+        if (candidate.upperLines <= measuredLines) break;
+        secondPassEntries.push({ index, column: candidate.column, text: candidate.text });
+      }
+    }
+    measureProbeEntries(probe, secondPassEntries, sizes, measured);
+  }
+  return { measured, remaining };
+}
+
+function sameRowCells(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index++) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+}
+
+function sameRowHeightMap(
+  left: ReadonlyMap<number, number>,
+  right: ReadonlyMap<number, number>,
+): boolean {
+  if (left.size !== right.size) return false;
+  for (const [index, height] of left) {
+    if (right.get(index) !== height) return false;
+  }
+  return true;
+}
+
+function columnLabel(index: number): string {
+  let label = "";
+  for (let value = index + 1; value > 0; value = Math.floor((value - 1) / 26))
+    label = String.fromCharCode(65 + ((value - 1) % 26)) + label;
+  return label;
+}

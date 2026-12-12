@@ -19,6 +19,9 @@ export const PREVIEW_FAILURE_CODES = [
   "audioUnsupported",
   "audioLoadFailed",
   "videoUnplayable",
+  "textBinary",
+  "textLineTooLong",
+  "textTooManyRows",
 ] as const;
 
 export type PreviewFailureCode = (typeof PREVIEW_FAILURE_CODES)[number];

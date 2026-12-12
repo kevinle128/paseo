@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -64,6 +64,38 @@ describe("copyPreviewEngines", () => {
     expect(loader).toContain("?retry=");
     expect(loader).toContain("loaded[name] ??=");
     expect(loader).toContain("delete loaded[name]");
+  }, 120_000);
+
+  test("ships the large-text worker and hashes it into the folder name", async () => {
+    const { dir, version } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
+
+    expect(readFileSync(path.join(dir, "workers/large-text.js"), "utf8")).toContain(
+      "Ported from t3code (MIT)",
+    );
+    expect(readFileSync(path.join(outputRoot, "loader.js"), "utf8")).toContain(
+      "workers/large-text.js",
+    );
+    // The worker's header points at ../LICENSE.t3code, which is the version folder's own copy.
+    expect(existsSync(path.join(dir, "LICENSE.t3code"))).toBe(true);
+
+    const otherDir = await mkdtemp(path.join(os.tmpdir(), "preview-engines-copy-other-"));
+    try {
+      await symlink(
+        path.resolve(appDir, "../../node_modules"),
+        path.join(otherDir, "node_modules"),
+      );
+      const entry = path.join(otherDir, "other-worker.ts");
+      await writeFile(entry, 'self.postMessage("a different worker");\n');
+      const other = await copyPreviewEngines({
+        appDir: otherDir,
+        log: () => {},
+        workers: [{ name: "large-text", entry, licensePackages: [] }],
+      });
+
+      expect(other.version).not.toBe(version);
+    } finally {
+      await rm(otherDir, { recursive: true, force: true });
+    }
   }, 120_000);
 
   test("ships the files a preview loads and leaves out the editor-only parts", async () => {

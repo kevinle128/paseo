@@ -28,6 +28,18 @@ const COMPLETE_MARKER = ".complete";
 const OUTPUT_FOLDER = "preview-engines";
 const SOURCE_FILE_EXTENSIONS = new Set([".js", ".mjs"]);
 
+// Resolved from this script's folder, not from `appDir`: a test runs the copy with a temporary one.
+const SOURCE_DIR = path.resolve(__dirname, "../src");
+
+// Paseo's own preview workers. esbuild bundles each into `<version>/workers/<name>.js`.
+const PREVIEW_WORKERS = [
+  {
+    name: "large-text",
+    entry: path.join(SOURCE_DIR, "file-panels/preview/large-text/large-text.worker.ts"),
+    licensePackages: [],
+  },
+];
+
 const ENGINE_PACKAGES = ["@betteroffice/xlsx", "@betteroffice/docx", "@betteroffice/pptx"];
 const FONT_PACKAGES = [
   "@betteroffice/fonts",
@@ -100,7 +112,7 @@ function resolvePackages(appDir) {
   return packages;
 }
 
-function computeVersion(packages) {
+function computeVersion(packages, workerBundles) {
   const hash = createHash("sha256");
   // The copy layout and the rewrites live in this file, so editing it changes the folder name. A
   // folder served as immutable then never holds different bytes under the same path.
@@ -110,7 +122,36 @@ function computeVersion(packages) {
   )) {
     hash.update(`${name}@${version}\n`);
   }
+  // A changed worker source gives a new folder name, which the daemon serves as immutable.
+  for (const { name, text } of workerBundles) {
+    hash.update(`worker:${name}\n${text}\n`);
+  }
   return `v${hash.digest("hex").slice(0, 12)}`;
+}
+
+// esbuild is loaded here, not at the top, so the native-build skip never loads it.
+async function buildPreviewWorkers(workers) {
+  const { build } = await import("esbuild");
+  const bundles = [];
+  for (const { name, entry, licensePackages } of workers) {
+    const result = await build({
+      entryPoints: [entry],
+      bundle: true,
+      format: "esm",
+      platform: "browser",
+      target: ["chrome110", "safari16.4", "firefox115"],
+      minify: true,
+      legalComments: "eof",
+      write: false,
+      logLevel: "warning",
+    });
+    const output = result.outputFiles?.[0];
+    if (!output) {
+      throw new Error(`esbuild produced no output for the ${name} preview worker.`);
+    }
+    bundles.push({ name, text: output.text, licensePackages });
+  }
+  return bundles;
 }
 
 async function walkSourceFiles(dir) {
@@ -338,6 +379,7 @@ const LOADER_URLS = {
   pdfjsStandardFonts: "pdfjs/standard_fonts/",
   pdfjsWasm: "pdfjs/wasm/",
   sqljsScript: "sql-wasm.js",
+  largeTextWorker: "workers/large-text.js",
 };
 
 function sqljsUrlPath(file) {
@@ -462,9 +504,14 @@ function countFiles(dir) {
  * Copies the engines into `<appDir>/public/preview-engines/<version>/` and writes the loader.
  * Skips the copy when the version folder is already complete. Returns the version.
  */
-export async function copyPreviewEngines({ appDir = DEFAULT_APP_DIR, log = console.log } = {}) {
+export async function copyPreviewEngines({
+  appDir = DEFAULT_APP_DIR,
+  log = console.log,
+  workers = PREVIEW_WORKERS,
+} = {}) {
   const packages = resolvePackages(appDir);
-  const version = computeVersion(packages);
+  const workerBundles = await buildPreviewWorkers(workers);
+  const version = computeVersion(packages, workerBundles);
   const outputRoot = path.join(appDir, "public", OUTPUT_FOLDER);
   const versionDir = path.join(outputRoot, version);
   const base = `/${OUTPUT_FOLDER}/${version}`;
@@ -486,6 +533,21 @@ export async function copyPreviewEngines({ appDir = DEFAULT_APP_DIR, log = conso
       await copySqlJs(packages.get("sql.js"), path.join(workDir, "sqljs"));
 
       const stats = await rewriteEngineFiles({ versionDir: workDir, packages, base });
+      // A worker header ends with "See ../LICENSE.t3code", relative to `workers/`.
+      await cp(
+        path.join(SOURCE_DIR, "file-panels/preview/LICENSE.t3code"),
+        path.join(workDir, "LICENSE.t3code"),
+      );
+      // Written before the font-host scan, so the scan covers the workers too.
+      for (const { name, text, licensePackages } of workerBundles) {
+        await mkdir(path.join(workDir, "workers"), { recursive: true });
+        await writeFile(path.join(workDir, "workers", `${name}.js`), text);
+        for (const pkg of licensePackages) {
+          const target = path.join(workDir, "workers", "licenses", pkg);
+          await mkdir(target, { recursive: true });
+          await copyLicenseFiles(findPackageDir(pkg, appDir), target);
+        }
+      }
       await assertNoThirdPartyFontHosts(workDir);
       assertFilesExist(workDir);
       await writeFile(path.join(workDir, COMPLETE_MARKER), `${version}\n`);

@@ -72,6 +72,38 @@ describe("built-in file panels", () => {
     expect(resolution.associatedPanelId).toBeNull();
   });
 
+  it("opens .csv and .tsv with the Table panel alone, and ignores a remembered Source", () => {
+    expect(candidateIds(textFile("data.csv"))).toEqual(["builtin:table"]);
+    expect(candidateIds(textFile("export/REPORT.TSV"))).toEqual(["builtin:table"]);
+    const resolution = resolveFilePanel({
+      file: textFile("data.csv"),
+      candidates: builtins,
+      associations: { "ext:csv": "builtin:source" },
+    });
+    expect(resolution.panel?.id).toBe("builtin:table");
+    expect(candidateIds({ path: "data.csv", kind: "binary" })).toEqual([]);
+  });
+
+  it("still offers a plugin panel that claims csv, but opens Table by default", () => {
+    const csvPlugin: FilePanelCandidate = {
+      id: "plugin:sheets/grid",
+      builtin: false,
+      files: { extensions: ["csv"] },
+    };
+    const resolution = resolveFilePanel({
+      file: textFile("data.csv"),
+      candidates: filePanelCatalog([csvPlugin]),
+      associations: {},
+    });
+
+    expect(resolution.panel?.id).toBe("builtin:table");
+    expect(resolution.candidates.map((candidate) => candidate.id)).toEqual([
+      "builtin:table",
+      csvPlugin.id,
+    ]);
+    expect(asksForFilePanel(resolution.candidates)).toBe(true);
+  });
+
   it("has no Source for files that are not text", () => {
     expect(candidateIds({ path: "archive.zip", kind: "binary" })).toEqual([]);
   });
