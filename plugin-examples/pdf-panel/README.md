@@ -1,5 +1,8 @@
 # PDF file panel example
 
+Paseo opens a `.pdf` in its own PDF panel without any plugin. This example shows how a plugin builds
+the same panel; once installed it is offered beside **PDF — Paseo** the first time a `.pdf` opens.
+
 Requires Paseo 0.13.0 or later. Install this directory with
 `paseo plugin install /absolute/path/to/plugin-examples/pdf-panel`, then open a `.pdf` in Files.
 

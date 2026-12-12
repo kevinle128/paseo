@@ -139,6 +139,37 @@ async function expectMarkdownEditor(page: Page, text: string) {
   await expect(editor).toBeInViewport({ ratio: 1 });
 }
 
+test("a PDF opens in Paseo's own PDF panel with no plugin installed", async ({
+  page,
+}, testInfo) => {
+  const workspace = await seedWorkspace({
+    repoPrefix: "builtin-pdf-",
+    repo: { files: [{ path: "report.pdf", content: samplePdf() }] },
+  });
+  try {
+    await page.setViewportSize(WIDE);
+    await gotoWorkspace(page, workspace.workspaceId);
+    await openFileExplorer(page);
+    await openFile(page, "report.pdf");
+    // No plugin claims the file, so there is nothing to choose between.
+    await expect(page.getByText("Open .pdf files with", { exact: true })).toBeHidden();
+    await expect(page.getByText("Binary preview unavailable")).toHaveCount(0);
+    const frame = page.getByTitle("Document preview", { exact: true });
+    await expect(page.getByTestId("pdf-file-preview")).toBeVisible();
+    await expect(frame).toHaveAttribute("src", /^blob:/);
+    await expectPdfViewerReady(page);
+    await expect(
+      (await pdfViewer(page)).getByRole("textbox", { name: "Page number", exact: true }),
+    ).toHaveValue("1");
+    await captureWideAndCompact(page, testInfo, "builtin-pdf", async () => {
+      await expect(frame).toBeInViewport();
+      await expectPdfViewerReady(page);
+    });
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
 test("directory examples mount the PDF frame and write Markdown through the file handle", async ({
   page,
 }, testInfo) => {
@@ -176,6 +207,13 @@ test("directory examples mount the PDF frame and write Markdown through the file
     await approveClientPluginsInUi(page, ["pdf-panel", "markdown-panel"]);
     await openFileExplorer(page);
     await openFile(page, "report.pdf");
+    // Paseo's PDF panel is the default; the example plugin is the alternative beside it.
+    await expect(page.getByRole("radio", { name: "PDF — Paseo", exact: true })).toBeChecked();
+    await page.getByRole("radio", { name: "PDF — pdf-panel", exact: true }).click();
+    // Without this the picker asks again when the layout changes and the pane remounts.
+    await page.getByRole("checkbox", { name: "Don't ask me again", exact: true }).click();
+    await page.getByRole("button", { name: "Use", exact: true }).click();
+    await expect(page.getByTestId("pdf-panel")).toBeVisible();
     await expect(page.getByTitle("Document preview", { exact: true })).toHaveAttribute(
       "src",
       /^blob:/,

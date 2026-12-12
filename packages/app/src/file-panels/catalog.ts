@@ -19,6 +19,13 @@ const renderingPanels = [
     files: { extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg"] },
     fileKind: "image",
   },
+  {
+    // No fileKind: the daemon reports a PDF as binary, or as text when its bytes are all ASCII.
+    // The frame loads the file by URL and never reads its content, so either kind is fine.
+    id: "builtin:pdf",
+    builtin: true,
+    files: { extensions: ["pdf"] },
+  },
 ] as const satisfies readonly FilePanelCandidate[];
 
 /**
