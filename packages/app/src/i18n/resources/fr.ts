@@ -2548,6 +2548,7 @@ export const fr: TranslationResources = {
           video: "Vidéo",
           rtf: "Texte enrichi",
           source: "Source",
+          table: "Tableau",
         },
       },
       directoryMissing: "Répertoire de l’espace de travail introuvable.",
@@ -2587,6 +2588,9 @@ export const fr: TranslationResources = {
           rtfByteEscape: "Séquence d'échappement d'octet non valide dans le texte enrichi",
           rtfBinaryData: "Données binaires non valides dans le texte enrichi",
           rtfCodePage: "Cette page de codes du texte enrichi n'est pas prise en charge",
+          textBinary: "Ce fichier contient des données binaires.",
+          textLineTooLong: "Une ligne ou un enregistrement dépasse la limite d'aperçu de 1 Mo.",
+          textTooManyRows: "Les aperçus de texte prennent en charge jusqu'à 5 millions de lignes.",
         },
         document: {
           notice:
@@ -2601,6 +2605,23 @@ export const fr: TranslationResources = {
           pages: "{{count}} pages",
           pages_one: "{{count}} page",
           pages_other: "{{count}} pages",
+        },
+        table: {
+          rows: "{{formatted}} lignes",
+          rows_one: "{{formatted}} ligne",
+          rows_other: "{{formatted}} lignes",
+          columns: "{{formatted}} colonnes",
+          columns_one: "{{formatted}} colonne",
+          columns_other: "{{formatted}} colonnes",
+          lines: "{{formatted}} lignes",
+          lines_one: "{{formatted}} ligne",
+          lines_other: "{{formatted}} lignes",
+          columnsLimited:
+            "Affichage des 1 024 premières colonnes. Source affiche toutes les colonnes.",
+          empty: "Ce fichier est vide.",
+          zeroBytes: "0 octet",
+          limited:
+            "Tableau limité aux 100 premières lignes et 30 premières colonnes. Source affiche le reste.",
         },
         audio: {
           play: "Lecture",

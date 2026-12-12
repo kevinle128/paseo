@@ -66,13 +66,16 @@ describe("copyPreviewEngines", () => {
     expect(loader).toContain("delete loaded[name]");
   }, 120_000);
 
-  test("ships the rtf worker and hashes it into the folder name", async () => {
+  test("ships the preview workers and hashes them into the folder name", async () => {
     const { dir, version } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
 
-    expect(readFileSync(path.join(dir, "workers/rtf.js"), "utf8")).toContain(
-      "Ported from t3code (MIT)",
-    );
-    expect(readFileSync(path.join(outputRoot, "loader.js"), "utf8")).toContain("workers/rtf.js");
+    const loader = readFileSync(path.join(outputRoot, "loader.js"), "utf8");
+    for (const name of ["rtf", "large-text"]) {
+      expect(readFileSync(path.join(dir, `workers/${name}.js`), "utf8")).toContain(
+        "Ported from t3code (MIT)",
+      );
+      expect(loader).toContain(`workers/${name}.js`);
+    }
     // The worker's header points at ../LICENSE.t3code, which is the version folder's own copy.
     expect(existsSync(path.join(dir, "LICENSE.t3code"))).toBe(true);
 
@@ -87,7 +90,10 @@ describe("copyPreviewEngines", () => {
       const other = await copyPreviewEngines({
         appDir: otherDir,
         log: () => {},
-        workers: [{ name: "rtf", entry, licensePackages: [] }],
+        workers: [
+          { name: "rtf", entry, licensePackages: [] },
+          { name: "large-text", entry, licensePackages: [] },
+        ],
       });
 
       expect(other.version).not.toBe(version);

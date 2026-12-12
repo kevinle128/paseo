@@ -27,6 +27,9 @@ export const PREVIEW_FAILURE_CODES = [
   "rtfByteEscape",
   "rtfBinaryData",
   "rtfCodePage",
+  "textBinary",
+  "textLineTooLong",
+  "textTooManyRows",
 ] as const;
 
 export type PreviewFailureCode = (typeof PREVIEW_FAILURE_CODES)[number];

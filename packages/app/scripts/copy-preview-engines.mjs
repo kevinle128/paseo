@@ -38,6 +38,11 @@ const PREVIEW_WORKERS = [
     entry: path.join(SOURCE_DIR, "file-panels/preview/rtf/rtf.worker.ts"),
     licensePackages: [],
   },
+  {
+    name: "large-text",
+    entry: path.join(SOURCE_DIR, "file-panels/preview/large-text/large-text.worker.ts"),
+    licensePackages: [],
+  },
 ];
 
 const ENGINE_PACKAGES = ["@betteroffice/xlsx", "@betteroffice/docx", "@betteroffice/pptx"];
@@ -380,6 +385,7 @@ const LOADER_URLS = {
   pdfjsWasm: "pdfjs/wasm/",
   sqljsScript: "sql-wasm.js",
   rtfWorker: "workers/rtf.js",
+  largeTextWorker: "workers/large-text.js",
 };
 
 function sqljsUrlPath(file) {

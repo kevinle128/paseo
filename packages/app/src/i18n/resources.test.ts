@@ -883,7 +883,7 @@ describe("translation resources", () => {
     expect(en.panels.file.failedToLoadPreview).toBe("Failed to load file preview");
   });
 
-  it("shows document page counts in Russian and Arabic for every plural category", async () => {
+  it("shows document page and table row counts in Russian and Arabic for every plural category", async () => {
     const i18n = createInstance();
     await i18n.init({
       lng: "ru",
@@ -901,6 +901,16 @@ describe("translation resources", () => {
     );
     expect(pages("en", 1)).toBe("1 page");
     expect(pages("en", 3)).toBe("3 pages");
+
+    const rows = (lng: string, count: number) =>
+      i18n.t("panels.file.preview.table.rows", { lng, count, formatted: String(count) });
+
+    expect([0, 1, 2, 5, 21].map((count) => rows("ru", count))).toEqual(
+      [0, 1, 2, 5, 21].map((count) => `Строк: ${count}`),
+    );
+    expect([0, 1, 2, 3, 11, 100].map((count) => rows("ar", count))).toEqual(
+      [0, 1, 2, 3, 11, 100].map((count) => `الصفوف: ${count}`),
+    );
   });
 
   it("includes remaining local wrapper keys for the Batch 4W migration", () => {
