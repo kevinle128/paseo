@@ -20,6 +20,7 @@ import { openSettingsSection } from "../support/helpers/settings";
 
 const ASK_EVERY_TIME = "Ask every time";
 const SOURCE_OPTION = "Source — Paseo";
+const BUILTIN_PDF_OPTION = "PDF — Paseo";
 
 function markdownRow(page: Page) {
   return page.getByTestId("file-panel-settings-row-ext:md");
@@ -130,7 +131,7 @@ test("Settings > Chat & panes hides file panels when no plugin adds one", async 
   await capture(page, testInfo, "file-panel-settings-empty-compact");
 });
 
-test("Settings > Chat & panes offers Source in place of a panel no host has, and forgets it", async ({
+test("Settings > Chat & panes offers Paseo's panel in place of a panel no host has, and forgets it", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -144,9 +145,9 @@ test("Settings > Chat & panes offers Source in place of a panel no host has, and
   const dropdown = row.getByRole("button", { name: ".pdf: Not on a connected host" });
   await expect(dropdown).toBeEnabled({ timeout: 30_000 });
   await dropdown.click();
-  await expect(page.getByRole("menuitem", { name: SOURCE_OPTION })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: BUILTIN_PDF_OPTION })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("menuitem", { name: SOURCE_OPTION })).toBeHidden();
+  await expect(page.getByRole("menuitem", { name: BUILTIN_PDF_OPTION })).toBeHidden();
   await row.getByRole("button", { name: "Ask again for .pdf", exact: true }).click();
   await expect(page.getByTestId("file-panel-settings")).toHaveCount(0);
 });

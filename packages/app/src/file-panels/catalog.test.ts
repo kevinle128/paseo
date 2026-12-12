@@ -85,4 +85,28 @@ describe("built-in file panels", () => {
       ).toBeNull();
     },
   );
+
+  it.each(["binary", "text"] as const)(
+    "opens a PDF the daemon reports as %s with the PDF panel alone",
+    (kind) => {
+      for (const path of ["report.pdf", "docs/REPORT.PDF"]) {
+        expect(candidateIds({ path, kind })).toEqual(["builtin:pdf"]);
+      }
+    },
+  );
+
+  it("offers a plugin PDF panel beside the built-in one, with the built-in as the default", () => {
+    const pluginPdf: FilePanelCandidate = {
+      id: "plugin:pdf-panel/pdf",
+      builtin: false,
+      files: { extensions: ["pdf"] },
+    };
+    const candidates = filePanelCatalog([pluginPdf]);
+    const file: FilePanelFile = { path: "report.pdf", kind: "binary" };
+    expect(candidateIds(file, candidates)).toEqual(["builtin:pdf", pluginPdf.id]);
+    expect(panelId(file, candidates)).toBe("builtin:pdf");
+    expect(
+      resolveFilePanel({ file, candidates, associations: { "ext:pdf": pluginPdf.id } }).panel?.id,
+    ).toBe(pluginPdf.id);
+  });
 });

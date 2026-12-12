@@ -2646,7 +2646,7 @@ example implements these steps.
 
 A plugin panel is a candidate for every file its selector matches, text or binary. The built-in
 panels require the host's file kind: Markdown, HTML, and **Source** open text files; Image opens
-images. The Markdown and HTML panels each have a Preview and a Source view of the file, switched
+images. PDF opens `.pdf` files whatever kind the daemon reports, since it loads the file by URL. The Markdown and HTML panels each have a Preview and a Source view of the file, switched
 in their toolbar. **Source**, Paseo's editor, is the built-in panel for text files that no other
 built-in panel claims; it is never offered beside another built-in panel. Candidates are ordered:
 the built-in panel that claims the file, then plugin panels in host catalog order, then Source
@@ -2658,7 +2658,8 @@ association applies, Paseo asks once per tab open, over the panel it already ope
 one candidate never asks. With a Markdown plugin installed, the picker offers **Markdown — Paseo**
 and **Rich Markdown — markdown-panel**. A plugin that claims a text extension no built-in panel
 claims competes with Source, so its first open asks; a plugin that alone claims a binary file
-opens without asking.
+opens without asking. Paseo has its own PDF panel, so a plugin that claims `.pdf` is offered beside
+**PDF — Paseo** and asks on first open.
 
 **Don't ask me again** remembers the choice on this device for the extension. When a candidate
 matches an exact filename, the choice applies to that basename instead. An unavailable association
