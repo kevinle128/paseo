@@ -10,6 +10,7 @@ import { FileHtmlPreview } from "./html-preview";
 import { FilePanelLoading } from "./loading";
 import { FileMarkdownPreview } from "./markdown-preview";
 import { AudioPanel } from "./preview/audio/audio-panel";
+import { DocxFilePanel } from "./preview/office/docx-panel";
 import { VideoPanel } from "./preview/video/video-panel";
 import { TextFilePanel, type TextFilePreviewProps } from "./source/panel";
 import type { RenderingFilePanel, SourceFilePanel } from "./catalog";
@@ -90,6 +91,7 @@ const components = {
   "builtin:html": HtmlPanel,
   "builtin:image": ImagePanel,
   "builtin:pdf": PdfPanel,
+  "builtin:docx": DocxFilePanel,
   "builtin:audio": AudioPanel,
   "builtin:video": VideoPanel,
   "builtin:source": SourcePanel,

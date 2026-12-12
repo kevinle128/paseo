@@ -1,4 +1,4 @@
-import type { BrowserContext, Request, Route } from "playwright";
+import type { BrowserContext, Request, Response, Route } from "playwright";
 
 // Browser commands that record every request a browser test makes, workers included, and abort
 // the ones that leave the test origin. A page-level `performance` entry list cannot see requests
@@ -8,14 +8,19 @@ interface Recording {
   origin: string;
   sameOrigin: string[];
   external: string[];
+  failed: string[];
   isExternal: (url: URL) => boolean;
   onRequest: (request: Request) => void;
+  onRequestFailed: (request: Request) => void;
+  onResponse: (response: Response) => void;
   onRoute: (route: Route) => Promise<void>;
 }
 
 export interface RecordedRequests {
   sameOrigin: string[];
   external: string[];
+  /** Same-origin requests that failed, answered with an error status, or fell back to an HTML page. */
+  failed: string[];
 }
 
 const recordings = new WeakMap<BrowserContext, Recording>();
@@ -36,11 +41,26 @@ export const requestRecordingCommands = {
       origin,
       sameOrigin: [],
       external: [],
+      failed: [],
       // Playwright removes a route by matcher identity, so start and stop share this function.
       isExternal: (url) => isWebRequest(url.href) && url.origin !== origin,
       onRequest: (request) => {
         const url = request.url();
         if (isWebRequest(url) && new URL(url).origin === origin) recording.sameOrigin.push(url);
+      },
+      onRequestFailed: (request) => {
+        const url = request.url();
+        if (isWebRequest(url) && new URL(url).origin === origin) recording.failed.push(url);
+      },
+      onResponse: (response) => {
+        const url = response.url();
+        if (!isWebRequest(url) || new URL(url).origin !== origin) return;
+        const { pathname } = new URL(url);
+        // A dev server answers a missing script or WASM file with its HTML page and status 200.
+        const htmlFallback =
+          /\.(?:wasm|mjs|js)$/.test(pathname) &&
+          (response.headers()["content-type"] ?? "").includes("text/html");
+        if (response.status() >= 400 || htmlFallback) recording.failed.push(url);
       },
       onRoute: async (route) => {
         recording.external.push(route.request().url());
@@ -48,6 +68,8 @@ export const requestRecordingCommands = {
       },
     };
     context.on("request", recording.onRequest);
+    context.on("requestfailed", recording.onRequestFailed);
+    context.on("response", recording.onResponse);
     await context.route(recording.isExternal, recording.onRoute);
     recordings.set(context, recording);
   },
@@ -59,8 +81,14 @@ export const requestRecordingCommands = {
     }
     recordings.delete(context);
     context.off("request", recording.onRequest);
+    context.off("requestfailed", recording.onRequestFailed);
+    context.off("response", recording.onResponse);
     await context.unroute(recording.isExternal, recording.onRoute);
-    return { sameOrigin: recording.sameOrigin, external: recording.external };
+    return {
+      sameOrigin: recording.sameOrigin,
+      external: recording.external,
+      failed: recording.failed,
+    };
   },
 };
 

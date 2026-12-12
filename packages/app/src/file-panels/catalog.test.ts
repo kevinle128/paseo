@@ -155,6 +155,44 @@ describe("video panel", () => {
   });
 });
 
+describe("docx panel", () => {
+  it("is listed once, after the PDF panel and before the audio panel", () => {
+    const ids = builtins.map((candidate) => candidate.id);
+    expect(ids.filter((id) => id === "builtin:docx")).toHaveLength(1);
+    expect(ids.indexOf("builtin:docx")).toBe(ids.indexOf("builtin:pdf") + 1);
+    expect(ids.indexOf("builtin:docx")).toBeLessThan(ids.indexOf("builtin:audio"));
+  });
+
+  it("opens a binary .docx, in any case, with the Word panel alone", () => {
+    for (const path of ["report.docx", "docs/REPORT.DOCX"]) {
+      expect(candidateIds(binaryFile(path))).toEqual(["builtin:docx"]);
+      expect(panelId(binaryFile(path))).toBe("builtin:docx");
+    }
+  });
+
+  it("keeps an empty .docx that an old daemon reports as text on Source", () => {
+    expect(candidateIds(textFile("empty.docx"))).toEqual(["builtin:source"]);
+  });
+
+  it("offers a plugin Word panel after the built-in one and asks which to open", () => {
+    const pluginDocx: FilePanelCandidate = {
+      id: "plugin:word-panel/word",
+      builtin: false,
+      files: { extensions: ["docx"] },
+    };
+    const resolved = resolveFilePanel({
+      file: binaryFile("report.docx"),
+      candidates: filePanelCatalog([pluginDocx]),
+      associations: {},
+    });
+    expect(resolved.candidates.map((candidate) => candidate.id)).toEqual([
+      "builtin:docx",
+      pluginDocx.id,
+    ]);
+    expect(asksForFilePanel(resolved.candidates)).toBe(true);
+  });
+});
+
 describe("audio panel", () => {
   const extensions = ["mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "opus", "aiff", "weba"];
 

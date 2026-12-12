@@ -19,6 +19,8 @@ export interface PreviewEngineUrls {
   pdfjsStandardFonts: string;
   pdfjsWasm: string;
   sqljsScript: string;
+  officePrepareWorker: string;
+  wordDocumentWorker: string;
 }
 
 export interface PreviewEngineHost {

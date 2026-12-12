@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { sourceFilePanel } from "./catalog";
+import { docxPreviewPanel } from "./preview/docx/definition";
 import { resolveFilePanel, type FilePanelCandidate, type FilePanelFile } from "./resolve";
 
 const markdown: FilePanelCandidate = {
@@ -144,4 +146,22 @@ it("opens a binary PDF with its plugin by its selector alone", () => {
   expect(
     resolveFilePanel({ file: pdfFile, candidates: [markdown, pdf], associations: {} }).panel,
   ).toBe(pdf);
+});
+
+describe("Word files", () => {
+  it("opens a binary .docx with the Word panel", () => {
+    const candidates = [docxPreviewPanel.catalog, sourceFilePanel];
+    const docx: FilePanelFile = { path: "/workspace/report.DOCX", kind: "binary" };
+    expect(resolveFilePanel({ file: docx, candidates, associations: {} }).panel?.id).toBe(
+      "builtin:docx",
+    );
+  });
+
+  it("opens a .docx that an old daemon reports as text with Source", () => {
+    const candidates = [docxPreviewPanel.catalog, sourceFilePanel];
+    const empty: FilePanelFile = { path: "/workspace/empty.docx", kind: "text" };
+    expect(resolveFilePanel({ file: empty, candidates, associations: {} }).panel?.id).toBe(
+      "builtin:source",
+    );
+  });
 });

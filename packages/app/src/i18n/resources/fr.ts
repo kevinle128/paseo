@@ -2544,6 +2544,7 @@ export const fr: TranslationResources = {
           html: "HTML",
           image: "Image",
           pdf: "PDF",
+          docx: "Word",
           audio: "Audio",
           video: "Vidéo",
           source: "Source",
@@ -2558,6 +2559,25 @@ export const fr: TranslationResources = {
       failedToLoad: "Impossible de charger le fichier",
       notFound: "Fichier introuvable",
       failedToLoadPreview: "Impossible de charger l’aperçu du fichier",
+      office: {
+        page: "Page {{number}}",
+        slide: "Diapositive {{number}}",
+        pageCount: "{{count}} pages",
+        pageCount_one: "{{count}} page",
+        pageCount_other: "{{count}} pages",
+        pagesLoading: "{{count}}+ pages",
+        fitToWidth: "Ajuster à la largeur",
+        previewLimited:
+          "Aperçu limité. Enregistrez-le ou ouvrez-le dans une autre application pour lire le document complet.",
+        openElsewhere: "Enregistrez-le ou ouvrez-le dans une autre application.",
+        tooManyPages: "Aperçu limité à 1 000 pages.",
+        nativeUnavailable:
+          "Les documents {{format}} s’ouvrent dans une autre application sur cet appareil.",
+        openInAnotherApp: "Ouvrir dans une autre application",
+        saveUnavailable:
+          "Les documents {{format}} ne peuvent pas être affichés ici. Enregistrez une copie pour l’ouvrir.",
+        saveCopy: "Enregistrer une copie",
+      },
       preview: {
         loadAnyway: "Charger quand même",
         tryAgain: "Réessayer",
@@ -2577,6 +2597,54 @@ export const fr: TranslationResources = {
           audioUnsupported: "Ce format audio ne peut pas être lu ici",
           audioLoadFailed: "Impossible de charger l'audio",
           videoUnplayable: "Cette vidéo ne peut pas être lue sur cet appareil",
+          archiveTooManyEntries: "Cette archive contient plus de 2 048 entrées.",
+          archivePathTooLong: "Un chemin de l’archive est trop long pour l’aperçu.",
+          archiveExpandedTooLarge:
+            "L’archive décompressée dépasse la taille ou le taux de compression pris en charge par l’aperçu.",
+          encryptionUnsupported:
+            "Ce fichier utilise un chiffrement que l’aperçu ne peut pas ouvrir.",
+          zipUnreadable: "Ce n’est pas une archive ZIP lisible.",
+          zip64Unsupported: "Répertoire ZIP64 non pris en charge.",
+          zip64Damaged: "Ce répertoire ZIP64 est trop volumineux ou endommagé.",
+          zipDirectoryDamaged: "Ce répertoire ZIP est endommagé.",
+          officeInvalid: "Ce fichier est endommagé ou n’est pas un document Office valide.",
+          officeNotOpenXml: "Ce n’est pas un fichier Office Open XML valide.",
+          officeTooLargeExpanded: "Le document décompressé est trop volumineux pour un aperçu sûr.",
+          officeTooManyEntries: "Ce fichier contient trop d’entrées d’archive pour l’aperçu.",
+          officeXmlDeclarations: "Ce document contient des déclarations XML non prises en charge.",
+          wordXmlNesting: "Ce document Word contient une imbrication XML excessive.",
+          wordSectionMarkup: "Ce document Word contient trop de balisage de section.",
+          wordNoBody: "Ce document Word n’a pas de corps lisible.",
+          wordLimitedSectionMarkup:
+            "Aperçu limité : ce document Word contient trop de balisage de section.",
+          wordLimitedAliasedPart:
+            "Aperçu limité : ce document Word contient une partie de document avec alias.",
+          wordLimitedRelationship:
+            "Aperçu limité : ce document Word contient une relation de document non prise en charge.",
+          wordLimitedXmlNesting:
+            "Aperçu limité : ce document Word contient une imbrication XML excessive.",
+          wordLimitedArchivePaths:
+            "Aperçu limité : ce document Word contient des chemins d’archive non pris en charge.",
+          wordLimitedAuxiliaryMarkup:
+            "Aperçu limité : ce document Word contient trop de balisage auxiliaire.",
+          wordLimitedExpandedMarkup:
+            "Aperçu limité : ce document Word contient trop de balisage développé.",
+          wordFontsUnprepared: "Les polices du document n’ont pas pu être préparées",
+          wordNoPages: "Le document n’a produit aucune page",
+          workbookCellCoordinates: "Ce classeur contient des coordonnées de cellule non valides.",
+          workbookDimensions: "Ce classeur contient des dimensions de feuille non valides.",
+          workbookXmlNesting: "Ce classeur contient une imbrication XML excessive.",
+          workbookStructure: "Ce classeur contient une structure de feuille non valide.",
+          workbookRowCoordinates: "Ce classeur contient des coordonnées de ligne non valides.",
+          workbookTooManyRows: "Ce classeur dépasse la limite de l’aperçu : 250 000 lignes.",
+          workbookInconsistentRows: "Ce classeur contient des lignes de cellules incohérentes.",
+          workbookTooManyCells:
+            "Ce classeur dépasse la limite de l’aperçu : 2 millions de cellules ou 8 millions de positions de grille.",
+          workbookCellMetadata: "Ce classeur contient des métadonnées de cellule non valides.",
+          workbookNoData: "Ce classeur ne contient aucune donnée de feuille.",
+          workbookDuplicateStyles: "Ce classeur contient des blocs de feuille de style en double.",
+          workbookSheetCount: "Ce classeur contient des feuilles non valides ou trop nombreuses.",
+          workbookMissingSheet: "Il manque une feuille à ce classeur.",
         },
         audio: {
           play: "Lecture",

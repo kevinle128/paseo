@@ -2520,6 +2520,7 @@ export const viVN: TranslationResources = {
           html: "HTML",
           image: "Ảnh",
           pdf: "PDF",
+          docx: "Word",
           audio: "Âm thanh",
           video: "Video",
           source: "Mã nguồn",
@@ -2534,6 +2535,24 @@ export const viVN: TranslationResources = {
       failedToLoad: "Không thể tải tệp",
       notFound: "Không tìm thấy tệp",
       failedToLoadPreview: "Không thể tải bản xem trước tệp",
+      office: {
+        page: "Trang {{number}}",
+        slide: "Slide {{number}}",
+        pageCount: "{{count}} trang",
+        pageCount_one: "{{count}} trang",
+        pageCount_other: "{{count}} trang",
+        pagesLoading: "{{count}}+ trang",
+        fitToWidth: "Vừa chiều rộng",
+        previewLimited:
+          "Bản xem trước bị giới hạn. Hãy lưu tệp hoặc mở bằng ứng dụng khác để đọc toàn bộ tài liệu.",
+        openElsewhere: "Hãy lưu tệp hoặc mở bằng ứng dụng khác.",
+        tooManyPages: "Bản xem trước chỉ hiển thị tối đa 1.000 trang.",
+        nativeUnavailable: "Tài liệu {{format}} được mở bằng ứng dụng khác trên thiết bị này.",
+        openInAnotherApp: "Mở bằng ứng dụng khác",
+        saveUnavailable:
+          "Không thể hiển thị tài liệu {{format}} tại đây. Hãy lưu một bản sao để mở.",
+        saveCopy: "Lưu bản sao",
+      },
       preview: {
         loadAnyway: "Vẫn tải",
         tryAgain: "Thử lại",
@@ -2553,6 +2572,53 @@ export const viVN: TranslationResources = {
           audioUnsupported: "Không thể phát định dạng âm thanh này tại đây",
           audioLoadFailed: "Không thể tải âm thanh",
           videoUnplayable: "Không phát được video này trên thiết bị này",
+          archiveTooManyEntries: "Tệp nén này có hơn 2.048 mục.",
+          archivePathTooLong: "Một đường dẫn trong tệp nén quá dài để xem trước.",
+          archiveExpandedTooLarge:
+            "Tệp nén sau khi giải nén vượt quá kích thước hoặc tỷ lệ nén mà bản xem trước hỗ trợ.",
+          encryptionUnsupported: "Tệp này dùng kiểu mã hóa mà bản xem trước không mở được.",
+          zipUnreadable: "Đây không phải là tệp ZIP đọc được.",
+          zip64Unsupported: "Thư mục ZIP64 không được hỗ trợ.",
+          zip64Damaged: "Thư mục ZIP64 này quá lớn hoặc bị hỏng.",
+          zipDirectoryDamaged: "Thư mục ZIP này bị hỏng.",
+          officeInvalid: "Tệp này bị hỏng hoặc không phải là tài liệu Office hợp lệ.",
+          officeNotOpenXml: "Đây không phải là tệp Office Open XML hợp lệ.",
+          officeTooLargeExpanded: "Tài liệu sau khi giải nén quá lớn để xem trước an toàn.",
+          officeTooManyEntries: "Tệp này có quá nhiều mục nén để xem trước.",
+          officeXmlDeclarations: "Tài liệu này chứa khai báo XML không được hỗ trợ.",
+          wordXmlNesting: "Tài liệu Word này có XML lồng nhau quá sâu.",
+          wordSectionMarkup: "Tài liệu Word này có quá nhiều đánh dấu phần.",
+          wordNoBody: "Tài liệu Word này không có nội dung đọc được.",
+          wordLimitedSectionMarkup:
+            "Bản xem trước bị giới hạn: tài liệu Word này có quá nhiều đánh dấu phần.",
+          wordLimitedAliasedPart:
+            "Bản xem trước bị giới hạn: tài liệu Word này có một phần tài liệu dùng bí danh.",
+          wordLimitedRelationship:
+            "Bản xem trước bị giới hạn: tài liệu Word này có quan hệ tài liệu không được hỗ trợ.",
+          wordLimitedXmlNesting:
+            "Bản xem trước bị giới hạn: tài liệu Word này có XML lồng nhau quá sâu.",
+          wordLimitedArchivePaths:
+            "Bản xem trước bị giới hạn: tài liệu Word này có đường dẫn nén không được hỗ trợ.",
+          wordLimitedAuxiliaryMarkup:
+            "Bản xem trước bị giới hạn: tài liệu Word này có quá nhiều đánh dấu phụ trợ.",
+          wordLimitedExpandedMarkup:
+            "Bản xem trước bị giới hạn: tài liệu Word này có quá nhiều đánh dấu sau khi mở rộng.",
+          wordFontsUnprepared: "Không thể chuẩn bị phông chữ của tài liệu",
+          wordNoPages: "Tài liệu không tạo ra trang nào",
+          workbookCellCoordinates: "Sổ làm việc này có tọa độ ô không hợp lệ.",
+          workbookDimensions: "Sổ làm việc này có kích thước trang tính không hợp lệ.",
+          workbookXmlNesting: "Sổ làm việc này có XML lồng nhau quá sâu.",
+          workbookStructure: "Sổ làm việc này có cấu trúc trang tính không hợp lệ.",
+          workbookRowCoordinates: "Sổ làm việc này có tọa độ hàng không hợp lệ.",
+          workbookTooManyRows: "Sổ làm việc này vượt giới hạn xem trước: 250.000 hàng.",
+          workbookInconsistentRows: "Sổ làm việc này có các hàng ô không nhất quán.",
+          workbookTooManyCells:
+            "Sổ làm việc này vượt giới hạn xem trước: 2 triệu ô hoặc 8 triệu vị trí lưới.",
+          workbookCellMetadata: "Sổ làm việc này có siêu dữ liệu ô không hợp lệ.",
+          workbookNoData: "Sổ làm việc này không có dữ liệu trang tính.",
+          workbookDuplicateStyles: "Sổ làm việc này có các khối bảng định kiểu bị trùng.",
+          workbookSheetCount: "Sổ làm việc này có trang tính không hợp lệ hoặc quá nhiều.",
+          workbookMissingSheet: "Sổ làm việc này thiếu một trang tính.",
         },
         audio: {
           play: "Phát",

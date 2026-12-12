@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { PluginIcon } from "@getpaseo/plugin/client";
 import type { FilePanel } from "../panels";
 import { audioPreviewPanel } from "../preview/audio/definition";
+import { docxPreviewPanel } from "../preview/docx/definition";
 import { videoPreviewPanel } from "../preview/video/definition";
 import { parseFilePanelSelectorKey } from "../resolve";
 
@@ -10,6 +11,7 @@ const BUILTIN_PRESENTATION = {
   "builtin:html": { title: "html", icon: "FileCode" },
   "builtin:image": { title: "image", icon: "Image" },
   "builtin:pdf": { title: "pdf", icon: "FileText" },
+  "builtin:docx": docxPreviewPanel.presentation,
   "builtin:audio": audioPreviewPanel.presentation,
   "builtin:video": videoPreviewPanel.presentation,
   "builtin:source": { title: "source", icon: "Code" },

@@ -2514,6 +2514,7 @@ export const ja: TranslationResources = {
           html: "HTML",
           image: "画像",
           pdf: "PDF",
+          docx: "Word",
           audio: "オーディオ",
           video: "動画",
           source: "ソース",
@@ -2528,6 +2529,24 @@ export const ja: TranslationResources = {
       failedToLoad: "ファイルの読み込みに失敗しました",
       notFound: "ファイルが見つかりません",
       failedToLoadPreview: "ファイルプレビューの読み込みに失敗しました",
+      office: {
+        page: "{{number}} ページ",
+        slide: "スライド {{number}}",
+        pageCount: "{{count}} ページ",
+        pageCount_one: "{{count}} ページ",
+        pageCount_other: "{{count}} ページ",
+        pagesLoading: "{{count}}+ ページ",
+        fitToWidth: "幅に合わせる",
+        previewLimited:
+          "プレビューは制限されています。全文を読むには、保存するか別のアプリで開いてください。",
+        openElsewhere: "保存するか、別のアプリで開いてください。",
+        tooManyPages: "プレビューは 1,000 ページまでに制限されています。",
+        nativeUnavailable: "このデバイスでは、{{format}} ドキュメントは別のアプリで開きます。",
+        openInAnotherApp: "別のアプリで開く",
+        saveUnavailable:
+          "{{format}} ドキュメントはここでは表示できません。コピーを保存して開いてください。",
+        saveCopy: "コピーを保存",
+      },
       preview: {
         loadAnyway: "それでも読み込む",
         tryAgain: "再試行",
@@ -2547,6 +2566,55 @@ export const ja: TranslationResources = {
           audioUnsupported: "この音声形式はここでは再生できません",
           audioLoadFailed: "音声を読み込めません",
           videoUnplayable: "この動画はこのデバイスで再生できません",
+          archiveTooManyEntries: "このアーカイブには 2,048 を超えるエントリが含まれています。",
+          archivePathTooLong: "アーカイブ内のパスが長すぎてプレビューできません。",
+          archiveExpandedTooLarge:
+            "展開後のアーカイブが、プレビューで扱えるサイズまたは圧縮率の上限を超えています。",
+          encryptionUnsupported: "このファイルはプレビューで開けない暗号化方式を使用しています。",
+          zipUnreadable: "読み取れる ZIP アーカイブではありません。",
+          zip64Unsupported: "サポートされていない ZIP64 ディレクトリです。",
+          zip64Damaged: "この ZIP64 ディレクトリは大きすぎるか破損しています。",
+          zipDirectoryDamaged: "この ZIP ディレクトリは破損しています。",
+          officeInvalid: "このファイルは破損しているか、有効な Office ドキュメントではありません。",
+          officeNotOpenXml: "有効な Office Open XML ファイルではありません。",
+          officeTooLargeExpanded: "展開後のドキュメントが大きすぎて、安全にプレビューできません。",
+          officeTooManyEntries:
+            "このファイルにはアーカイブのエントリが多すぎてプレビューできません。",
+          officeXmlDeclarations:
+            "このドキュメントにはサポートされていない XML 宣言が含まれています。",
+          wordXmlNesting: "この Word ドキュメントは XML の入れ子が深すぎます。",
+          wordSectionMarkup: "この Word ドキュメントはセクションのマークアップが多すぎます。",
+          wordNoBody: "この Word ドキュメントには読み取れる本文がありません。",
+          wordLimitedSectionMarkup:
+            "プレビューは制限されています。この Word ドキュメントはセクションのマークアップが多すぎます。",
+          wordLimitedAliasedPart:
+            "プレビューは制限されています。この Word ドキュメントには別名を持つドキュメント部品があります。",
+          wordLimitedRelationship:
+            "プレビューは制限されています。この Word ドキュメントにはサポートされていないドキュメント関係があります。",
+          wordLimitedXmlNesting:
+            "プレビューは制限されています。この Word ドキュメントは XML の入れ子が深すぎます。",
+          wordLimitedArchivePaths:
+            "プレビューは制限されています。この Word ドキュメントにはサポートされていないアーカイブパスがあります。",
+          wordLimitedAuxiliaryMarkup:
+            "プレビューは制限されています。この Word ドキュメントは補助マークアップが多すぎます。",
+          wordLimitedExpandedMarkup:
+            "プレビューは制限されています。この Word ドキュメントは展開後のマークアップが多すぎます。",
+          wordFontsUnprepared: "ドキュメントのフォントを準備できませんでした",
+          wordNoPages: "ドキュメントからページが生成されませんでした",
+          workbookCellCoordinates: "このブックには無効なセル座標が含まれています。",
+          workbookDimensions: "このブックには無効なワークシートの範囲が含まれています。",
+          workbookXmlNesting: "このブックは XML の入れ子が深すぎます。",
+          workbookStructure: "このブックには無効なワークシート構造が含まれています。",
+          workbookRowCoordinates: "このブックには無効な行座標が含まれています。",
+          workbookTooManyRows: "このブックはプレビューの上限（250,000 行）を超えています。",
+          workbookInconsistentRows: "このブックにはセルの行に不整合があります。",
+          workbookTooManyCells:
+            "このブックはプレビューの上限（200 万セルまたは 800 万のグリッド位置）を超えています。",
+          workbookCellMetadata: "このブックには無効なセルのメタデータが含まれています。",
+          workbookNoData: "このブックにはワークシートのデータがありません。",
+          workbookDuplicateStyles: "このブックにはスタイルシートのブロックが重複しています。",
+          workbookSheetCount: "このブックのシートが無効か、多すぎます。",
+          workbookMissingSheet: "このブックにはワークシートがありません。",
         },
         audio: {
           play: "再生",

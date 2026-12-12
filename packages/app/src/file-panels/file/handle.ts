@@ -10,6 +10,7 @@ import {
   type PluginFileUrlOptions,
   type PluginFileWriteOptions,
 } from "@getpaseo/plugin/client";
+import { abortReason } from "./abort-reason";
 import type { FileVersion, FileWriteResult } from "@getpaseo/protocol/messages";
 import { decodeUtf8 } from "@/utils/decode-utf8";
 
@@ -577,13 +578,6 @@ export class FileHandle {
     this.snapshot = snapshot;
     for (const listener of this.listeners) listener();
   }
-}
-
-function abortReason(signal: AbortSignal): unknown {
-  if (signal.reason !== undefined) return signal.reason;
-  const error = new Error("The operation was aborted.");
-  error.name = "AbortError";
-  return error;
 }
 
 function versionKey(version: Version): string {

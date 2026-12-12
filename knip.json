@@ -35,6 +35,7 @@
         "src/**/*.test.{ts,tsx}",
         "src/**/*.e2e.{ts,tsx}",
         "src/**/*.native.{ts,tsx}",
+        "src/**/*.worker.ts",
         "e2e/**/*.{ts,tsx}",
         "playwright.config.{ts,js}",
         "vitest.config.{ts,js}",

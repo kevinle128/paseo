@@ -2529,6 +2529,7 @@ export const ptBR: TranslationResources = {
           html: "HTML",
           image: "Imagem",
           pdf: "PDF",
+          docx: "Word",
           audio: "Áudio",
           video: "Vídeo",
           source: "Fonte",
@@ -2543,6 +2544,25 @@ export const ptBR: TranslationResources = {
       failedToLoad: "Falha ao carregar arquivo",
       notFound: "Arquivo não encontrado",
       failedToLoadPreview: "Falha ao carregar prévia do arquivo",
+      office: {
+        page: "Página {{number}}",
+        slide: "Slide {{number}}",
+        pageCount: "{{count}} páginas",
+        pageCount_one: "{{count}} página",
+        pageCount_other: "{{count}} páginas",
+        pagesLoading: "{{count}}+ páginas",
+        fitToWidth: "Ajustar à largura",
+        previewLimited:
+          "Prévia limitada. Salve o arquivo ou abra-o em outro aplicativo para ler o documento completo.",
+        openElsewhere: "Salve o arquivo ou abra-o em outro aplicativo.",
+        tooManyPages: "Prévia limitada a 1.000 páginas.",
+        nativeUnavailable:
+          "Os documentos {{format}} são abertos em outro aplicativo neste dispositivo.",
+        openInAnotherApp: "Abrir em outro aplicativo",
+        saveUnavailable:
+          "Os documentos {{format}} não podem ser exibidos aqui. Salve uma cópia para abri-lo.",
+        saveCopy: "Salvar uma cópia",
+      },
       preview: {
         loadAnyway: "Carregar mesmo assim",
         tryAgain: "Tentar novamente",
@@ -2562,6 +2582,56 @@ export const ptBR: TranslationResources = {
           audioUnsupported: "Este formato de áudio não pode ser reproduzido aqui",
           audioLoadFailed: "Não foi possível carregar o áudio",
           videoUnplayable: "Este vídeo não pode ser reproduzido neste dispositivo",
+          archiveTooManyEntries: "Este arquivo compactado contém mais de 2.048 entradas.",
+          archivePathTooLong: "Um caminho do arquivo compactado é longo demais para a prévia.",
+          archiveExpandedTooLarge:
+            "O arquivo compactado expandido excede o tamanho ou a taxa de compressão aceitos pela prévia.",
+          encryptionUnsupported:
+            "Este arquivo usa uma criptografia que a prévia não consegue abrir.",
+          zipUnreadable: "Este não é um arquivo ZIP legível.",
+          zip64Unsupported: "Diretório ZIP64 não compatível.",
+          zip64Damaged: "Este diretório ZIP64 é grande demais ou está danificado.",
+          zipDirectoryDamaged: "Este diretório ZIP está danificado.",
+          officeInvalid: "Este arquivo está danificado ou não é um documento do Office válido.",
+          officeNotOpenXml: "Este não é um arquivo Office Open XML válido.",
+          officeTooLargeExpanded: "O documento expandido é grande demais para uma prévia segura.",
+          officeTooManyEntries: "Este arquivo contém entradas demais para a prévia.",
+          officeXmlDeclarations: "Este documento contém declarações XML não compatíveis.",
+          wordXmlNesting: "Este documento do Word tem aninhamento XML excessivo.",
+          wordSectionMarkup: "Este documento do Word tem marcação de seção demais.",
+          wordNoBody: "Este documento do Word não tem um corpo legível.",
+          wordLimitedSectionMarkup:
+            "Prévia limitada: este documento do Word tem marcação de seção demais.",
+          wordLimitedAliasedPart:
+            "Prévia limitada: este documento do Word tem uma parte de documento com alias.",
+          wordLimitedRelationship:
+            "Prévia limitada: este documento do Word tem uma relação de documento não compatível.",
+          wordLimitedXmlNesting:
+            "Prévia limitada: este documento do Word tem aninhamento XML excessivo.",
+          wordLimitedArchivePaths:
+            "Prévia limitada: este documento do Word tem caminhos de arquivo não compatíveis.",
+          wordLimitedAuxiliaryMarkup:
+            "Prévia limitada: este documento do Word tem marcação auxiliar demais.",
+          wordLimitedExpandedMarkup:
+            "Prévia limitada: este documento do Word tem marcação expandida demais.",
+          wordFontsUnprepared: "Não foi possível preparar as fontes do documento",
+          wordNoPages: "O documento não gerou páginas",
+          workbookCellCoordinates: "Esta pasta de trabalho contém coordenadas de célula inválidas.",
+          workbookDimensions: "Esta pasta de trabalho contém dimensões de planilha inválidas.",
+          workbookXmlNesting: "Esta pasta de trabalho contém aninhamento XML excessivo.",
+          workbookStructure: "Esta pasta de trabalho contém uma estrutura de planilha inválida.",
+          workbookRowCoordinates: "Esta pasta de trabalho contém coordenadas de linha inválidas.",
+          workbookTooManyRows: "Esta pasta de trabalho excede o limite da prévia: 250.000 linhas.",
+          workbookInconsistentRows:
+            "Esta pasta de trabalho contém linhas de células inconsistentes.",
+          workbookTooManyCells:
+            "Esta pasta de trabalho excede o limite da prévia: 2 milhões de células ou 8 milhões de posições de grade.",
+          workbookCellMetadata: "Esta pasta de trabalho contém metadados de célula inválidos.",
+          workbookNoData: "Esta pasta de trabalho não tem dados de planilha.",
+          workbookDuplicateStyles:
+            "Esta pasta de trabalho contém blocos de folha de estilos duplicados.",
+          workbookSheetCount: "Esta pasta de trabalho tem planilhas inválidas ou em excesso.",
+          workbookMissingSheet: "Falta uma planilha nesta pasta de trabalho.",
         },
         audio: {
           play: "Reproduzir",

@@ -2529,6 +2529,7 @@ export const ru: TranslationResources = {
           html: "HTML",
           image: "Изображение",
           pdf: "PDF",
+          docx: "Word",
           audio: "Аудио",
           video: "Видео",
           source: "Исходный текст",
@@ -2543,6 +2544,27 @@ export const ru: TranslationResources = {
       failedToLoad: "Не удалось загрузить файл",
       notFound: "Файл не найден",
       failedToLoadPreview: "Не удалось загрузить предварительный просмотр файла.",
+      office: {
+        page: "Страница {{number}}",
+        slide: "Слайд {{number}}",
+        pageCount: "Страниц: {{count}}",
+        pageCount_one: "Страниц: {{count}}",
+        pageCount_few: "Страниц: {{count}}",
+        pageCount_many: "Страниц: {{count}}",
+        pageCount_other: "Страниц: {{count}}",
+        pagesLoading: "Страниц: {{count}}+",
+        fitToWidth: "По ширине",
+        previewLimited:
+          "Предварительный просмотр ограничен. Сохраните файл или откройте его в другом приложении, чтобы прочитать документ целиком.",
+        openElsewhere: "Сохраните файл или откройте его в другом приложении.",
+        tooManyPages: "Предварительный просмотр ограничен 1000 страниц.",
+        nativeUnavailable:
+          "Документы {{format}} открываются в другом приложении на этом устройстве.",
+        openInAnotherApp: "Открыть в другом приложении",
+        saveUnavailable:
+          "Документы {{format}} нельзя показать здесь. Сохраните копию, чтобы открыть её.",
+        saveCopy: "Сохранить копию",
+      },
       preview: {
         loadAnyway: "Всё равно загрузить",
         tryAgain: "Повторить",
@@ -2562,6 +2584,55 @@ export const ru: TranslationResources = {
           audioUnsupported: "Этот аудиоформат нельзя воспроизвести здесь",
           audioLoadFailed: "Не удалось загрузить аудио",
           videoUnplayable: "Это видео нельзя воспроизвести на этом устройстве",
+          archiveTooManyEntries: "В этом архиве больше 2048 элементов.",
+          archivePathTooLong: "Путь в архиве слишком длинный для предварительного просмотра.",
+          archiveExpandedTooLarge:
+            "Распакованный архив превышает допустимый для просмотра размер или степень сжатия.",
+          encryptionUnsupported:
+            "Файл зашифрован способом, который предварительный просмотр не может открыть.",
+          zipUnreadable: "Это не читаемый ZIP-архив.",
+          zip64Unsupported: "Каталог ZIP64 не поддерживается.",
+          zip64Damaged: "Каталог ZIP64 слишком большой или повреждён.",
+          zipDirectoryDamaged: "Каталог ZIP повреждён.",
+          officeInvalid: "Файл повреждён или не является допустимым документом Office.",
+          officeNotOpenXml: "Это не допустимый файл Office Open XML.",
+          officeTooLargeExpanded:
+            "Распакованный документ слишком велик для безопасного предварительного просмотра.",
+          officeTooManyEntries: "В файле слишком много элементов архива для просмотра.",
+          officeXmlDeclarations: "Документ содержит неподдерживаемые объявления XML.",
+          wordXmlNesting: "В этом документе Word слишком глубокая вложенность XML.",
+          wordSectionMarkup: "В этом документе Word слишком много разметки разделов.",
+          wordNoBody: "В этом документе Word нет читаемого основного текста.",
+          wordLimitedSectionMarkup:
+            "Просмотр ограничен: в этом документе Word слишком много разметки разделов.",
+          wordLimitedAliasedPart:
+            "Просмотр ограничен: в этом документе Word есть часть документа с псевдонимом.",
+          wordLimitedRelationship:
+            "Просмотр ограничен: в этом документе Word есть неподдерживаемая связь между частями.",
+          wordLimitedXmlNesting:
+            "Просмотр ограничен: в этом документе Word слишком глубокая вложенность XML.",
+          wordLimitedArchivePaths:
+            "Просмотр ограничен: в этом документе Word есть неподдерживаемые пути архива.",
+          wordLimitedAuxiliaryMarkup:
+            "Просмотр ограничен: в этом документе Word слишком много вспомогательной разметки.",
+          wordLimitedExpandedMarkup:
+            "Просмотр ограничен: в этом документе Word слишком много развёрнутой разметки.",
+          wordFontsUnprepared: "Не удалось подготовить шрифты документа",
+          wordNoPages: "Документ не создал ни одной страницы",
+          workbookCellCoordinates: "В этой книге есть недопустимые координаты ячеек.",
+          workbookDimensions: "В этой книге есть недопустимые размеры листа.",
+          workbookXmlNesting: "В этой книге слишком глубокая вложенность XML.",
+          workbookStructure: "В этой книге есть недопустимая структура листа.",
+          workbookRowCoordinates: "В этой книге есть недопустимые координаты строк.",
+          workbookTooManyRows: "Эта книга превышает предел просмотра: 250 000 строк.",
+          workbookInconsistentRows: "В этой книге есть несогласованные строки ячеек.",
+          workbookTooManyCells:
+            "Эта книга превышает предел просмотра: 2 миллиона ячеек или 8 миллионов позиций сетки.",
+          workbookCellMetadata: "В этой книге есть недопустимые метаданные ячеек.",
+          workbookNoData: "В этой книге нет данных листов.",
+          workbookDuplicateStyles: "В этой книге есть повторяющиеся блоки таблицы стилей.",
+          workbookSheetCount: "В этой книге недопустимые листы или их слишком много.",
+          workbookMissingSheet: "В этой книге отсутствует лист.",
         },
         audio: {
           play: "Воспроизвести",

@@ -2547,6 +2547,7 @@ export const es: TranslationResources = {
           html: "HTML",
           image: "Imagen",
           pdf: "PDF",
+          docx: "Word",
           audio: "Audio",
           video: "Vídeo",
           source: "Código fuente",
@@ -2561,6 +2562,25 @@ export const es: TranslationResources = {
       failedToLoad: "No se pudo cargar el archivo",
       notFound: "No se encontró el archivo",
       failedToLoadPreview: "No se pudo cargar la vista previa del archivo",
+      office: {
+        page: "Página {{number}}",
+        slide: "Diapositiva {{number}}",
+        pageCount: "{{count}} páginas",
+        pageCount_one: "{{count}} página",
+        pageCount_other: "{{count}} páginas",
+        pagesLoading: "{{count}}+ páginas",
+        fitToWidth: "Ajustar al ancho",
+        previewLimited:
+          "Vista previa limitada. Guárdalo o ábrelo en otra aplicación para leer el documento completo.",
+        openElsewhere: "Guárdalo o ábrelo en otra aplicación.",
+        tooManyPages: "Vista previa limitada a 1000 páginas.",
+        nativeUnavailable:
+          "Los documentos {{format}} se abren en otra aplicación en este dispositivo.",
+        openInAnotherApp: "Abrir en otra aplicación",
+        saveUnavailable:
+          "Los documentos {{format}} no se pueden mostrar aquí. Guarda una copia para abrirlo.",
+        saveCopy: "Guardar una copia",
+      },
       preview: {
         loadAnyway: "Cargar de todos modos",
         tryAgain: "Reintentar",
@@ -2580,6 +2600,55 @@ export const es: TranslationResources = {
           audioUnsupported: "Este formato de audio no se puede reproducir aquí",
           audioLoadFailed: "No se pudo cargar el audio",
           videoUnplayable: "Este vídeo no se puede reproducir en este dispositivo",
+          archiveTooManyEntries: "Este archivo comprimido contiene más de 2048 entradas.",
+          archivePathTooLong:
+            "Una ruta del archivo comprimido es demasiado larga para la vista previa.",
+          archiveExpandedTooLarge:
+            "El archivo comprimido expandido supera el tamaño o la relación de compresión admitidos por la vista previa.",
+          encryptionUnsupported: "Este archivo usa un cifrado que la vista previa no puede abrir.",
+          zipUnreadable: "No es un archivo ZIP legible.",
+          zip64Unsupported: "Directorio ZIP64 no admitido.",
+          zip64Damaged: "Este directorio ZIP64 es demasiado grande o está dañado.",
+          zipDirectoryDamaged: "Este directorio ZIP está dañado.",
+          officeInvalid: "Este archivo está dañado o no es un documento de Office válido.",
+          officeNotOpenXml: "No es un archivo Office Open XML válido.",
+          officeTooLargeExpanded:
+            "El documento expandido es demasiado grande para una vista previa segura.",
+          officeTooManyEntries: "Este archivo contiene demasiadas entradas para la vista previa.",
+          officeXmlDeclarations: "Este documento contiene declaraciones XML no admitidas.",
+          wordXmlNesting: "Este documento de Word tiene un anidamiento XML excesivo.",
+          wordSectionMarkup: "Este documento de Word tiene demasiado marcado de sección.",
+          wordNoBody: "Este documento de Word no tiene un cuerpo legible.",
+          wordLimitedSectionMarkup:
+            "Vista previa limitada: este documento de Word tiene demasiado marcado de sección.",
+          wordLimitedAliasedPart:
+            "Vista previa limitada: este documento de Word tiene una parte con alias.",
+          wordLimitedRelationship:
+            "Vista previa limitada: este documento de Word tiene una relación no admitida.",
+          wordLimitedXmlNesting:
+            "Vista previa limitada: este documento de Word tiene un anidamiento XML excesivo.",
+          wordLimitedArchivePaths:
+            "Vista previa limitada: este documento de Word tiene rutas de archivo no admitidas.",
+          wordLimitedAuxiliaryMarkup:
+            "Vista previa limitada: este documento de Word tiene demasiado marcado auxiliar.",
+          wordLimitedExpandedMarkup:
+            "Vista previa limitada: este documento de Word tiene demasiado marcado expandido.",
+          wordFontsUnprepared: "No se pudieron preparar las fuentes del documento",
+          wordNoPages: "El documento no produjo páginas",
+          workbookCellCoordinates: "Este libro contiene coordenadas de celda no válidas.",
+          workbookDimensions: "Este libro contiene dimensiones de hoja no válidas.",
+          workbookXmlNesting: "Este libro contiene un anidamiento XML excesivo.",
+          workbookStructure: "Este libro contiene una estructura de hoja no válida.",
+          workbookRowCoordinates: "Este libro contiene coordenadas de fila no válidas.",
+          workbookTooManyRows: "Este libro supera el límite de la vista previa: 250 000 filas.",
+          workbookInconsistentRows: "Este libro contiene filas de celdas incoherentes.",
+          workbookTooManyCells:
+            "Este libro supera el límite de la vista previa: 2 millones de celdas u 8 millones de posiciones de cuadrícula.",
+          workbookCellMetadata: "Este libro contiene metadatos de celda no válidos.",
+          workbookNoData: "Este libro no tiene datos de hoja.",
+          workbookDuplicateStyles: "Este libro contiene bloques de hoja de estilos duplicados.",
+          workbookSheetCount: "Este libro tiene hojas no válidas o demasiadas.",
+          workbookMissingSheet: "A este libro le falta una hoja.",
         },
         audio: {
           play: "Reproducir",

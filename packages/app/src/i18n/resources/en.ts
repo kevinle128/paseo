@@ -2519,6 +2519,7 @@ export const en = {
           html: "HTML",
           image: "Image",
           pdf: "PDF",
+          docx: "Word",
           audio: "Audio",
           video: "Video",
           source: "Source",
@@ -2533,6 +2534,23 @@ export const en = {
       failedToLoad: "Failed to load file",
       notFound: "File not found",
       failedToLoadPreview: "Failed to load file preview",
+      office: {
+        page: "Page {{number}}",
+        slide: "Slide {{number}}",
+        pageCount: "{{count}} pages",
+        pageCount_one: "{{count}} page",
+        pageCount_other: "{{count}} pages",
+        pagesLoading: "{{count}}+ pages",
+        fitToWidth: "Fit to width",
+        previewLimited:
+          "Preview limited. Save it or open it in another app to read the full document.",
+        openElsewhere: "Save it or open it in another app.",
+        tooManyPages: "Preview limited to 1,000 pages.",
+        nativeUnavailable: "{{format}} documents open in another app on this device.",
+        openInAnotherApp: "Open in another app",
+        saveUnavailable: "{{format}} documents cannot be shown here. Save a copy to open it.",
+        saveCopy: "Save a copy",
+      },
       preview: {
         loadAnyway: "Load anyway",
         tryAgain: "Try again",
@@ -2552,6 +2570,52 @@ export const en = {
           audioUnsupported: "This audio format can't be played here",
           audioLoadFailed: "Unable to load audio",
           videoUnplayable: "This video can't be played on this device",
+          archiveTooManyEntries: "This archive contains more than 2,048 entries.",
+          archivePathTooLong: "An archive path is too long to preview.",
+          archiveExpandedTooLarge:
+            "The expanded archive exceeds the preview size or compression ratio limit.",
+          encryptionUnsupported: "This file uses encryption that the preview cannot open.",
+          zipUnreadable: "This is not a readable ZIP archive.",
+          zip64Unsupported: "Unsupported ZIP64 directory.",
+          zip64Damaged: "This ZIP64 directory is too large or damaged.",
+          zipDirectoryDamaged: "This ZIP directory is damaged.",
+          officeInvalid: "This file is damaged or is not a valid Office document.",
+          officeNotOpenXml: "This is not a valid Office Open XML file.",
+          officeTooLargeExpanded: "The expanded document is too large to preview safely.",
+          officeTooManyEntries: "This file contains too many archive entries to preview.",
+          officeXmlDeclarations: "This document contains unsupported XML declarations.",
+          wordXmlNesting: "This Word document has excessive XML nesting.",
+          wordSectionMarkup: "This Word document has too much section markup.",
+          wordNoBody: "This Word document has no readable body.",
+          wordLimitedSectionMarkup:
+            "Preview limited: this Word document has too much section markup.",
+          wordLimitedAliasedPart:
+            "Preview limited: this Word document has an aliased document part.",
+          wordLimitedRelationship:
+            "Preview limited: this Word document has an unsupported document relationship.",
+          wordLimitedXmlNesting: "Preview limited: this Word document has excessive XML nesting.",
+          wordLimitedArchivePaths:
+            "Preview limited: this Word document has unsupported archive paths.",
+          wordLimitedAuxiliaryMarkup:
+            "Preview limited: this Word document has too much auxiliary markup.",
+          wordLimitedExpandedMarkup:
+            "Preview limited: this Word document has too much expanded markup.",
+          wordFontsUnprepared: "The document's fonts could not be prepared",
+          wordNoPages: "The document produced no pages",
+          workbookCellCoordinates: "This workbook contains invalid cell coordinates.",
+          workbookDimensions: "This workbook contains invalid worksheet dimensions.",
+          workbookXmlNesting: "This workbook contains excessive XML nesting.",
+          workbookStructure: "This workbook contains invalid worksheet structure.",
+          workbookRowCoordinates: "This workbook contains invalid row coordinates.",
+          workbookTooManyRows: "This workbook exceeds the preview limit: 250,000 rows.",
+          workbookInconsistentRows: "This workbook contains inconsistent cell rows.",
+          workbookTooManyCells:
+            "This workbook exceeds the preview limit: 2 million cells or 8 million grid positions.",
+          workbookCellMetadata: "This workbook contains invalid cell metadata.",
+          workbookNoData: "This workbook has no worksheet data.",
+          workbookDuplicateStyles: "This workbook contains duplicate stylesheet blocks.",
+          workbookSheetCount: "This workbook has invalid or too many sheets.",
+          workbookMissingSheet: "This workbook has a missing worksheet.",
         },
         audio: {
           play: "Play",
@@ -4101,5 +4165,11 @@ export type TranslationResources = TranslationResourcesBase & {
       Partial<Record<DurationPluralKey, string>>;
     timing: TranslationResourcesBase["providerUsage"]["timing"] &
       Partial<Record<AgoPluralKey, string>>;
+  };
+  panels: TranslationResourcesBase["panels"] & {
+    file: TranslationResourcesBase["panels"]["file"] & {
+      office: TranslationResourcesBase["panels"]["file"]["office"] &
+        Partial<Record<`pageCount_${PluralCategory}`, string>>;
+    };
   };
 };
