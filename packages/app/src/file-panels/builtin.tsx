@@ -10,6 +10,7 @@ import { FileHtmlPreview } from "./html-preview";
 import { FilePanelLoading } from "./loading";
 import { FileMarkdownPreview } from "./markdown-preview";
 import { AudioPanel } from "./preview/audio/audio-panel";
+import { DelimitedTablePreview } from "./preview/delimited/table-preview";
 import { TEXT_DOCUMENT_PREVIEW_MAX_BYTES } from "./preview/limits";
 import { usePreviewReadCap } from "./preview/read-cap";
 import { RtfPreview } from "./preview/rtf/rtf-preview";
@@ -36,6 +37,11 @@ function HtmlPanel(props: BuiltinFilePanelProps) {
 function RtfPanel(props: BuiltinFilePanelProps) {
   const cap = usePreviewReadCap(props.file, TEXT_DOCUMENT_PREVIEW_MAX_BYTES, props.host.id);
   return <TextFilePanel {...props} preview={RtfPreview} readCap={RtfPreview ? cap : undefined} />;
+}
+
+/** CSV and TSV: the text file panel with the table as its Preview. */
+function TablePanel(props: BuiltinFilePanelProps) {
+  return <TextFilePanel {...props} preview={DelimitedTablePreview} />;
 }
 
 /** Shows Loading until the rendered Markdown has laid out once; later edits keep the content. */
@@ -102,6 +108,7 @@ const components = {
   "builtin:audio": AudioPanel,
   "builtin:video": VideoPanel,
   "builtin:rtf": RtfPanel,
+  "builtin:table": TablePanel,
   "builtin:source": SourcePanel,
 };
 

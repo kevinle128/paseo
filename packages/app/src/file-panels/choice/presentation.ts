@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { PluginIcon } from "@getpaseo/plugin/client";
 import type { FilePanel } from "../panels";
 import { audioPreviewPanel } from "../preview/audio/definition";
+import { tablePreviewPanel } from "../preview/delimited/definition";
 import { rtfPreviewPanel } from "../preview/rtf/definition";
 import { videoPreviewPanel } from "../preview/video/definition";
 import { parseFilePanelSelectorKey } from "../resolve";
@@ -14,6 +15,7 @@ const BUILTIN_PRESENTATION = {
   "builtin:audio": audioPreviewPanel.presentation,
   "builtin:video": videoPreviewPanel.presentation,
   "builtin:rtf": rtfPreviewPanel.presentation,
+  "builtin:table": tablePreviewPanel.presentation,
   "builtin:source": { title: "source", icon: "Code" },
 } as const;
 

@@ -2551,6 +2551,7 @@ export const es: TranslationResources = {
           video: "Vídeo",
           rtf: "Texto enriquecido",
           source: "Código fuente",
+          table: "Tabla",
         },
       },
       directoryMissing: "No se encontró el directorio de Workspace.",
@@ -2590,6 +2591,9 @@ export const es: TranslationResources = {
           rtfByteEscape: "Secuencia de escape de bytes no válida en texto enriquecido",
           rtfBinaryData: "Datos binarios no válidos en texto enriquecido",
           rtfCodePage: "Esta página de códigos de texto enriquecido no es compatible",
+          textBinary: "Este archivo contiene datos binarios.",
+          textLineTooLong: "Una línea o registro supera el límite de vista previa de 1 MB.",
+          textTooManyRows: "Las vistas previas de texto admiten hasta 5 millones de filas.",
         },
         document: {
           notice:
@@ -2604,6 +2608,23 @@ export const es: TranslationResources = {
           pages: "{{count}} páginas",
           pages_one: "{{count}} página",
           pages_other: "{{count}} páginas",
+        },
+        table: {
+          rows: "{{formatted}} filas",
+          rows_one: "{{formatted}} fila",
+          rows_other: "{{formatted}} filas",
+          columns: "{{formatted}} columnas",
+          columns_one: "{{formatted}} columna",
+          columns_other: "{{formatted}} columnas",
+          lines: "{{formatted}} líneas",
+          lines_one: "{{formatted}} línea",
+          lines_other: "{{formatted}} líneas",
+          columnsLimited:
+            "Se muestran las primeras 1024 columnas. Código fuente muestra todas las columnas.",
+          empty: "Este archivo está vacío.",
+          zeroBytes: "0 bytes",
+          limited:
+            "Tabla limitada a las primeras 100 filas y 30 columnas. Código fuente muestra el resto.",
         },
         audio: {
           play: "Reproducir",

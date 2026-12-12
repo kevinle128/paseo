@@ -2523,6 +2523,7 @@ export const en = {
           video: "Video",
           rtf: "Rich text",
           source: "Source",
+          table: "Table",
         },
       },
       directoryMissing: "Workspace directory not found.",
@@ -2561,6 +2562,9 @@ export const en = {
           rtfByteEscape: "Invalid rich text byte escape",
           rtfBinaryData: "Invalid rich text binary data",
           rtfCodePage: "This rich text code page is not supported",
+          textBinary: "This file contains binary data.",
+          textLineTooLong: "A line or record exceeds the 1 MB preview limit.",
+          textTooManyRows: "Text previews support up to 5 million rows.",
         },
         document: {
           notice: "Text and images. Layout and embedded objects may differ from the original.",
@@ -2574,6 +2578,21 @@ export const en = {
           pages: "{{count}} pages",
           pages_one: "{{count}} page",
           pages_other: "{{count}} pages",
+        },
+        table: {
+          rows: "{{formatted}} rows",
+          rows_one: "{{formatted}} row",
+          rows_other: "{{formatted}} rows",
+          columns: "{{formatted}} columns",
+          columns_one: "{{formatted}} column",
+          columns_other: "{{formatted}} columns",
+          lines: "{{formatted}} lines",
+          lines_one: "{{formatted}} line",
+          lines_other: "{{formatted}} lines",
+          columnsLimited: "Showing the first 1,024 columns. Source shows every column.",
+          empty: "This file is empty.",
+          zeroBytes: "0 bytes",
+          limited: "Table limited to the first 100 rows and 30 columns. Source shows the rest.",
         },
         audio: {
           play: "Play",
@@ -4117,6 +4136,8 @@ type AgoPluralKey = `${"daysAgo" | "hoursAgo" | "minutesAgo"}_${PluralCategory}`
 
 // i18next plural categories differ by locale, so locale catalogs may add the
 // explicit v4 suffixes they need while retaining the canonical fallback keys.
+type TableCountPluralKey = `${"rows" | "columns" | "lines"}_${PluralCategory}`;
+
 export type TranslationResources = TranslationResourcesBase & {
   providerUsage: TranslationResourcesBase["providerUsage"] & {
     duration: TranslationResourcesBase["providerUsage"]["duration"] &
@@ -4129,6 +4150,8 @@ export type TranslationResources = TranslationResourcesBase & {
       preview: TranslationResourcesBase["panels"]["file"]["preview"] & {
         document: TranslationResourcesBase["panels"]["file"]["preview"]["document"] &
           Partial<Record<`pages_${PluralCategory}`, string>>;
+        table: TranslationResourcesBase["panels"]["file"]["preview"]["table"] &
+          Partial<Record<TableCountPluralKey, string>>;
       };
     };
   };

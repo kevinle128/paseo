@@ -33,7 +33,7 @@ export interface PreviewFileRef {
 }
 
 /** MIME types that say "unknown": the file extension decides instead. */
-const GENERIC_MIME_TYPES: ReadonlySet<string> = new Set([
+export const GENERIC_MIME_TYPES: ReadonlySet<string> = new Set([
   "application/octet-stream",
   "binary/octet-stream",
   "application/unknown",
