@@ -42,9 +42,12 @@ export function ensurePreviewEngines(): Promise<PreviewEngineHost> {
   const src = loaderAttempt === 0 ? LOADER_URL : `${LOADER_URL}?retry=${loaderAttempt}`;
   // A module script whose evaluation throws still fires `load`, so a missing host is a failure too.
   hostPromise ??= addScript(src, "module")
-    .then(() => {
+    .then((script) => {
       const host = globalThis.__previewEngines;
-      if (!host) throw new Error(`${LOADER_URL} did not install the preview engine host.`);
+      if (!host) {
+        script.remove();
+        throw new Error(`${LOADER_URL} did not install the preview engine host.`);
+      }
       return host;
     })
     .catch((error: unknown) => {

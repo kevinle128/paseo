@@ -10,6 +10,7 @@ declare module "vitest/browser" {
     stopRequestRecording(): Promise<RecordedRequests>;
     blockRequests(fragment: string): Promise<void>;
     unblockRequests(): Promise<void>;
+    fulfillNextRequest(pathname: string, body: string): Promise<void>;
   }
 }
 
@@ -126,12 +127,26 @@ describe("preview engine assets", () => {
     return recorded;
   }
 
+  // Runs first: once a host is installed, later calls never fetch the loader again.
+  test("a loader that loads without installing the host fails and the next call retries", async () => {
+    await commands.fulfillNextRequest("/preview-engines/loader.js", "export {};");
+
+    await expect(ensurePreviewEngines()).rejects.toThrow("did not install the preview engine host");
+    expect(document.querySelectorAll('script[src^="/preview-engines/loader.js"]')).toHaveLength(0);
+
+    const host = await ensurePreviewEngines();
+    const { sameOrigin } = await stopRecording();
+
+    expect(host).toBe(globalThis.__previewEngines);
+    expect(sameOrigin.some((url) => url.endsWith("/preview-engines/loader.js?retry=1"))).toBe(true);
+  });
+
   test("the loader installs one host and a second call reuses it", async () => {
     const host = await ensurePreviewEngines();
 
     expect(host.base).toBe(`/preview-engines/${host.version}/`);
     expect(await ensurePreviewEngines()).toBe(host);
-    expect(document.querySelectorAll('script[src="/preview-engines/loader.js"]')).toHaveLength(1);
+    expect(document.querySelectorAll('script[src^="/preview-engines/loader.js"]')).toHaveLength(1);
     await expect(host.load("nope" as "xlsx")).rejects.toThrow("Unknown preview engine");
   });
 

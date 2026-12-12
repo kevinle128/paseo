@@ -92,3 +92,18 @@ export const requestBlockingCommands = {
     await context.unroute(blocking.matches, blocking.onRoute);
   },
 };
+
+/** Answers the next request for `pathname` (without a query) with `body` as JavaScript. */
+export const requestFulfillingCommands = {
+  async fulfillNextRequest(
+    { context }: { context: BrowserContext },
+    pathname: string,
+    body: string,
+  ): Promise<void> {
+    await context.route(
+      (url) => url.pathname === pathname && url.search === "",
+      (route) => route.fulfill({ status: 200, contentType: "text/javascript", body }),
+      { times: 1 },
+    );
+  },
+};

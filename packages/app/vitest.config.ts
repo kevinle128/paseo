@@ -6,6 +6,7 @@ import { transformSync } from "@babel/core";
 import { build } from "esbuild";
 import {
   requestBlockingCommands,
+  requestFulfillingCommands,
   requestRecordingCommands,
 } from "./test-stubs/browser-request-recording";
 
@@ -226,7 +227,11 @@ export default defineConfig({
             connectTimeout: 180_000,
             instances: [{ browser: "chromium" }],
             screenshotDirectory: ".vitest-screenshots",
-            commands: { ...requestRecordingCommands, ...requestBlockingCommands },
+            commands: {
+              ...requestRecordingCommands,
+              ...requestBlockingCommands,
+              ...requestFulfillingCommands,
+            },
           },
           globalSetup: [
             path.resolve(__dirname, "src/runtime/websocket-test-global-setup.ts"),
