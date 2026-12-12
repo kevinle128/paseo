@@ -436,7 +436,9 @@ export async function readExplorerFileRange({
     const afterHandle = await handle.stat({ bigint: true });
     let afterPath: BigIntStats;
     try {
-      afterPath = await fs.stat(filePath.resolvedPath, { bigint: true });
+      // lstat: the canonical path held no link when it was opened, so a link here is a
+      // replacement, and following it could report a file outside the workspace.
+      afterPath = await fs.lstat(filePath.resolvedPath, { bigint: true });
     } catch (error) {
       if (isMissingEntryError(error)) return { status: "not_found" };
       throw error;

@@ -261,6 +261,30 @@ describe.skipIf(isPlatform("win32"))("service POSIX-only", () => {
       }
     });
 
+    it("does not report an outside file that replaces the path with a link during the read", async () => {
+      const root = await rangeFixture();
+      const outside = await createTempDir("paseo-file-range-outside-");
+      try {
+        await writeFile(path.join(outside, "secret.bin"), "outside-secret-contents");
+        const result = await readExplorerFileRange({
+          root,
+          relativePath: "data.bin",
+          offset: 0,
+          length: 4,
+          afterRead: async () => {
+            await rm(path.join(root, "data.bin"));
+            await symlink(path.join(outside, "secret.bin"), path.join(root, "data.bin"));
+          },
+        });
+        expect(result.status).toBe("file_changed");
+        if (result.status !== "file_changed") throw new Error("unexpected");
+        expect(result.size).not.toBe("outside-secret-contents".length);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(outside, { recursive: true, force: true });
+      }
+    });
+
     it("returns not_found when the file is deleted during the read", async () => {
       const root = await rangeFixture();
       try {
