@@ -2533,6 +2533,7 @@ export const ru: TranslationResources = {
           odt: "Текст OpenDocument",
           pptx: "PowerPoint",
           odp: "Презентация OpenDocument",
+          xlsx: "Excel",
           audio: "Аудио",
           video: "Видео",
           rtf: "Форматированный текст",
@@ -2590,6 +2591,23 @@ export const ru: TranslationResources = {
         saveUnavailable:
           "Документы {{format}} нельзя показать здесь. Сохраните копию, чтобы открыть её.",
         saveCopy: "Сохранить копию",
+      },
+      spreadsheet: {
+        sheets: "Листы",
+        sheetCount: "Листов: {{count}}",
+        sheetCount_one: "Листов: {{count}}",
+        sheetCount_few: "Листов: {{count}}",
+        sheetCount_many: "Листов: {{count}}",
+        sheetCount_other: "Листов: {{count}}",
+        noVisibleSheets: "В этой книге нет видимых листов.",
+        sheetFailed: "Не удалось открыть этот лист.",
+        drawFailedScroll:
+          "Не удалось отрисовать эти ячейки. Попробуйте прокрутить к другой области.",
+        drawFailed: "Не удалось отрисовать эти ячейки.",
+        resizing: "Изменение размера предварительного просмотра...",
+        resizeFailed: "Не удалось изменить размер этой строки или столбца.",
+        copyTooMany: "Выберите менее 200 000 ячеек для копирования.",
+        copyFailed: "Не удалось скопировать выбранные ячейки.",
       },
       pdf: {
         pageCount: "Страница {{current}} из {{count}}",

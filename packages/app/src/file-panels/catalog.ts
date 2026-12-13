@@ -13,6 +13,7 @@ import { pptxPreviewPanel } from "./preview/pptx/definition";
 import { rtfPreviewPanel } from "./preview/rtf/definition";
 import { sqlitePreviewPanel } from "./preview/sqlite/definition";
 import { videoPreviewPanel } from "./preview/video/definition";
+import { xlsxPreviewPanel } from "./preview/xlsx/definition";
 import type { FilePanelCandidate } from "./resolve";
 
 const renderingPanels = [
@@ -40,6 +41,7 @@ const renderingPanels = [
   odtPreviewPanel.catalog,
   pptxPreviewPanel.catalog,
   odpPreviewPanel.catalog,
+  xlsxPreviewPanel.catalog,
   audioPreviewPanel.catalog,
   videoPreviewPanel.catalog,
   rtfPreviewPanel.catalog,

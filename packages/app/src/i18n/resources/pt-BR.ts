@@ -2533,6 +2533,7 @@ export const ptBR: TranslationResources = {
           odt: "Texto OpenDocument",
           pptx: "PowerPoint",
           odp: "Apresentação OpenDocument",
+          xlsx: "Excel",
           audio: "Áudio",
           video: "Vídeo",
           rtf: "Texto formatado",
@@ -2586,6 +2587,20 @@ export const ptBR: TranslationResources = {
         saveUnavailable:
           "Os documentos {{format}} não podem ser exibidos aqui. Salve uma cópia para abri-lo.",
         saveCopy: "Salvar uma cópia",
+      },
+      spreadsheet: {
+        sheets: "Planilhas",
+        sheetCount: "{{count}} planilhas",
+        sheetCount_one: "{{count}} planilha",
+        sheetCount_other: "{{count}} planilhas",
+        noVisibleSheets: "Esta pasta de trabalho não tem planilhas visíveis.",
+        sheetFailed: "Não foi possível abrir esta planilha.",
+        drawFailedScroll: "Não foi possível desenhar estas células. Tente rolar para outra área.",
+        drawFailed: "Não foi possível desenhar estas células.",
+        resizing: "Redimensionando a visualização...",
+        resizeFailed: "Não foi possível redimensionar esta linha ou coluna.",
+        copyTooMany: "Selecione menos de 200.000 células para copiar.",
+        copyFailed: "Não foi possível copiar as células selecionadas.",
       },
       pdf: {
         pageCount: "{{current}} / {{count}} páginas",

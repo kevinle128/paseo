@@ -3,7 +3,7 @@ import { isWeb } from "@/constants/platform";
 import { getDesktopHost } from "@/desktop/host";
 import { type ActionDeclined, useActionHandler, useActionRegistry } from "@/actions";
 import { hasActiveOverlay } from "@/keyboard";
-import { resolveKeyboardFocusScope } from "@/keyboard/focus-scope";
+import { ARROW_OWNING_CONTROL_SELECTOR, resolveKeyboardFocusScope } from "@/keyboard/focus-scope";
 import {
   focusWorkspaceCell,
   type ActiveWorkspaceSelection,
@@ -45,21 +45,13 @@ const ENTER_OWNING_CONTROL_SELECTOR = [
   '[role="checkbox"]',
   '[role="switch"]',
   '[role="slider"]',
+  // A spreadsheet preview moves its selection down with Enter.
+  '[role="grid"]',
 ].join(",");
 
-// Controls that move with the arrow keys themselves. Buttons, links and switches do not, so after
-// a click on a header button the arrows still move between cells.
-const ARROW_OWNING_CONTROL_SELECTOR = [
-  "input",
-  "select",
-  "textarea",
-  "[contenteditable]",
-  '[role="tab"]',
-  '[role="menuitem"]',
-  '[role="option"]',
-  '[role="radio"]',
-  '[role="slider"]',
-].join(",");
+// The global arrow selector skips `contenteditable="false"`, but the read-only source view renders
+// that way and still scrolls with the arrows, so the grid keeps every contenteditable element.
+const GRID_ARROW_OWNING_CONTROL_SELECTOR = `${ARROW_OWNING_CONTROL_SELECTOR},[contenteditable]`;
 
 const COMPOSER_SELECTOR = "[data-testid='message-input-root']";
 const TERMINAL_SELECTOR = "[data-testid='terminal-surface'], .xterm";
@@ -77,7 +69,8 @@ function isKeyFreeForGridNavigation(key: "arrow" | "enter"): boolean {
   if (!isWeb || typeof document === "undefined") {
     return false;
   }
-  const selector = key === "arrow" ? ARROW_OWNING_CONTROL_SELECTOR : ENTER_OWNING_CONTROL_SELECTOR;
+  const selector =
+    key === "arrow" ? GRID_ARROW_OWNING_CONTROL_SELECTOR : ENTER_OWNING_CONTROL_SELECTOR;
   const active = document.activeElement;
   return !(active instanceof Element) || !active.closest(selector);
 }

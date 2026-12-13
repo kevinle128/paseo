@@ -2518,6 +2518,7 @@ export const ja: TranslationResources = {
           odt: "OpenDocument テキスト",
           pptx: "PowerPoint",
           odp: "OpenDocument プレゼンテーション",
+          xlsx: "Excel",
           audio: "オーディオ",
           video: "動画",
           rtf: "リッチテキスト",
@@ -2571,6 +2572,21 @@ export const ja: TranslationResources = {
         saveUnavailable:
           "{{format}} ドキュメントはここでは表示できません。コピーを保存して開いてください。",
         saveCopy: "コピーを保存",
+      },
+      spreadsheet: {
+        sheets: "シート",
+        sheetCount: "{{count}} シート",
+        sheetCount_one: "{{count}} シート",
+        sheetCount_other: "{{count}} シート",
+        noVisibleSheets: "このブックには表示できるシートがありません。",
+        sheetFailed: "このシートを開けませんでした。",
+        drawFailedScroll:
+          "これらのセルを描画できませんでした。別の範囲までスクロールしてみてください。",
+        drawFailed: "これらのセルを描画できませんでした。",
+        resizing: "プレビューのサイズを変更しています...",
+        resizeFailed: "この行または列のサイズを変更できませんでした。",
+        copyTooMany: "コピーするセルは 200,000 個未満にしてください。",
+        copyFailed: "選択したセルをコピーできませんでした。",
       },
       pdf: {
         pageCount: "{{current}} / {{count}} ページ",

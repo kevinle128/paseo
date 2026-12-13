@@ -2524,6 +2524,7 @@ export const viVN: TranslationResources = {
           odt: "Văn bản OpenDocument",
           pptx: "PowerPoint",
           odp: "Bản trình chiếu OpenDocument",
+          xlsx: "Excel",
           audio: "Âm thanh",
           video: "Video",
           rtf: "Văn bản định dạng",
@@ -2576,6 +2577,20 @@ export const viVN: TranslationResources = {
         saveUnavailable:
           "Không thể hiển thị tài liệu {{format}} tại đây. Hãy lưu một bản sao để mở.",
         saveCopy: "Lưu bản sao",
+      },
+      spreadsheet: {
+        sheets: "Trang tính",
+        sheetCount: "{{count}} trang tính",
+        sheetCount_one: "{{count}} trang tính",
+        sheetCount_other: "{{count}} trang tính",
+        noVisibleSheets: "Sổ làm việc này không có trang tính nào hiển thị.",
+        sheetFailed: "Không thể mở trang tính này.",
+        drawFailedScroll: "Không thể vẽ các ô này. Hãy thử cuộn đến vùng khác.",
+        drawFailed: "Không thể vẽ các ô này.",
+        resizing: "Đang thay đổi kích thước bản xem trước...",
+        resizeFailed: "Không thể thay đổi kích thước hàng hoặc cột này.",
+        copyTooMany: "Hãy chọn ít hơn 200.000 ô để sao chép.",
+        copyFailed: "Không thể sao chép các ô đã chọn.",
       },
       pdf: {
         pageCount: "{{current}} / {{count}} trang",
