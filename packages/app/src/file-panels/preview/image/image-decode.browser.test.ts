@@ -298,6 +298,14 @@ it("unpremultiplies a stored WhiteIsZero sample before inverting it", async () =
   );
   expect(sixteen[3]).toBe(128);
   expect(sixteen[0]!).toBeLessThanOrEqual(2);
+
+  // Stored gray 64 at half opacity is stored straight gray 128, displayed as 255 - 128. A second
+  // unpremultiply would saturate the stored sample and display black instead.
+  const mid = await firstPixel(
+    await decodeImagePreview(grayAlphaTiff(64, 128, 1, { photometric: 0 }), "tiff", options),
+  );
+  expect(mid[3]).toBe(128);
+  expect(Math.abs(mid[0]! - 127)).toBeLessThanOrEqual(2);
 }, 60_000);
 
 it("unpremultiplies 16-bit associated alpha from the full-precision sample", async () => {
@@ -309,5 +317,57 @@ it("unpremultiplies 16-bit associated alpha from the full-precision sample", asy
     }),
   );
   expect(pixel[3]).toBe(32);
+  // A second unpremultiply would saturate at 255, so the value is bounded on both sides.
   expect(pixel[0]!).toBeGreaterThanOrEqual(132);
+  expect(pixel[0]!).toBeLessThanOrEqual(136);
+}, 60_000);
+
+/** A 1x1 8-bit RGB TIFF with one alpha sample whose ExtraSamples value is `extraSamples`. */
+function rgbaTiff(
+  [red, green, blue, alpha]: number[],
+  extraSamples: number,
+): Uint8Array<ArrayBuffer> {
+  const tags = [
+    [256, 3, 1, 1],
+    [257, 3, 1, 1],
+    [258, 3, 4, 0],
+    [259, 3, 1, 1],
+    [262, 3, 1, 2],
+    [273, 4, 1, 0],
+    [277, 3, 1, 4],
+    [278, 3, 1, 1],
+    [279, 4, 1, 4],
+    [338, 3, 1, extraSamples],
+  ];
+  const bitsOffset = 14 + tags.length * 12;
+  const data = bitsOffset + 8;
+  tags[2]![3] = bitsOffset;
+  tags[5]![3] = data;
+  const bytes = new ArrayBuffer(data + 4);
+  const view = new DataView(bytes);
+  view.setUint16(0, 0x4949);
+  view.setUint16(2, 42, true);
+  view.setUint32(4, 8, true);
+  view.setUint16(8, tags.length, true);
+  tags.forEach((tag, index) => setEntry(view, index, tag));
+  for (let sample = 0; sample < 4; sample++) view.setUint16(bitsOffset + sample * 2, 8, true);
+  [red, green, blue, alpha].forEach((value, sample) => view.setUint8(data + sample, value!));
+  return new Uint8Array(bytes);
+}
+
+it("unpremultiplies associated RGBA TIFF color once and keeps unassociated color as stored", async () => {
+  const options = { signal: SIGNAL, attempt: 0 };
+
+  const associated = await firstPixel(
+    await decodeImagePreview(rgbaTiff([32, 64, 16, 128], 1), "tiff", options),
+  );
+  expect(associated[3]).toBe(128);
+  expect(Math.abs(associated[0]! - 64)).toBeLessThanOrEqual(2);
+  expect(Math.abs(associated[1]! - 128)).toBeLessThanOrEqual(2);
+  expect(Math.abs(associated[2]! - 32)).toBeLessThanOrEqual(2);
+
+  const unassociated = await firstPixel(
+    await decodeImagePreview(rgbaTiff([32, 64, 16, 128], 2), "tiff", options),
+  );
+  expect(unassociated.slice(0, 4)).toEqual([32, 64, 16, 128]);
 }, 60_000);

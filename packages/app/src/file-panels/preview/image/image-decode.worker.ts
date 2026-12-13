@@ -231,35 +231,29 @@ function validateTiffFormat(metadata: TiffIfd) {
 }
 
 // Color is computed at the sample bit depth and only rounded to 8 bits when it is written.
-// Associated alpha (ExtraSamples 1) stores premultiplied color; ImageData takes straight alpha.
+// The tiff decoder already unpremultiplies associated alpha (ExtraSamples 1) at sample precision,
+// before it inverts WhiteIsZero samples, so the samples read here are straight color.
 function tiffRgba(image: TiffIfd) {
   const rgba = new Uint8ClampedArray(image.width * image.height * 4);
   const max = image.bitsPerSample === 16 ? 65535 : 255;
   const palette = image.palette;
   const alpha = image.alpha;
   // The tiff decoder inverts every WhiteIsZero sample, alpha included.
-  const whiteIsZero = image.type === 0;
-  const associated = alpha && image.associatedAlpha;
+  const invertAlpha = alpha && image.type === 0;
   for (let pixel = 0; pixel < image.width * image.height; pixel++) {
     const index = pixel * image.components;
     const value = alpha ? image.data[index + image.components - 1]! : max;
-    const opacity = (whiteIsZero && alpha ? max - value : value) / max;
-    // Dividing by the opacity unpremultiplies; opaque and unassociated pixels divide by 1.
-    const divisor = associated && opacity > 0 && opacity < 1 ? opacity : 1;
+    const opacity = (invertAlpha ? max - value : value) / max;
     const out = pixel * 4;
     if (palette) {
       const color = palette[image.data[index]!] ?? [0, 0, 0];
-      for (let channel = 0; channel < 3; channel++)
-        rgba[out + channel] = color[channel]! / divisor / 257;
+      for (let channel = 0; channel < 3; channel++) rgba[out + channel] = color[channel]! / 257;
     } else if (image.type === 2) {
-      const scale = 255 / max / divisor;
+      const scale = 255 / max;
       for (let channel = 0; channel < 3; channel++)
         rgba[out + channel] = image.data[index + channel]! * scale;
     } else {
-      // Unpremultiply the stored WhiteIsZero sample, then invert it for display.
-      const sample = image.data[index]!;
-      const gray = whiteIsZero ? max - (max - sample) / divisor : sample / divisor;
-      rgba.fill((gray * 255) / max, out, out + 3);
+      rgba.fill((image.data[index]! * 255) / max, out, out + 3);
     }
     rgba[out + 3] = opacity * 255;
   }
