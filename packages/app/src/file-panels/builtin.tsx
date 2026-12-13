@@ -25,6 +25,7 @@ import { DocxFilePanel } from "./preview/office/docx-panel";
 import { useFilePreviewDownload } from "./preview/use-file-preview-download";
 import { SqliteFilePanel } from "./preview/sqlite/sqlite-panel";
 import { PptxFilePanel } from "./preview/office/pptx-panel";
+import { XlsxFilePanel } from "./preview/office/xlsx-panel";
 import { VideoPanel } from "./preview/video/video-panel";
 import { TextFilePanel, type TextFilePreviewProps } from "./source/panel";
 import type { RenderingFilePanel, SourceFilePanel } from "./catalog";
@@ -128,6 +129,7 @@ const components = {
   "builtin:odt": OdtFilePanel,
   "builtin:pptx": PptxFilePanel,
   "builtin:odp": OdpFilePanel,
+  "builtin:xlsx": XlsxFilePanel,
   "builtin:audio": AudioPanel,
   "builtin:video": VideoPanel,
   "builtin:rtf": RtfPanel,

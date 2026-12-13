@@ -16,6 +16,7 @@ import { pptxPreviewPanel } from "../preview/pptx/definition";
 import { rtfPreviewPanel } from "../preview/rtf/definition";
 import { sqlitePreviewPanel } from "../preview/sqlite/definition";
 import { videoPreviewPanel } from "../preview/video/definition";
+import { xlsxPreviewPanel } from "../preview/xlsx/definition";
 import { parseFilePanelSelectorKey } from "../resolve";
 
 const BUILTIN_PRESENTATION = {
@@ -28,6 +29,7 @@ const BUILTIN_PRESENTATION = {
   "builtin:odt": odtPreviewPanel.presentation,
   "builtin:pptx": pptxPreviewPanel.presentation,
   "builtin:odp": odpPreviewPanel.presentation,
+  "builtin:xlsx": xlsxPreviewPanel.presentation,
   "builtin:audio": audioPreviewPanel.presentation,
   "builtin:video": videoPreviewPanel.presentation,
   "builtin:rtf": rtfPreviewPanel.presentation,

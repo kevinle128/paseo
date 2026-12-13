@@ -1,15 +1,15 @@
 # File previews
 
-Built-in panels that show a workspace file as something other than source text. Each format gets one section; [Large text](#large-text) covers plain text files that are too big for the Source view. The Rich text, Notebook, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, PowerPoint, OpenDocument text, OpenDocument presentation, PDF, Font, Image, SQLite and Archive panels open binary files and have no Source.
+Built-in panels that show a workspace file as something other than source text. Each format gets one section; [Large text](#large-text) covers plain text files that are too big for the Source view. The Rich text, Notebook, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, PowerPoint, Excel, OpenDocument text, OpenDocument presentation, PDF, Font, Image, SQLite and Archive panels open binary files and have no Source.
 
 ## Preview workers
 
-Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/notebook.js` for Jupyter notebooks, `workers/large-text.js` for CSV, TSV and large text, `workers/office-prepare.js` plus `workers/word-document.js` for Word, `workers/office-prepare.js` plus `workers/presentation.js` for PowerPoint, `workers/open-document.js` for OpenDocument text and presentations, `workers/image-decode.js` for HEIC, HEIF and TIFF, `workers/sqlite.js` for SQLite, and `workers/archive.js` for archives. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
+Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/notebook.js` for Jupyter notebooks, `workers/large-text.js` for CSV, TSV and large text, `workers/office-prepare.js` plus `workers/word-document.js` for Word, `workers/office-prepare.js` plus `workers/presentation.js` for PowerPoint, `workers/office-prepare.js` plus `workers/spreadsheet.js` for Excel, `workers/open-document.js` for OpenDocument text and presentations, `workers/image-decode.js` for HEIC, HEIF and TIFF, `workers/sqlite.js` for SQLite, and `workers/archive.js` for archives. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
 
 - **Licences.** A worker bundle carries the licence of every package it bundles under `workers/licenses/<pkg>/`. The build fails when a bundled package is not in the worker's `licensePackages` list, so a new dependency of a worker needs a line there. A package that ships no licence file gets its text from `packages/app/src/file-panels/preview/LICENSE.<pkg>` (now `LICENSE.saxes` and `LICENSE.nodable-entities`). Each worker entry carries a `/*! ... */` notice that survives minification and points at `LICENSE.t3code` or `LICENSE.opencode` in the version folder.
 - **Engine imports.** A worker never bundles an `@betteroffice/*` engine. `workerEngineImports` in the copy script maps each engine import to its copied file by relative URL (`../docx/...`): the engine finds its WASM with `new URL(..., import.meta.url)`, and a bundled copy would break that URL and load a second font package.
 
-The parsers, the CSV delimiter detector, the table, the page view, the Office shell, the Mermaid file guard and the image decoder are ported from t3code under its MIT licence; see `packages/app/src/file-panels/preview/LICENSE.t3code`.
+The parsers, the CSV delimiter detector, the table, the page view, the Office shell, the spreadsheet grid, the Mermaid file guard and the image decoder are ported from t3code under its MIT licence; see `packages/app/src/file-panels/preview/LICENSE.t3code`.
 
 ## Word (.docx)
 
@@ -77,6 +77,23 @@ The parsers, the CSV delimiter detector, the table, the page view, the Office sh
 - **What never renders.** Speaker notes, master pages, objects on a layer hidden on screen, shapes hidden on screen, links (the text stays), embedded objects, macros, animations and transitions. The same sanitiser, sandboxed frame (`sandbox=""`) and CSP of `default-src 'none'` as OpenDocument text apply, so nothing in a file runs or loads a URL.
 - **Failures.** Every failure view offers Download.
 - **Limits.** Text and images only: slide layout, positions, backgrounds, shapes and charts are not drawn. Hidden slides are shown.
+
+## Excel (.xlsx)
+
+`.xlsx` opens in the Excel panel (`builtin:xlsx`). `.xlsm`, `.xltx` and `.xls` are not previewed. The engine is `@betteroffice/xlsx` 0.6.1.
+
+| Platform      | Result                                                     |
+| ------------- | ---------------------------------------------------------- |
+| Web, Electron | Sheet grid with sheet tabs, cell selection, links and copy |
+| iOS, Android  | "Open in another app" through the share sheet              |
+| GPUI          | "Save a copy" through the Save dialog                      |
+
+- **Workers.** `office-prepare` bounds the archive and the cells of each sheet before the engine pads them, and reads the workbook's digit width and theme fonts; the "Preview limited" notice shows when it cut a sheet. `spreadsheet` opens the workbook with `@betteroffice/xlsx` and `@betteroffice/xlsx/headless`, recalculates it and paints frames of cells. The window keeps the selection, the headers and the scroll area.
+- **Reads.** The panel reads the bytes with a 50 MiB cap and Load anyway. The desktop app's own local daemon has no cap. Load anyway lifts the read cap only.
+- **What the grid does.** Sheet tabs (arrow keys, Home and End move between them), click, Shift click and drag selection, arrow keys with Ctrl or Cmd to jump, merged cells, hyperlinks to a URL (http, https and mailto only) or to a cell, and copy as tab-separated text up to 200,000 cells. Resizing a row or column is a preview change and never saved. The grid owns the arrow keys: `[role="grid"]` is one of the arrow-owning controls in `keyboard/focus-scope.ts`, so Ctrl or Cmd with an arrow moves the selection and not the pinned grid cell, and Cmd+Shift+Arrow extends it and does not move pane focus. Enter is the grid's too (`ENTER_OWNING_CONTROL_SELECTOR`).
+- **Failures.** Every failure view offers Download. A sheet that fails to open, or whose switch times out, fails alone: the notice "This sheet could not be opened." shows and a worker that timed out restarts on the sheet the reader was on, with the selection and scroll kept.
+- **Language.** A language change updates the sheet count in the details row and keeps the same worker.
+- **Limits.** The grid is read only and always light. A workbook with no visible sheet shows "This workbook has no visible sheets."
 
 ## PDF (.pdf)
 

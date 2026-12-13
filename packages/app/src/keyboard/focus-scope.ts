@@ -1,5 +1,32 @@
 import type { KeyboardFocusScope } from "./internal/key-event";
 
+// Controls that move a selection with modified arrows too, such as Shift or Cmd with an arrow.
+const SELECTION_CONTROLS = [
+  "input",
+  "select",
+  "textarea",
+  '[contenteditable]:not([contenteditable="false"])',
+  '[role="grid"]',
+];
+// Controls that move a roving focus with the plain arrows only.
+const ROVING_CONTROLS = [
+  '[role="tab"]',
+  '[role="menuitem"]',
+  '[role="option"]',
+  '[role="radio"]',
+  '[role="slider"]',
+];
+
+/**
+ * Controls that move with the arrow keys themselves, so a plain arrow pressed in one belongs to it.
+ * Buttons, links and switches do not, so after a click on a header button the arrows still move
+ * between pinned grid cells.
+ */
+export const ARROW_OWNING_CONTROL_SELECTOR = [...SELECTION_CONTROLS, ...ROVING_CONTROLS].join(",");
+
+/** The arrow-owning controls that a modified arrow belongs to as well. */
+const SELECTION_OWNING_CONTROL_SELECTOR = SELECTION_CONTROLS.join(",");
+
 function isElement(value: unknown): value is Element {
   return typeof Element !== "undefined" && value instanceof Element;
 }
@@ -31,8 +58,10 @@ function getFocusCandidateElements(target: EventTarget | null): Element[] {
 export function resolveKeyboardFocusScope(input: {
   target: EventTarget | null;
   commandCenterOpen: boolean;
+  /** The key pressed is an arrow: a control that moves a selection with it owns the key like a text field. */
+  arrowKey?: boolean;
 }): KeyboardFocusScope {
-  const { target, commandCenterOpen } = input;
+  const { target, commandCenterOpen, arrowKey = false } = input;
   const candidates = getFocusCandidateElements(target);
   if (candidates.length === 0) {
     return commandCenterOpen ? "command-center" : "other";
@@ -68,6 +97,9 @@ export function resolveKeyboardFocusScope(input: {
     candidates.some((element) => {
       const editable = element as HTMLElement;
       if (editable.isContentEditable) {
+        return true;
+      }
+      if (arrowKey && element.closest(SELECTION_OWNING_CONTROL_SELECTOR)) {
         return true;
       }
       const tag = element.tagName.toLowerCase();

@@ -3,7 +3,7 @@ import { isWeb } from "@/constants/platform";
 import { getDesktopHost } from "@/desktop/host";
 import { type ActionDeclined, useActionHandler, useActionRegistry } from "@/actions";
 import { hasActiveOverlay } from "@/keyboard";
-import { resolveKeyboardFocusScope } from "@/keyboard/focus-scope";
+import { ARROW_OWNING_CONTROL_SELECTOR, resolveKeyboardFocusScope } from "@/keyboard/focus-scope";
 import {
   focusWorkspaceCell,
   type ActiveWorkspaceSelection,
@@ -45,20 +45,8 @@ const ENTER_OWNING_CONTROL_SELECTOR = [
   '[role="checkbox"]',
   '[role="switch"]',
   '[role="slider"]',
-].join(",");
-
-// Controls that move with the arrow keys themselves. Buttons, links and switches do not, so after
-// a click on a header button the arrows still move between cells.
-const ARROW_OWNING_CONTROL_SELECTOR = [
-  "input",
-  "select",
-  "textarea",
-  "[contenteditable]",
-  '[role="tab"]',
-  '[role="menuitem"]',
-  '[role="option"]',
-  '[role="radio"]',
-  '[role="slider"]',
+  // A spreadsheet preview moves its selection down with Enter.
+  '[role="grid"]',
 ].join(",");
 
 const COMPOSER_SELECTOR = "[data-testid='message-input-root']";

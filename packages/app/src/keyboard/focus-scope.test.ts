@@ -20,7 +20,7 @@ class FakeElement extends FakeNode {
   }
 
   closest(selector: string): FakeElement | null {
-    if (this.selectors.has(selector)) {
+    if (selector.split(",").some((part) => this.selectors.has(part))) {
       return this;
     }
     return this.parentElement?.closest(selector) ?? null;
@@ -76,5 +76,33 @@ describe("resolveKeyboardFocusScope", () => {
       commandCenterOpen: false,
     });
     expect(scope).toBe("editable");
+  });
+
+  it("gives a sheet grid the arrow keys like a text field, and no other key", () => {
+    const grid = new FakeElement({ selectors: ['[role="grid"]'] });
+    expect(
+      resolveKeyboardFocusScope({
+        target: grid as unknown as EventTarget,
+        commandCenterOpen: false,
+        arrowKey: true,
+      }),
+    ).toBe("editable");
+    expect(
+      resolveKeyboardFocusScope({
+        target: grid as unknown as EventTarget,
+        commandCenterOpen: false,
+      }),
+    ).toBe("other");
+  });
+
+  it("keeps the arrow keys of a tab for the global bindings", () => {
+    const tab = new FakeElement({ selectors: ['[role="tab"]'] });
+    expect(
+      resolveKeyboardFocusScope({
+        target: tab as unknown as EventTarget,
+        commandCenterOpen: false,
+        arrowKey: true,
+      }),
+    ).toBe("other");
   });
 });

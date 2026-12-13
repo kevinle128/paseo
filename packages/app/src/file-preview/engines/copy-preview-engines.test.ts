@@ -99,6 +99,7 @@ describe("copyPreviewEngines", () => {
           "large-text",
           "office-prepare",
           "word-document",
+          "spreadsheet",
           "open-document",
           "image-decode",
           "sqlite",
@@ -161,6 +162,23 @@ describe("copyPreviewEngines", () => {
       "presentationWorker",
     );
     expect(existsSync(path.join(dir, "pptx/index.js"))).toBe(true);
+  }, 120_000);
+
+  test("builds the Excel worker against the copied engine files", async () => {
+    const { dir } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
+
+    const worker = readFileSync(path.join(dir, "workers/spreadsheet.js"), "utf8");
+    const loader = readFileSync(path.join(outputRoot, "loader.js"), "utf8");
+
+    const imports = [...worker.matchAll(/"(\.\.\/[^"]+)"/g)].map((match) => match[1]);
+    expect(imports).toContain("../xlsx/index.js");
+    expect(imports).toContain("../xlsx/headless.js");
+    expect(imports.some((url) => url.startsWith("../npm/@betteroffice/fonts@"))).toBe(true);
+    for (const url of imports) expect(existsSync(path.join(dir, "workers", url))).toBe(true);
+    expect(worker).not.toContain("node_modules");
+    expect(worker).toContain("Contains code ported from t3code (MIT). See ../LICENSE.t3code");
+    expect(worker).toContain("Contains code adapted from opencode (MIT)");
+    expect(loader).toContain("workers/spreadsheet.js");
   }, 120_000);
 
   test("ships the licence files the worker headers point at, and the licences of what they bundle", async () => {

@@ -21,6 +21,7 @@ export function attachDomKeyboardSource(handlers: KeyboardSourceHandlers): () =>
       focusScope: resolveKeyboardFocusScope({
         target: event.target,
         commandCenterOpen: handlers.commandCenterOpen(),
+        arrowKey: event.key.startsWith("Arrow"),
       }),
       captureFocusRestore() {
         const target = event.target instanceof Element ? event.target : null;

@@ -107,6 +107,11 @@ const PREVIEW_WORKERS = [
     licensePackages: ["zod"],
   },
   {
+    name: "spreadsheet",
+    entry: path.join(SOURCE_DIR, "file-panels/preview/office/spreadsheet.worker.ts"),
+    licensePackages: [],
+  },
+  {
     name: "open-document",
     entry: path.join(SOURCE_DIR, "file-panels/preview/open-document/open-document.worker.ts"),
     licensePackages: [
@@ -154,6 +159,8 @@ const PREVIEW_WORKERS = [
 function workerEngineImports(packages) {
   const fonts = `npm/@betteroffice/fonts@${packages.get("@betteroffice/fonts").version}/dist/index.js`;
   return {
+    "@betteroffice/xlsx": "xlsx/index.js",
+    "@betteroffice/xlsx/headless": "xlsx/headless.js",
     "@betteroffice/docx/editor": "docx/editor/index.mjs",
     "@betteroffice/docx/layout": "docx/layout/index.mjs",
     "@betteroffice/docx/layout/render": "docx/layout/render/index.mjs",
@@ -575,6 +582,7 @@ const LOADER_URLS = {
   largeTextWorker: "workers/large-text.js",
   officePrepareWorker: "workers/office-prepare.js",
   wordDocumentWorker: "workers/word-document.js",
+  spreadsheetWorker: "workers/spreadsheet.js",
   openDocumentWorker: "workers/open-document.js",
   imageDecodeWorker: "workers/image-decode.js",
   heicDecoder: "heic-to/heic-to.js",

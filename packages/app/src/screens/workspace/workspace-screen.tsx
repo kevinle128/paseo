@@ -2458,9 +2458,11 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
         const direction = parsePaneDirection(invocation.actionId);
         if (direction) {
           const adjacentPaneId = findAdjacentPane(workspaceLayout.root, focusedPane.id, direction);
-          if (adjacentPaneId) {
-            focusWorkspacePane(persistenceKey, adjacentPaneId);
+          // With no pane to move to the key keeps its meaning where focus is, such as extending a selection.
+          if (!adjacentPaneId) {
+            return DECLINED;
           }
+          focusWorkspacePane(persistenceKey, adjacentPaneId);
         }
         return;
       }

@@ -2548,6 +2548,7 @@ export const fr: TranslationResources = {
           odt: "Texte OpenDocument",
           pptx: "PowerPoint",
           odp: "Présentation OpenDocument",
+          xlsx: "Excel",
           audio: "Audio",
           video: "Vidéo",
           rtf: "Texte enrichi",
@@ -2602,6 +2603,21 @@ export const fr: TranslationResources = {
         saveUnavailable:
           "Les documents {{format}} ne peuvent pas être affichés ici. Enregistrez une copie pour l’ouvrir.",
         saveCopy: "Enregistrer une copie",
+      },
+      spreadsheet: {
+        sheets: "Feuilles",
+        sheetCount: "{{count}} feuilles",
+        sheetCount_one: "{{count}} feuille",
+        sheetCount_other: "{{count}} feuilles",
+        noVisibleSheets: "Ce classeur ne contient aucune feuille visible.",
+        sheetFailed: "Impossible d'ouvrir cette feuille.",
+        drawFailedScroll:
+          "Impossible de dessiner ces cellules. Essayez de faire défiler vers une autre zone.",
+        drawFailed: "Impossible de dessiner ces cellules.",
+        resizing: "Redimensionnement de l'aperçu...",
+        resizeFailed: "Impossible de redimensionner cette ligne ou cette colonne.",
+        copyTooMany: "Sélectionnez moins de 200 000 cellules à copier.",
+        copyFailed: "Impossible de copier les cellules sélectionnées.",
       },
       pdf: {
         pageCount: "{{current}} / {{count}} pages",

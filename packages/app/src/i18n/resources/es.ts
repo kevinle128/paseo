@@ -2551,6 +2551,7 @@ export const es: TranslationResources = {
           odt: "Texto OpenDocument",
           pptx: "PowerPoint",
           odp: "Presentación OpenDocument",
+          xlsx: "Excel",
           audio: "Audio",
           video: "Vídeo",
           rtf: "Texto enriquecido",
@@ -2604,6 +2605,20 @@ export const es: TranslationResources = {
         saveUnavailable:
           "Los documentos {{format}} no se pueden mostrar aquí. Guarda una copia para abrirlo.",
         saveCopy: "Guardar una copia",
+      },
+      spreadsheet: {
+        sheets: "Hojas",
+        sheetCount: "{{count}} hojas",
+        sheetCount_one: "{{count}} hoja",
+        sheetCount_other: "{{count}} hojas",
+        noVisibleSheets: "Este libro no tiene hojas visibles.",
+        sheetFailed: "No se pudo abrir esta hoja.",
+        drawFailedScroll: "No se pudieron dibujar estas celdas. Prueba a desplazarte a otra zona.",
+        drawFailed: "No se pudieron dibujar estas celdas.",
+        resizing: "Cambiando el tamaño de la vista previa...",
+        resizeFailed: "No se pudo cambiar el tamaño de esta fila o columna.",
+        copyTooMany: "Selecciona menos de 200 000 celdas para copiar.",
+        copyFailed: "No se pudieron copiar las celdas seleccionadas.",
       },
       pdf: {
         pageCount: "{{current}} / {{count}} páginas",

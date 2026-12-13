@@ -9,6 +9,7 @@ import {
   requestFulfillingCommands,
   requestRecordingCommands,
 } from "./test-stubs/browser-request-recording";
+import { timezoneCommands } from "./test-stubs/browser-timezone";
 
 // Set this before Vite resolves dependencies and Vitest starts its workers.
 Object.assign(process.env, { NODE_ENV: "test" });
@@ -231,6 +232,7 @@ export default defineConfig({
               ...requestRecordingCommands,
               ...requestBlockingCommands,
               ...requestFulfillingCommands,
+              ...timezoneCommands,
             },
           },
           globalSetup: [

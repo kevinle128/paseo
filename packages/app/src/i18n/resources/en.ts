@@ -2523,6 +2523,7 @@ export const en = {
           odt: "OpenDocument text",
           pptx: "PowerPoint",
           odp: "OpenDocument presentation",
+          xlsx: "Excel",
           audio: "Audio",
           video: "Video",
           rtf: "Rich text",
@@ -2574,6 +2575,20 @@ export const en = {
         openInAnotherApp: "Open in another app",
         saveUnavailable: "{{format}} documents cannot be shown here. Save a copy to open it.",
         saveCopy: "Save a copy",
+      },
+      spreadsheet: {
+        sheets: "Sheets",
+        sheetCount: "{{count}} sheets",
+        sheetCount_one: "{{count}} sheet",
+        sheetCount_other: "{{count}} sheets",
+        noVisibleSheets: "This workbook has no visible sheets.",
+        sheetFailed: "This sheet could not be opened.",
+        drawFailedScroll: "These cells could not be drawn. Try scrolling to another area.",
+        drawFailed: "These cells could not be drawn.",
+        resizing: "Resizing preview...",
+        resizeFailed: "This row or column could not be resized.",
+        copyTooMany: "Select fewer than 200,000 cells to copy.",
+        copyFailed: "The selected cells could not be copied.",
       },
       pdf: {
         pageCount: "{{current}} / {{count}} pages",
@@ -4401,6 +4416,8 @@ export type TranslationResources = TranslationResourcesBase & {
       };
       office: TranslationResourcesBase["panels"]["file"]["office"] &
         Partial<Record<`pageCount_${PluralCategory}` | `slideCount_${PluralCategory}`, string>>;
+      spreadsheet: TranslationResourcesBase["panels"]["file"]["spreadsheet"] &
+        Partial<Record<`sheetCount_${PluralCategory}`, string>>;
       pdf: TranslationResourcesBase["panels"]["file"]["pdf"] &
         Partial<Record<`pageCount_${PluralCategory}`, string>>;
     };

@@ -346,6 +346,32 @@ describe("OpenDocument text panel", () => {
   });
 });
 
+describe("Excel panel", () => {
+  it("is listed once, among the rendering panels, before the plugin panels", () => {
+    const ids = builtins.map((candidate) => candidate.id);
+    expect(ids.filter((id) => id === "builtin:xlsx")).toHaveLength(1);
+    expect(ids.indexOf("builtin:xlsx")).toBeLessThan(ids.indexOf("builtin:source"));
+    const pluginXlsx: FilePanelCandidate = {
+      id: "plugin:sheet-panel/xlsx",
+      builtin: false,
+      files: { extensions: ["xlsx"] },
+    };
+    const withPlugin = filePanelCatalog([pluginXlsx]).map((candidate) => candidate.id);
+    expect(withPlugin.indexOf("builtin:xlsx")).toBeLessThan(withPlugin.indexOf(pluginXlsx.id));
+  });
+
+  it("opens a binary .xlsx, in any case, with the Excel panel alone", () => {
+    for (const path of ["report.xlsx", "docs/REPORT.XLSX"]) {
+      expect(candidateIds(binaryFile(path))).toEqual(["builtin:xlsx"]);
+      expect(panelId(binaryFile(path))).toBe("builtin:xlsx");
+    }
+  });
+
+  it("keeps an empty .xlsx that an old daemon reports as text on Source", () => {
+    expect(candidateIds(textFile("empty.xlsx"))).toEqual(["builtin:source"]);
+  });
+});
+
 describe("audio panel", () => {
   const extensions = ["mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "opus", "aiff", "weba"];
 
