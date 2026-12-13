@@ -111,16 +111,17 @@ async function pastedDigest(page: Page): Promise<string | null> {
 
 function probeWrite(page: Page): Promise<"ok" | "rejected"> {
   return page.evaluate(() =>
-    navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob(["x"]) })]).then(
-      () => "ok" as const,
-      () => "rejected" as const,
-    ),
+    navigator.clipboard
+      .write([new ClipboardItem({ "text/plain": new Blob(["x"], { type: "text/plain" }) })])
+      .then(
+        () => "ok" as const,
+        () => "rejected" as const,
+      ),
   );
 }
 
 test("A streamed log copies the whole file when the browser refuses an async write", async ({
   page,
-  browser,
   withWorkspace,
 }) => {
   test.setTimeout(240_000);
@@ -133,15 +134,11 @@ test("A streamed log copies the whole file when the browser refuses an async wri
   await viewport(page).focus();
   expect(await probeWrite(page)).toBe("ok");
 
-  // A real denial, so the page sees the browser refuse the async write.
-  const pageSession = await page.context().newCDPSession(page);
-  const { targetInfo } = await pageSession.send("Target.getTargetInfo");
-  const browserSession = await browser.newBrowserCDPSession();
-  await browserSession.send("Browser.setPermission", {
-    permission: { name: "clipboard-write" },
-    setting: "denied",
-    origin: new URL(page.url()).origin,
-    browserContextId: targetInfo.browserContextId,
+  // Chromium lets a write through when it follows a fresh key press, even with the permission
+  // denied, so a denied permission cannot make the page see a refusal. Reject the write itself.
+  await page.evaluate(() => {
+    navigator.clipboard.write = () =>
+      Promise.reject(new DOMException("The request is not allowed", "NotAllowedError"));
   });
   expect(await probeWrite(page)).toBe("rejected");
 
@@ -169,20 +166,18 @@ test("A large log opened at a cited line keeps its reading position when switchi
   const session = await seedMockAgentWorkspace({
     repoPrefix: "file-preview-large-text-link-",
     title: "Large log link",
-    initialPrompt: [
-      "Generate a title and a git branch name for a coding agent from the user prompt and attachments.",
-      "Return JSON only with fields 'title' and 'branch'.",
-      "",
-      "<user-prompt>",
-      "Open `app.log:1000` now",
-      "</user-prompt>",
-    ].join("\n"),
+    initialPrompt: "Show the log line",
+    featureValues: { mockAssistantResponse: "Open `./app.log:1000` now" },
   });
   try {
     await writeFile(path.join(session.cwd, "app.log"), [...entries, ...padding].join("\n"), "utf8");
     await writeFile(path.join(session.cwd, "notes.txt"), "Review notes", "utf8");
+    await session.client.waitForFinish(session.agentId, 30_000);
     await openAgentRoute(page, session);
-    const link = page.getByText("app.log:1000", { exact: true });
+    // Chat links a code span only when it looks like a path. `log` is not a linked extension, so a
+    // bare `app.log:1000` stays plain text and the `./` prefix is what makes it a link. The span is
+    // pressable but is not exposed with the link role.
+    const link = page.getByTestId("assistant-message").getByText("./app.log:1000", { exact: true });
     await expect(link).toBeVisible({ timeout: 15_000 });
     await link.click();
     await expectFileTabOpen(page, "app.log");
