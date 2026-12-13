@@ -2517,6 +2517,7 @@ export const ja: TranslationResources = {
           audio: "オーディオ",
           video: "動画",
           rtf: "リッチテキスト",
+          font: "フォント",
           source: "ソース",
           table: "表",
         },
@@ -2560,6 +2561,7 @@ export const ja: TranslationResources = {
           textBinary: "このファイルにはバイナリデータが含まれています。",
           textLineTooLong: "1 行またはレコードがプレビュー上限の 1 MB を超えています。",
           textTooManyRows: "テキストプレビューは最大 500 万行までです。",
+          fontDamaged: "フォントが破損しているか、対応していません",
         },
         document: {
           notice:
@@ -2596,6 +2598,10 @@ export const ja: TranslationResources = {
           loading: "読み込み中…",
           back15: "15秒戻る",
           forward15: "15秒進む",
+        },
+        font: {
+          heading: "フォントのプレビュー",
+          sample: "素早い茶色の狐がのろまな犬を飛び越えます。",
         },
       },
       editor: {

@@ -2547,6 +2547,7 @@ export const fr: TranslationResources = {
           audio: "Audio",
           video: "Vidéo",
           rtf: "Texte enrichi",
+          font: "Police",
           source: "Source",
           table: "Tableau",
         },
@@ -2591,6 +2592,7 @@ export const fr: TranslationResources = {
           textBinary: "Ce fichier contient des données binaires.",
           textLineTooLong: "Une ligne ou un enregistrement dépasse la limite d'aperçu de 1 Mo.",
           textTooManyRows: "Les aperçus de texte prennent en charge jusqu'à 5 millions de lignes.",
+          fontDamaged: "La police est endommagée ou non prise en charge",
         },
         document: {
           notice:
@@ -2629,6 +2631,10 @@ export const fr: TranslationResources = {
           loading: "Chargement…",
           back15: "Reculer de 15 secondes",
           forward15: "Avancer de 15 secondes",
+        },
+        font: {
+          heading: "Aperçu de la police",
+          sample: "Portez ce vieux whisky au juge blond qui fume.",
         },
       },
       editor: {

@@ -10,6 +10,8 @@ export const OFFICE_PREVIEW_MAX_BYTES = 50 * MIB;
 export const TEXT_DOCUMENT_PREVIEW_MAX_BYTES = 8 * MIB;
 /** Archives and databases are read from their directory, not unpacked, but are still bounded. */
 export const BINARY_PREVIEW_MAX_BYTES = 50 * MIB;
+/** A font is checked and encoded whole in the window before its specimen shows. */
+export const FONT_PREVIEW_MAX_BYTES = 10 * MIB;
 /** A text file up to this size is laid out whole; a larger one needs the windowed viewer. */
 export const FULL_TEXT_MAX_BYTES = 64 * MIB;
 /** The windowed text viewer refuses a file past this size unless the user asks to load it. */
@@ -32,6 +34,8 @@ export function previewByteLimit(kind: FilePreviewKind): number | null {
     case "archive":
     case "sqlite":
       return BINARY_PREVIEW_MAX_BYTES;
+    case "font":
+      return FONT_PREVIEW_MAX_BYTES;
     case "text":
       return LARGE_TEXT_MAX_BYTES;
     default:

@@ -2520,6 +2520,7 @@ export const ko: TranslationResources = {
           audio: "오디오",
           video: "비디오",
           rtf: "서식 있는 텍스트",
+          font: "글꼴",
           source: "소스",
           table: "표",
         },
@@ -2563,6 +2564,7 @@ export const ko: TranslationResources = {
           textBinary: "이 파일에는 바이너리 데이터가 들어 있습니다.",
           textLineTooLong: "한 줄 또는 레코드가 미리보기 한도인 1 MB를 초과합니다.",
           textTooManyRows: "텍스트 미리보기는 최대 500만 행까지 지원합니다.",
+          fontDamaged: "글꼴이 손상되었거나 지원되지 않습니다",
         },
         document: {
           notice: "텍스트와 이미지입니다. 레이아웃과 포함된 개체는 원본과 다를 수 있습니다.",
@@ -2598,6 +2600,10 @@ export const ko: TranslationResources = {
           loading: "불러오는 중…",
           back15: "15초 뒤로",
           forward15: "15초 앞으로",
+        },
+        font: {
+          heading: "글꼴 미리보기",
+          sample: "빠른 갈색 여우가 게으른 개를 뛰어넘습니다.",
         },
       },
       editor: {

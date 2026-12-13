@@ -1,6 +1,6 @@
 # File previews
 
-Built-in panels that show a workspace file as something other than source text. Each format gets one section. Both panels below are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle.
+Built-in panels that show a workspace file as something other than source text. Each format gets one section. The Rich text and Table panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Font panel opens binary files and has no Source.
 
 ## Preview workers
 
@@ -31,3 +31,13 @@ The parsers, the CSV delimiter detector, the table and the page view are ported 
 - **Encoding.** The daemon reports a file that is not UTF-8 as binary, so a CP949 or GBK `.csv` shows "Binary preview unavailable". Legacy encodings need the byte read of the large-text preview.
 - **Plugins.** A plugin panel that claims `csv` or `tsv` is no longer the default when the user has no saved association. Table is, and "Open with" still offers the plugin.
 - **Failures.** A record over 1 MiB, a NUL byte after the daemon's 8 KiB sniff, more than 5 million records, or a worker that does not load each show their failure with Try again.
+
+## Font (.ttf, .otf, .woff, .woff2)
+
+Font files open in the Font panel (`builtin:font`). The daemon reports them as binary before it samples their bytes, so a font that the daemon reads as text opens in Source.
+
+- **Web and Electron.** The panel reads the whole file, checks it with the browser's font sanitizer (`new FontFace(...).load()`), then shows a specimen of the sample sentence at five sizes. The specimen is a `sandbox=""` frame whose CSP allows only inline styles and `data:` fonts, so nothing in a file runs or loads a URL. See [SECURITY.md](../SECURITY.md#font-file-preview).
+- **iOS, Android, GPUI.** No `FontFace` and no frame. The panel shows "TTF files can't be shown on this device" (with the file's extension) with Download and reads no bytes.
+- **Reads.** A 10 MiB cap with Load anyway. The desktop app's own local daemon has no cap.
+- **Failures.** Every failure view offers Download. A font the sanitizer refuses shows "The font is damaged or unsupported", without Try again, because the same bytes give the same result. A check that takes over 30 seconds shows the timeout failure with Try again.
+- **Hidden tabs.** Each new specimen gets a new frame. Chromium can leave a reused frame blank when a hidden tab gets a new `srcDoc` in the same render that shows it.

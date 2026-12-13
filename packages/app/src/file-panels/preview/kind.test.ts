@@ -73,6 +73,9 @@ describe("workspace file previews", () => {
     expect(isWorkspacePreviewEntryPath(`sample.${extension}`)).toBe(true);
     expect(hostPreviewMimeTypeFromExtension(`.${extension}`)).toBe(`font/${extension}`);
     expect(isWorkspaceFontPreviewPath(`sample.${extension}?download=1`)).toBe(false);
+    expect(filePreviewKind({ name: `sample.${extension}`, mimeType: "application/zip" })).toBe(
+      "archive",
+    );
   });
 
   it("classifies a font by its MIME type when the daemon reports one", () => {

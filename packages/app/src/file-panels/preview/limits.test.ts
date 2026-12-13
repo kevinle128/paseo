@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BINARY_PREVIEW_MAX_BYTES,
   exceedsPreviewLimit,
+  FONT_PREVIEW_MAX_BYTES,
   LARGE_TEXT_MAX_BYTES,
   OFFICE_PREVIEW_MAX_BYTES,
   previewByteLimit,
@@ -16,6 +17,8 @@ describe("previewByteLimit", () => {
     expect(previewByteLimit("ipynb")).toBe(TEXT_DOCUMENT_PREVIEW_MAX_BYTES);
     expect(previewByteLimit("sqlite")).toBe(BINARY_PREVIEW_MAX_BYTES);
     expect(previewByteLimit("text")).toBe(LARGE_TEXT_MAX_BYTES);
+    expect(previewByteLimit("font")).toBe(FONT_PREVIEW_MAX_BYTES);
+    expect(FONT_PREVIEW_MAX_BYTES).toBe(10 * 1024 * 1024);
   });
 
   it("has no cap for kinds the browser loads by URL", () => {
@@ -34,6 +37,8 @@ describe("exceedsPreviewLimit", () => {
   it("is true only past the cap", () => {
     expect(exceedsPreviewLimit("rtf", TEXT_DOCUMENT_PREVIEW_MAX_BYTES)).toBe(false);
     expect(exceedsPreviewLimit("rtf", TEXT_DOCUMENT_PREVIEW_MAX_BYTES + 1)).toBe(true);
+    expect(exceedsPreviewLimit("font", FONT_PREVIEW_MAX_BYTES)).toBe(false);
+    expect(exceedsPreviewLimit("font", FONT_PREVIEW_MAX_BYTES + 1)).toBe(true);
   });
 
   it("does not block a file whose size is unknown or a kind with no cap", () => {
