@@ -3,6 +3,7 @@ import { sourceFilePanel } from "./catalog";
 import { panelFileKind } from "./choice/legacy-text";
 import { tablePreviewPanel } from "./preview/delimited/definition";
 import { docxPreviewPanel } from "./preview/docx/definition";
+import { odpPreviewPanel } from "./preview/odp/definition";
 import { odtPreviewPanel } from "./preview/odt/definition";
 import { pptxPreviewPanel } from "./preview/pptx/definition";
 import { resolveFilePanel, type FilePanelCandidate, type FilePanelFile } from "./resolve";
@@ -261,5 +262,23 @@ describe("legacy text files", () => {
       "builtin:table",
       plugin.id,
     ]);
+  });
+});
+
+describe("OpenDocument presentation files", () => {
+  it("opens a binary .odp with the OpenDocument presentation panel", () => {
+    const candidates = [odpPreviewPanel.catalog, sourceFilePanel];
+    const odp: FilePanelFile = { path: "/workspace/deck.ODP", kind: "binary" };
+    expect(resolveFilePanel({ file: odp, candidates, associations: {} }).panel?.id).toBe(
+      "builtin:odp",
+    );
+  });
+
+  it("opens an .odp that an old daemon reports as text with Source", () => {
+    const candidates = [odpPreviewPanel.catalog, sourceFilePanel];
+    const empty: FilePanelFile = { path: "/workspace/empty.odp", kind: "text" };
+    expect(resolveFilePanel({ file: empty, candidates, associations: {} }).panel?.id).toBe(
+      "builtin:source",
+    );
   });
 });

@@ -2532,6 +2532,7 @@ export const ru: TranslationResources = {
           docx: "Word",
           odt: "Текст OpenDocument",
           pptx: "PowerPoint",
+          odp: "Презентация OpenDocument",
           audio: "Аудио",
           video: "Видео",
           rtf: "Форматированный текст",

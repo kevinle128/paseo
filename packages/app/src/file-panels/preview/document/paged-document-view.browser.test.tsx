@@ -29,11 +29,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function render(document: PagedDocument, sizeBytes = 120) {
+function render(document: PagedDocument, sizeBytes = 120, name = "chapters.rtf") {
   act(() =>
-    root.render(
-      <PagedDocumentView document={document} name="chapters.rtf" sizeBytes={sizeBytes} />,
-    ),
+    root.render(<PagedDocumentView document={document} name={name} sizeBytes={sizeBytes} />),
   );
 }
 
@@ -140,4 +138,43 @@ it("starts at the first page when a new document arrives", () => {
     "Page 1 of 2",
   );
   expect(frameBody(frame()).textContent).toBe("Alpha");
+});
+
+const deck: PagedDocument = {
+  type: "document",
+  navigation: "slide",
+  pages: [
+    { title: "Intro", html: "<p>One</p>" },
+    { title: undefined, html: "<p>Two</p>" },
+  ],
+};
+
+it("a presentation uses slide labels", () => {
+  render(deck, 120, "deck.odp");
+
+  expect(host.querySelector('[data-testid="paged-document-position"]')?.textContent).toBe(
+    "Slide 1 of 2",
+  );
+  expect(isDisabled(button("Previous slide"))).toBe(true);
+  expect(frame().title).toBe("deck.odp: Intro");
+  expect(frameBody(frame()).textContent).toBe("One");
+  expect(host.querySelector('[role="status"]')?.textContent).toBe("2 slides · 120 B");
+
+  act(() => button("Next slide").click());
+
+  expect(host.querySelector('[data-testid="paged-document-position"]')?.textContent).toBe(
+    "Slide 2 of 2",
+  );
+  expect(frame().title).toBe("deck.odp: Page 2");
+  expect(frameBody(frame()).textContent).toBe("Two");
+  expect(isDisabled(button("Next slide"))).toBe(true);
+  expect(host.textContent).not.toContain("Page 1 of 2");
+});
+
+it("a one-slide presentation has no slide bar", () => {
+  render({ ...deck, pages: [deck.pages[0]!] }, 120, "deck.odp");
+
+  expect(host.querySelector('[data-testid="paged-document-position"]')).toBeNull();
+  expect(host.querySelector('[aria-label="Next slide"]')).toBeNull();
+  expect(host.querySelector('[role="status"]')?.textContent).toBe("1 slide · 120 B");
 });

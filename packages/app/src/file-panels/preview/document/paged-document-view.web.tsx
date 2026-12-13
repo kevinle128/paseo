@@ -1,4 +1,4 @@
-// Ported from t3code (MIT), apps/web/src/components/files/OfficeViewer.tsx (ExtendedOfficeViewer, document branch) @ 5769aab5. See ../LICENSE.t3code
+// Ported from t3code (MIT), apps/web/src/components/files/OfficeViewer.tsx (ExtendedOfficeViewer, document branch with slide labels) @ 5769aab5. See ../LICENSE.t3code
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import { useCallback, useState, type ReactElement } from "react";
@@ -28,6 +28,7 @@ export function PagedDocumentView(props: {
   }
   const pages = props.document.pages;
   const count = pages.length;
+  const slides = props.document.navigation === "slide";
   const handlePrevious = useCallback(() => setPage((value) => value - 1), []);
   const handleNext = useCallback(() => setPage((value) => value + 1), []);
   // A stale page index for one render, while the reset above applies.
@@ -35,7 +36,11 @@ export function PagedDocumentView(props: {
   const index = Math.min(page, count - 1);
   const pageTitle =
     current?.title ?? t("panels.file.preview.document.pageTitle", { number: index + 1 });
-  const details = `${t("panels.file.preview.document.pages", { count })} · ${formatFileSize(props.sizeBytes)}`;
+  const details = `${
+    slides
+      ? t("panels.file.office.slideCount", { count })
+      : t("panels.file.preview.document.pages", { count })
+  } · ${formatFileSize(props.sizeBytes)}`;
   return (
     <View style={styles.container}>
       {count > 1 ? (
@@ -44,7 +49,11 @@ export function PagedDocumentView(props: {
             variant="ghost"
             size="sm"
             leftIcon={ChevronLeft}
-            accessibilityLabel={t("panels.file.preview.document.previousPage")}
+            accessibilityLabel={
+              slides
+                ? t("panels.file.office.previousSlide")
+                : t("panels.file.preview.document.previousPage")
+            }
             disabled={index === 0}
             onPress={handlePrevious}
           />
@@ -53,13 +62,19 @@ export function PagedDocumentView(props: {
             accessibilityLiveRegion="polite"
             testID="paged-document-position"
           >
-            {t("panels.file.preview.document.pagePosition", { page: index + 1, count })}
+            {slides
+              ? t("panels.file.office.slidePosition", { page: index + 1, count })
+              : t("panels.file.preview.document.pagePosition", { page: index + 1, count })}
           </Text>
           <Button
             variant="ghost"
             size="sm"
             leftIcon={ChevronRight}
-            accessibilityLabel={t("panels.file.preview.document.nextPage")}
+            accessibilityLabel={
+              slides
+                ? t("panels.file.office.nextSlide")
+                : t("panels.file.preview.document.nextPage")
+            }
             disabled={index + 1 === count}
             onPress={handleNext}
           />

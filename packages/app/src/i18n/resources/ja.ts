@@ -2517,6 +2517,7 @@ export const ja: TranslationResources = {
           docx: "Word",
           odt: "OpenDocument テキスト",
           pptx: "PowerPoint",
+          odp: "OpenDocument プレゼンテーション",
           audio: "オーディオ",
           video: "動画",
           rtf: "リッチテキスト",

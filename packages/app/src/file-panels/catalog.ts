@@ -3,6 +3,7 @@ import { tablePreviewPanel } from "./preview/delimited/definition";
 import { fontPreviewPanel } from "./preview/font/definition";
 import { mermaidPreviewPanel } from "./preview/mermaid/definition";
 import { docxPreviewPanel } from "./preview/docx/definition";
+import { odpPreviewPanel } from "./preview/odp/definition";
 import { odtPreviewPanel } from "./preview/odt/definition";
 import { pdfPreviewPanel } from "./preview/pdf/definition";
 import { imagePreviewPanel } from "./preview/image/definition";
@@ -37,6 +38,7 @@ const renderingPanels = [
   docxPreviewPanel.catalog,
   odtPreviewPanel.catalog,
   pptxPreviewPanel.catalog,
+  odpPreviewPanel.catalog,
   audioPreviewPanel.catalog,
   videoPreviewPanel.catalog,
   rtfPreviewPanel.catalog,
