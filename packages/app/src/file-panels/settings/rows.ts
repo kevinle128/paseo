@@ -41,7 +41,8 @@ export function buildFilePanelSettingsRows<Candidate extends FilePanelCandidate>
 
 /**
  * The panels offered under a key, by the resolver's matching rule. The built-in floor (Source) is
- * offered only when no built-in panel claims the key. A remembered panel that does not fit the
+ * offered only when no built-in panel claims the key outright; a built-in with an `accepts` check
+ * (SQLite on .db) leaves some files of the key to Source. A remembered panel that does not fit the
  * file when it opens is ignored there.
  */
 function offeredCandidates<Candidate extends FilePanelCandidate>(
@@ -54,7 +55,7 @@ function offeredCandidates<Candidate extends FilePanelCandidate>(
   );
   return candidates.filter((candidate) =>
     candidate.files === "all"
-      ? !claiming.some((claimant) => claimant.builtin)
+      ? !claiming.some((claimant) => claimant.builtin && claimant.accepts === undefined)
       : claiming.includes(candidate),
   );
 }

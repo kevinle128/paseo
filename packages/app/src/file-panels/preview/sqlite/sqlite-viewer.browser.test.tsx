@@ -127,7 +127,7 @@ describe("the SQLite viewer", () => {
     expect(byLabel("Previous rows")?.getAttribute("aria-disabled")).toBe("true");
     byLabel("Next rows")?.click();
     await vi.waitFor(() => expect(rangeText()).toBe("51–100 of 120"));
-    expect(texts(container, "td")[0]).toBe("51");
+    await vi.waitFor(() => expect(texts(container, "td")[0]).toBe("51"));
     expect(byLabel("Previous rows")?.getAttribute("aria-disabled")).not.toBe("true");
 
     // A reload keeps the table the user picked, and drops the page that no longer exists.
@@ -274,16 +274,25 @@ describe("the SQLite viewer", () => {
     const { container, rerender } = render(viewer(await rows(120)));
     const rangeText = () => container.querySelector('[aria-live="polite"]')?.textContent;
     await vi.waitFor(() => expect(rangeText()).toBe("1–50 of 120"), { timeout: 10_000 });
-    container.querySelector<HTMLElement>('[aria-label="Next rows"]')?.click();
+    const nextRows = () => {
+      const button = container.querySelector<HTMLElement>('[aria-label="Next rows"]');
+      if (!button) throw new Error("Next rows is not rendered");
+      return button;
+    };
+    await userEvent.click(nextRows());
     await vi.waitFor(() => expect(rangeText()).toBe("51–100 of 120"));
-    container.querySelector<HTMLElement>('[aria-label="Next rows"]')?.click();
+    // Next stays disabled until the page's rows arrive, so wait for them before advancing.
+    await vi.waitFor(() => expect(texts(container, "td")[0]).toBe("51"));
+    await vi.waitFor(() => expect(nextRows().getAttribute("aria-disabled")).not.toBe("true"));
+    await userEvent.click(nextRows());
     await vi.waitFor(() => expect(rangeText()).toBe("101–120 of 120"));
+    await vi.waitFor(() => expect(texts(container, "td")[0]).toBe("101"));
 
     rerender(viewer(await rows(10)));
     await vi.waitFor(() => expect(rangeText()).toBe("1–10 of 10"));
     rerender(viewer(await rows(120)));
 
     await vi.waitFor(() => expect(rangeText()).toBe("1–50 of 120"));
-    expect(texts(container, "td")[0]).toBe("1");
+    await vi.waitFor(() => expect(texts(container, "td")[0]).toBe("1"));
   }, 60_000);
 });

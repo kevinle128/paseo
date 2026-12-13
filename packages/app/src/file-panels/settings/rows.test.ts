@@ -75,6 +75,22 @@ describe("buildFilePanelSettingsRows", () => {
     ]);
   });
 
+  it("offers Source on .db beside the built-in SQLite panel, which claims only SQLite files", () => {
+    const sqlite = catalog().find((candidate) => candidate.id === "builtin:sqlite");
+    const dbPlugin: HostedCandidate = {
+      id: "plugin:db/db",
+      builtin: false,
+      files: { extensions: ["db"] },
+    };
+    expect(rows(catalog(dbPlugin), { "ext:db": source.id })).toEqual([
+      {
+        selectorKey: "ext:db",
+        candidates: [sqlite, dbPlugin, source],
+        associatedPanelId: source.id,
+      },
+    ]);
+  });
+
   it("offers a panel installed on several hosts once, as the first host has it", () => {
     const first = richMarkdown("host-a");
     const [row] = rows(catalog(first, richMarkdown("host-b")));

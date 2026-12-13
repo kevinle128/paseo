@@ -326,14 +326,16 @@ function SqliteToolbar({
   const start = selection.page * SQLITE_PAGE_SIZE;
   const { table: selectedTable, page } = selection;
   // A control is disabled while its page loads, which drops its focus. The control the user
-  // used gets the focus back when the page is there.
+  // used gets the focus back when the page is there, unless the user moved the focus meanwhile.
   const toolbarRef = useRef<View>(null);
   const restoreFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (busy) return;
     const target = restoreFocus.current;
     restoreFocus.current = null;
-    target?.focus();
+    const focused = document.activeElement;
+    const focusLost = !focused || focused === document.body;
+    if (target?.isConnected && focusLost) target.focus();
   }, [busy]);
   const selectTable = useCallback(
     (name: string) => {
