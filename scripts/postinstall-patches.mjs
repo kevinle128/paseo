@@ -144,6 +144,13 @@ const patchedPackages = [
     patchPrefix: "node-pty+",
     cwd: "packages/server",
   },
+  // Preview of encrypted Office files. The patch removes the dynamic import of a codec URL, a
+  // script the preview must never fetch, and makes `entry.arrayBuffer` return the read promise.
+  // Keep while the preview opens password-protected archives with this package.
+  {
+    nodeModulesPath: "node_modules/@zip.js/zip.js",
+    patchPrefix: "@zip.js+zip.js+",
+  },
 ];
 
 const installedPackages = patchedPackages.filter(({ nodeModulesPath }) =>

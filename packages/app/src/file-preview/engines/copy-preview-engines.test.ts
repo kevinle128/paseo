@@ -90,10 +90,12 @@ describe("copyPreviewEngines", () => {
       const other = await copyPreviewEngines({
         appDir: otherDir,
         log: () => {},
-        workers: [
-          { name: "rtf", entry, licensePackages: [] },
-          { name: "large-text", entry, licensePackages: [] },
-        ],
+        // The loader lists every worker, so the copy needs one file per name.
+        workers: ["rtf", "large-text", "office-prepare", "word-document"].map((name) => ({
+          name,
+          entry,
+          licensePackages: [],
+        })),
       });
 
       expect(other.version).not.toBe(version);
@@ -113,5 +115,49 @@ describe("copyPreviewEngines", () => {
     const cjkAssets = path.join(dir, "npm/@betteroffice/fonts-cjk@0.5.0/assets");
     expect(existsSync(path.join(cjkAssets, "NotoSansSC-Regular.otf.zst"))).toBe(true);
     expect(existsSync(path.join(cjkAssets, "NotoSansSC-Regular"))).toBe(false);
+  }, 120_000);
+
+  test("builds the Word worker against the copied engine files", async () => {
+    const { dir } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
+
+    const worker = readFileSync(path.join(dir, "workers/word-document.js"), "utf8");
+
+    // The engine stays one copied file set; the worker only points at it.
+    const imports = [...worker.matchAll(/"(\.\.\/[^"]+)"/g)].map((match) => match[1]);
+    expect(imports).toContain("../docx/yrs/index.mjs");
+    expect(imports.some((url) => url.startsWith("../npm/@betteroffice/fonts@"))).toBe(true);
+    for (const url of imports) expect(existsSync(path.join(dir, "workers", url))).toBe(true);
+    expect(worker).not.toContain("node_modules");
+    expect(worker).not.toContain("docx_edit_bg.wasm");
+    expect(existsSync(path.join(dir, "workers/office-prepare.js"))).toBe(true);
+  }, 120_000);
+
+  test("ships the licence files the worker headers point at, and the licences of what they bundle", async () => {
+    const { dir } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
+
+    // A worker header ends with "See ../LICENSE.<name>", relative to `workers/`.
+    expect(readFileSync(path.join(dir, "LICENSE.t3code"), "utf8")).toContain("T3 Tools Inc.");
+    expect(readFileSync(path.join(dir, "LICENSE.opencode"), "utf8")).toContain("MIT License");
+    const prepare = readFileSync(path.join(dir, "workers/office-prepare.js"), "utf8");
+    const word = readFileSync(path.join(dir, "workers/word-document.js"), "utf8");
+    expect(prepare).toContain("Contains code ported from t3code (MIT). See ../LICENSE.t3code");
+    expect(word).toContain("Contains code ported from t3code (MIT). See ../LICENSE.t3code");
+    expect(word).toContain("Contains code adapted from opencode (MIT)");
+    expect(word).toContain("See ../LICENSE.opencode");
+    for (const pkg of [
+      "jszip",
+      "lie",
+      "immediate",
+      "setimmediate",
+      "readable-stream",
+      "pako",
+      "saxes",
+    ]) {
+      const folder = path.join(dir, "workers/licenses", pkg);
+      expect(readdirSync(folder).length, pkg).toBeGreaterThan(0);
+    }
+    expect(readFileSync(path.join(dir, "workers/licenses/saxes/LICENSE"), "utf8")).toContain(
+      "ISC License",
+    );
   }, 120_000);
 });

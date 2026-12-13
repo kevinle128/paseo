@@ -1,4 +1,5 @@
 import { expect, type Download, type Page } from "@playwright/test";
+import type { installDaemonWebSocketGate } from "./daemon-websocket-gate";
 import { openFilesPanel } from "./workspace-tabs";
 
 function fileExplorerTree(page: Page) {
@@ -38,6 +39,23 @@ export async function expectFileTabOpen(page: Page, filePath: string): Promise<v
   await expect(page.getByTestId(`workspace-tab-file_${filePath}`).first()).toBeVisible({
     timeout: 30_000,
   });
+}
+
+export async function openWorkspaceFile(page: Page, filename: string): Promise<void> {
+  const tree = page.getByTestId("file-explorer-tree-scroll");
+  if (!(await tree.isVisible())) await openFileExplorer(page);
+  await openFileFromExplorer(page, filename);
+  await expectFileTabOpen(page, filename);
+}
+
+/** How many times the app has read the file's contents from the daemon. */
+export function fileReadCount(
+  gate: Awaited<ReturnType<typeof installDaemonWebSocketGate>>,
+  fileName: string,
+): number {
+  return gate
+    .getClientRequests("file_explorer_request")
+    .filter((request) => request.mode === "file" && String(request.path).endsWith(fileName)).length;
 }
 
 export async function downloadFileFromExplorer(page: Page, fileName: string): Promise<Download> {

@@ -5,8 +5,10 @@ import { expect, test, type Page } from "../support/fixtures";
 import {
   downloadFileFromPreview,
   expandFolder,
+  fileReadCount,
   openFileExplorer,
   openFileFromExplorer,
+  openWorkspaceFile,
   expectFileTabOpen,
 } from "../support/helpers/file-explorer";
 import { installDaemonWebSocketGate } from "../support/helpers/daemon-websocket-gate";
@@ -51,13 +53,6 @@ async function replaceEditorText(page: Page, content: string): Promise<void> {
   await editor(page).fill(content);
 }
 
-async function openWorkspaceFile(page: Page, filename: string): Promise<void> {
-  const tree = page.getByTestId("file-explorer-tree-scroll");
-  if (!(await tree.isVisible())) await openFileExplorer(page);
-  await openFileFromExplorer(page, filename);
-  await expectFileTabOpen(page, filename);
-}
-
 function htmlPreview(page: Page) {
   return {
     host: page.getByTestId("file-html-preview"),
@@ -97,16 +92,6 @@ async function expectAbove(upper: Locator, lower: Locator): Promise<void> {
   expect(upperBox).not.toBeNull();
   expect(lowerBox).not.toBeNull();
   expect(upperBox!.y + upperBox!.height).toBeLessThanOrEqual(lowerBox!.y);
-}
-
-/** How many times the app has read the file's contents from the daemon. */
-function fileReadCount(
-  gate: Awaited<ReturnType<typeof installDaemonWebSocketGate>>,
-  fileName: string,
-): number {
-  return gate
-    .getClientRequests("file_explorer_request")
-    .filter((request) => request.mode === "file" && String(request.path).endsWith(fileName)).length;
 }
 
 async function expectMarkdownImageLoaded(page: Page, name: string): Promise<void> {

@@ -21,6 +21,8 @@ export interface PreviewEngineUrls {
   sqljsScript: string;
   rtfWorker: string;
   largeTextWorker: string;
+  officePrepareWorker: string;
+  wordDocumentWorker: string;
 }
 
 export interface PreviewEngineHost {

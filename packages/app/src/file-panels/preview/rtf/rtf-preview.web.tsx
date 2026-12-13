@@ -12,8 +12,9 @@ import { PreviewDownloadButton } from "../download-button";
 import { engineFailure } from "../engine-failure";
 import { PreviewFailureView } from "../preview-chrome";
 import type { PreviewFailure } from "../preview-failure";
+import { startWorker } from "../start-worker.web";
 import { useFilePreviewDownload } from "../use-file-preview-download";
-import { CallAbortedError, WorkerClosedError, createWorkerClient } from "../worker-rpc";
+import { CallAbortedError, createWorkerClient } from "../worker-rpc";
 import type { RtfWorkerMethods } from "./rtf-protocol";
 
 type WorkerClient = ReturnType<typeof createWorkerClient<RtfWorkerMethods>>;
@@ -76,15 +77,6 @@ function RtfDocument({
     );
   }
   return <PagedDocumentView document={state.document} name={name} sizeBytes={bytes.byteLength} />;
-}
-
-/** A worker the browser refuses to construct (a blocked URL, a security error) is a dead engine. */
-function startWorker(url: string): Worker {
-  try {
-    return new Worker(url, { type: "module" });
-  } catch (cause) {
-    throw new WorkerClosedError(cause instanceof Error ? cause.message : String(cause));
-  }
 }
 
 /**
