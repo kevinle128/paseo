@@ -135,6 +135,7 @@ export function ttmlCaptions(root: XmlNode) {
   // Cues repeat the text that stays on screen, so a small track can expand a lot: cap the output.
   const outputLimit = 4 * 1024 * 1024;
   let outputSize = 0;
+  let segmentChars = 0;
   const full = () => cues.length >= 4096 || outputSize >= outputLimit;
   function timing(node: XmlNode, start: number, end: number) {
     const [offset, until, duration] = [node.attrs.begin, node.attrs.end, node.attrs.dur].map(
@@ -153,8 +154,10 @@ export function ttmlCaptions(root: XmlNode) {
   }
   function captionSegments(node: XmlNode, start: number, end: number, out: Segment[]): number {
     if (node.name === "ttml:br" || node.name === "#text") {
-      if (out.length < 1024) {
-        const text = node.name === "ttml:br" ? "\n" : node.text.replace(/\s+/g, " ");
+      const text = node.name === "ttml:br" ? "\n" : node.text.replace(/\s+/g, " ");
+      // The text of one paragraph is bounded by size, never by the number of spans.
+      if (segmentChars + text.length <= outputLimit) {
+        segmentChars += text.length;
         out.push({ text, begin: start, end });
       }
       return start;
@@ -198,6 +201,7 @@ export function ttmlCaptions(root: XmlNode) {
     if (begin >= finish || full()) return Math.min(end, begin);
     if (node.name === "ttml:p") {
       const segments: Segment[] = [];
+      segmentChars = 0;
       const spansEnd = timedChildren(node, begin, finish, false, segments);
       // An untimed paragraph whose text all sits in timed spans ends with its last span or text,
       // so the next paragraph of a sequence still shows. Bare whitespace does not extend it, but a
@@ -218,13 +222,28 @@ export function ttmlCaptions(root: XmlNode) {
         .sort((a, b) => a - b);
       // One cue per stretch with the same text: a new cue starts when a span starts or ends.
       let pending: { from: number; to: number; payload: string } | null = null;
+      // A sweep over the times keeps the set of shown segments, so the work follows the output
+      // and does not multiply the span count by the number of times.
+      const byBegin = segments
+        .map((_, index) => index)
+        .sort((a, b) => segments[a]!.begin - segments[b]!.begin);
+      const byEnd = [...byBegin].sort((a, b) => segments[a]!.end - segments[b]!.end);
+      const shown = new Set<number>();
+      let nextBegin = 0;
+      let nextEnd = 0;
       for (let i = 0; i + 1 < times.length; i += 1) {
         const from = times[i]!;
         const to = times[i + 1]!;
         if (!Number.isFinite(to) || full()) break;
-        const payload = segments
-          .filter((segment) => segment.begin <= from && segment.end >= to)
-          .map((segment) => segment.text)
+        while (nextBegin < byBegin.length && segments[byBegin[nextBegin]!]!.begin <= from) {
+          shown.add(byBegin[nextBegin++]!);
+        }
+        while (nextEnd < byEnd.length && segments[byEnd[nextEnd]!]!.end <= from) {
+          shown.delete(byEnd[nextEnd++]!);
+        }
+        const payload = [...shown]
+          .sort((a, b) => a - b)
+          .map((index) => segments[index]!.text)
           .join("")
           .split("\n")
           .map((line) => line.trim())

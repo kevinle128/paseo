@@ -71,6 +71,21 @@ it("TTML captions stop before the repeated text of many spans grows past the out
   expect(output.length).toBeLessThanOrEqual(4 * 1024 * 1024 + 16);
 });
 
+it("TTML captions keep the last of 1025 short spans in one paragraph", () => {
+  const spans = Array.from(
+    { length: 1025 },
+    (_, index) => `<span begin="${index}s" end="${index + 1}s">w${index}</span>`,
+  ).join("");
+  const captions = parseXml(`
+    <tt xmlns="http://www.w3.org/ns/ttml">
+      <body><div><p begin="0s" end="1025s">${spans}</p></div></body>
+    </tt>
+  `);
+  const output = ttmlCaptions(captions);
+  expect(output).toContain("00:17:04.000 --> 00:17:05.000\nw1024\n");
+  expect(output.match(/-->/g)).toHaveLength(1025);
+});
+
 it("DFXP captions in the October 2006 namespace convert with their frame rate", () => {
   const captions = parseXml(`
     <tt xmlns="http://www.w3.org/2006/10/ttaf1" xmlns:ttp="http://www.w3.org/2006/10/ttaf1#parameter"
