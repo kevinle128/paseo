@@ -2530,6 +2530,7 @@ export const ru: TranslationResources = {
           image: "Изображение",
           pdf: "PDF",
           docx: "Word",
+          odt: "Текст OpenDocument",
           audio: "Аудио",
           video: "Видео",
           rtf: "Форматированный текст",
@@ -2654,6 +2655,15 @@ export const ru: TranslationResources = {
           workbookDuplicateStyles: "В этой книге есть повторяющиеся блоки таблицы стилей.",
           workbookSheetCount: "В этой книге недопустимые листы или их слишком много.",
           workbookMissingSheet: "В этой книге отсутствует лист.",
+          xmlInvalid: "Документ содержит недопустимый или неподдерживаемый XML",
+          xmlTooDeep: "Документ слишком глубоко вложен для предпросмотра",
+          xmlTooMuchContent: "В документе слишком много содержимого для предпросмотра",
+          renderedTooLarge: "Отрисованный документ слишком велик для предпросмотра",
+          repeatedContentInvalid: "Документ содержит недопустимое повторяющееся содержимое",
+          odfNoContent: "В этом файле OpenDocument нет читаемого содержимого",
+          odfPageCount: "В документе нет страниц или их слишком много для предпросмотра",
+          officeDecryptionLimit:
+            "Для расшифровки этого документа в предпросмотре требуется слишком много вычислений",
         },
         document: {
           notice:

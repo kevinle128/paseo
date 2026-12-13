@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sourceFilePanel } from "./catalog";
 import { docxPreviewPanel } from "./preview/docx/definition";
+import { odtPreviewPanel } from "./preview/odt/definition";
 import { resolveFilePanel, type FilePanelCandidate, type FilePanelFile } from "./resolve";
 
 const markdown: FilePanelCandidate = {
@@ -160,6 +161,24 @@ describe("Word files", () => {
   it("opens a .docx that an old daemon reports as text with Source", () => {
     const candidates = [docxPreviewPanel.catalog, sourceFilePanel];
     const empty: FilePanelFile = { path: "/workspace/empty.docx", kind: "text" };
+    expect(resolveFilePanel({ file: empty, candidates, associations: {} }).panel?.id).toBe(
+      "builtin:source",
+    );
+  });
+});
+
+describe("OpenDocument text files", () => {
+  it("opens a binary .odt with the OpenDocument text panel", () => {
+    const candidates = [odtPreviewPanel.catalog, sourceFilePanel];
+    const odt: FilePanelFile = { path: "/workspace/notes.ODT", kind: "binary" };
+    expect(resolveFilePanel({ file: odt, candidates, associations: {} }).panel?.id).toBe(
+      "builtin:odt",
+    );
+  });
+
+  it("opens an .odt that an old daemon reports as text with Source", () => {
+    const candidates = [odtPreviewPanel.catalog, sourceFilePanel];
+    const empty: FilePanelFile = { path: "/workspace/empty.odt", kind: "text" };
     expect(resolveFilePanel({ file: empty, candidates, associations: {} }).panel?.id).toBe(
       "builtin:source",
     );

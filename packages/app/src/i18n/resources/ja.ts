@@ -2515,6 +2515,7 @@ export const ja: TranslationResources = {
           image: "画像",
           pdf: "PDF",
           docx: "Word",
+          odt: "OpenDocument テキスト",
           audio: "オーディオ",
           video: "動画",
           rtf: "リッチテキスト",
@@ -2633,6 +2634,14 @@ export const ja: TranslationResources = {
           workbookDuplicateStyles: "このブックにはスタイルシートのブロックが重複しています。",
           workbookSheetCount: "このブックのシートが無効か、多すぎます。",
           workbookMissingSheet: "このブックにはワークシートがありません。",
+          xmlInvalid: "このドキュメントには無効またはサポートされていない XML が含まれています",
+          xmlTooDeep: "このドキュメントは入れ子が深すぎるためプレビューできません",
+          xmlTooMuchContent: "このドキュメントは内容が多すぎるためプレビューできません",
+          renderedTooLarge: "レンダリングされたドキュメントが大きすぎるためプレビューできません",
+          repeatedContentInvalid: "このドキュメントには無効な繰り返しコンテンツが含まれています",
+          odfNoContent: "この OpenDocument ファイルには読み取れる内容がありません",
+          odfPageCount: "このドキュメントにはページがないか、プレビューするにはページが多すぎます",
+          officeDecryptionLimit: "このドキュメントはプレビューで復号するには処理量が多すぎます",
         },
         document: {
           notice:

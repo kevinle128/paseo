@@ -6,6 +6,7 @@ import { tablePreviewPanel } from "../preview/delimited/definition";
 import { fontPreviewPanel } from "../preview/font/definition";
 import { mermaidPreviewPanel } from "../preview/mermaid/definition";
 import { docxPreviewPanel } from "../preview/docx/definition";
+import { odtPreviewPanel } from "../preview/odt/definition";
 import { rtfPreviewPanel } from "../preview/rtf/definition";
 import { videoPreviewPanel } from "../preview/video/definition";
 import { parseFilePanelSelectorKey } from "../resolve";
@@ -16,6 +17,7 @@ const BUILTIN_PRESENTATION = {
   "builtin:image": { title: "image", icon: "Image" },
   "builtin:pdf": { title: "pdf", icon: "FileText" },
   "builtin:docx": docxPreviewPanel.presentation,
+  "builtin:odt": odtPreviewPanel.presentation,
   "builtin:audio": audioPreviewPanel.presentation,
   "builtin:video": videoPreviewPanel.presentation,
   "builtin:rtf": rtfPreviewPanel.presentation,

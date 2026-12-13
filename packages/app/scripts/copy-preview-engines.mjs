@@ -40,7 +40,10 @@ const OTHER_PACKAGES = ["pdfjs-dist", "sql.js"];
 const SOURCE_DIR = path.resolve(__dirname, "../src");
 
 // Packages that ship no licence file. The text is kept next to the other preview licences.
-const LICENSE_TEXTS = new Map([["saxes", "LICENSE.saxes"]]);
+const LICENSE_TEXTS = new Map([
+  ["saxes", "LICENSE.saxes"],
+  ["@nodable/entities", "LICENSE.nodable-entities"],
+]);
 
 // Paseo's own preview workers. esbuild bundles each into `<version>/workers/<name>.js`.
 // `licensePackages` lists every package the bundle contains; the build fails when it holds one that
@@ -78,6 +81,31 @@ const PREVIEW_WORKERS = [
     name: "word-document",
     entry: path.join(SOURCE_DIR, "file-panels/preview/office/word-document.worker.ts"),
     licensePackages: [],
+  },
+  {
+    name: "open-document",
+    entry: path.join(SOURCE_DIR, "file-panels/preview/open-document/open-document.worker.ts"),
+    licensePackages: [
+      "jszip",
+      "lie",
+      "immediate",
+      "setimmediate",
+      "readable-stream",
+      "pako",
+      "saxes",
+      "xmlchars",
+      "@noble/ciphers",
+      "@noble/hashes",
+      "@zip.js/zip.js",
+      "fast-xml-parser",
+      "xml-naming",
+      "fast-xml-builder",
+      "strnum",
+      "anynum",
+      "path-expression-matcher",
+      "@nodable/entities",
+      "entities",
+    ],
   },
 ];
 
@@ -487,6 +515,7 @@ const LOADER_URLS = {
   largeTextWorker: "workers/large-text.js",
   officePrepareWorker: "workers/office-prepare.js",
   wordDocumentWorker: "workers/word-document.js",
+  openDocumentWorker: "workers/open-document.js",
 };
 
 function sqljsUrlPath(file) {
