@@ -196,6 +196,8 @@ test.describe("Archive preview", () => {
     await writeFile(path.join(workspace.repoPath, "broken.zip"), body);
     await openArchive(page, workspace, "broken.zip");
 
+    // The archive panel itself reports the damage, not the generic binary fallback.
+    await expect(visiblePane(page).getByText("This is not a readable ZIP archive.")).toBeVisible();
     const download = visiblePane(page).getByRole("button", { name: "Download", exact: true });
     await expect(download).toBeVisible();
     const downloaded = page.waitForEvent("download");

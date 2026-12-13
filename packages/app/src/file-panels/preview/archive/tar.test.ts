@@ -87,6 +87,24 @@ describe("tarEntries", () => {
     ]);
   });
 
+  it("skips a GNU sparse PAX member instead of listing its packed data", () => {
+    const files: ArchiveFiles = new Map();
+    const entries = tarEntries(
+      tarBytes([
+        {
+          path: "pax-header",
+          type: "x",
+          bytes: encode(paxRecord("GNU.sparse.major", "1") + paxRecord("GNU.sparse.name", "big")),
+        },
+        { path: "./GNUSparseFile.0/big", bytes: encode("1\n0\n4\ndata") },
+        { path: "plain.txt", bytes: encode("plain") },
+      ]),
+      files,
+    );
+    expect(entries.map((entry) => entry.path)).toEqual(["plain.txt"]);
+    expect(files.has("./GNUSparseFile.0/big")).toBe(false);
+  });
+
   it("keeps the raw names of parent and absolute entries", () => {
     const files: ArchiveFiles = new Map();
     const entries = tarEntries(

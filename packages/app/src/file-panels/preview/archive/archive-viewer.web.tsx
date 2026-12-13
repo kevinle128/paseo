@@ -50,6 +50,8 @@ interface ViewerState {
   /** `null` when no password is asked for; otherwise whether the last password was wrong. */
   readonly incorrectPassword: boolean | null;
   readonly failure: PreviewFailure | null;
+  /** The worker stopped (timeout, crash): only Try again, which starts a new one, recovers. */
+  readonly workerStopped: boolean;
 }
 
 type ViewerAction =
@@ -60,7 +62,7 @@ type ViewerAction =
   | { readonly type: "unlocking" }
   | { readonly type: "archive"; readonly entries: readonly ArchiveEntry[] }
   | { readonly type: "entry"; readonly entry: OpenEntry }
-  | { readonly type: "failure"; readonly failure: PreviewFailure }
+  | { readonly type: "failure"; readonly failure: PreviewFailure; readonly workerStopped?: true }
   | { readonly type: "openFolder"; readonly folder: string }
   | { readonly type: "selectEntry"; readonly path: string }
   | { readonly type: "back" };
@@ -73,6 +75,7 @@ const INITIAL_STATE: ViewerState = {
   busy: true,
   incorrectPassword: null,
   failure: null,
+  workerStopped: false,
 };
 
 function viewerReducer(state: ViewerState, action: ViewerAction): ViewerState {
@@ -92,12 +95,18 @@ function viewerReducer(state: ViewerState, action: ViewerAction): ViewerState {
     case "entry":
       return { ...state, busy: false, entry: action.entry };
     case "failure":
-      return { ...state, busy: false, failure: action.failure };
+      return {
+        ...state,
+        busy: false,
+        failure: action.failure,
+        workerStopped: state.workerStopped || action.workerStopped === true,
+      };
     case "openFolder":
       return { ...state, folder: action.folder };
     case "selectEntry":
       return { ...state, selectedPath: action.path, entry: null, busy: true, failure: null };
     case "back":
+      if (state.workerStopped) return state;
       if (state.selectedPath !== null) {
         return { ...state, selectedPath: null, entry: null, failure: null, busy: false };
       }
@@ -165,7 +174,9 @@ export function ArchiveViewer({ bytes, name, attempt, onRetry, download }: Archi
       workerRef.current = null;
     };
     const fail = (cause: unknown) => {
-      if (!controller.signal.aborted) dispatch({ type: "failure", failure: engineFailure(cause) });
+      if (!controller.signal.aborted) {
+        dispatch({ type: "failure", failure: engineFailure(cause), workerStopped: true });
+      }
       stop();
     };
     failRef.current = fail;
@@ -267,7 +278,7 @@ export function ArchiveViewer({ bytes, name, attempt, onRetry, download }: Archi
                 ? t("panels.file.preview.archive.backToArchive")
                 : t("panels.file.preview.archive.parentFolder")
             }
-            disabled={!state.selectedPath && !state.folder}
+            disabled={state.workerStopped || (!state.selectedPath && !state.folder)}
             onPress={goBack}
           />
           <Text style={styles.title} numberOfLines={1}>
@@ -318,7 +329,7 @@ function ViewerBody({
     return (
       <PreviewFailureView
         failure={state.failure}
-        onRetry={state.selectedPath === null ? onRetry : undefined}
+        onRetry={state.selectedPath === null || state.workerStopped ? onRetry : undefined}
         testID="archive-viewer-failure"
       >
         {download}

@@ -31,6 +31,7 @@ import {
   buildZipTree,
   flattenZipTree,
   zipFolderLabel,
+  zipTreeNodeKey,
   type ZipEntry,
   type ZipTreeRow,
 } from "./zip-tree";
@@ -225,17 +226,20 @@ function ZipListing({ entries, fileCount, fileName, sizeBytes, download }: ZipLi
   }, []);
   const close = useCallback(() => setSelected(null), []);
   const clear = useCallback(() => setQuery(""), []);
+  // A filter shows every matching branch open, so folders read as expanded and do not toggle.
+  const filtering = query.trim() !== "";
   const renderRow = useCallback<ListRenderItem<ZipTreeRow>>(
     ({ item }) => (
       <ZipRow
         row={item}
-        collapsed={collapsed.has(item.node.path)}
+        collapsed={!filtering && collapsed.has(item.node.path)}
+        filtering={filtering}
         locale={i18n.resolvedLanguage}
         onToggle={toggle}
         onOpen={open}
       />
     ),
-    [collapsed, i18n.resolvedLanguage, open, toggle],
+    [collapsed, filtering, i18n.resolvedLanguage, open, toggle],
   );
 
   if (selected) {
@@ -281,7 +285,7 @@ function ZipListing({ entries, fileCount, fileName, sizeBytes, download }: ZipLi
   );
 }
 
-const keyOfRow = (row: ZipTreeRow) => row.node.path;
+const keyOfRow = (row: ZipTreeRow) => zipTreeNodeKey(row.node);
 
 function ZipRows({
   rows,
@@ -330,24 +334,25 @@ function ZipRows({
 interface ZipRowProps {
   readonly row: ZipTreeRow;
   readonly collapsed: boolean;
+  readonly filtering: boolean;
   readonly locale: string | undefined;
   readonly onToggle: (path: string) => void;
   readonly onOpen: (entry: ZipEntry) => void;
 }
 
-function ZipRow({ row, collapsed, locale, onToggle, onOpen }: ZipRowProps) {
+function ZipRow({ row, collapsed, filtering, locale, onToggle, onOpen }: ZipRowProps) {
   const { t } = useTranslation();
   const { node, depth } = row;
   const entry = node.entry;
   const folder = entry ? null : zipFolderLabel(node.label);
   const handlePress = useCallback(() => {
     if (entry) onOpen(entry);
-    else onToggle(node.path);
-  }, [entry, node.path, onOpen, onToggle]);
+    else if (!filtering) onToggle(node.path);
+  }, [entry, filtering, node.path, onOpen, onToggle]);
   const indent = useMemo(() => ({ paddingLeft: 8 + depth * 18 }), [depth]);
   const accessibilityState = useMemo(
-    () => (entry ? undefined : { expanded: !collapsed }),
-    [entry, collapsed],
+    () => (entry ? undefined : { expanded: !collapsed, disabled: filtering }),
+    [entry, collapsed, filtering],
   );
   let trailing = "";
   if (entry) {

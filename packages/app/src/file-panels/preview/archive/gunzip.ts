@@ -3,14 +3,27 @@ import { BINARY_PREVIEW_MAX_BYTES } from "../limits";
 import { isPreviewError, PreviewError } from "../preview-failure";
 import { ARCHIVE_MAX_RATIO } from "../zip/bounded-zip";
 
+/** Compressed bytes fed to the decoder per step, so one step expands to at most ~1032 times this. */
+const GZIP_INPUT_CHUNK_BYTES = 16 * 1024;
+
 async function gunzipMember(bytes: Uint8Array<ArrayBuffer>, limit: number) {
-  // A stream over the view, not a Blob, so each attempt does not copy the rest of the file.
-  const reader = new ReadableStream<Uint8Array<ArrayBuffer>>({
-    start(controller) {
-      controller.enqueue(bytes);
-      controller.close();
+  // A stream over the view, not a Blob, so each attempt does not copy the rest of the file. The
+  // input is pulled in small chunks: a decoder inflates a whole chunk before the limit check runs.
+  let offset = 0;
+  const reader = new ReadableStream<Uint8Array<ArrayBuffer>>(
+    {
+      pull(controller) {
+        if (offset >= bytes.length) {
+          controller.close();
+          return;
+        }
+        const end = Math.min(offset + GZIP_INPUT_CHUNK_BYTES, bytes.length);
+        controller.enqueue(bytes.subarray(offset, end));
+        offset = end;
+      },
     },
-  })
+    { highWaterMark: 0 },
+  )
     .pipeThrough(new DecompressionStream("gzip"))
     .getReader();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
@@ -38,8 +51,11 @@ export const GZIP_MAX_FALSE_CUTS = 16;
 type Decoded = { bytes: Uint8Array<ArrayBuffer>; cause: null } | { bytes: null; cause: unknown };
 
 // Block-padded output (bsdtar pipes a whole record) ends in NUL bytes after the last member. The
-// footer can end in zeros too, so up to eight of them are tried back as part of it. The caller
+// footer can end in zeros, and so can the DEFLATE data before it (an empty member ends in nine), so
+// up to PADDING_TRIES_BACK of them are tried back as part of the member. The caller
 // reaches this only when no later member could be cut off, so it runs at most once per member.
+const PADDING_TRIES_BACK = 12;
+
 async function decodeBeforePadding(
   data: Uint8Array<ArrayBuffer>,
   start: number,
@@ -48,7 +64,11 @@ async function decodeBeforePadding(
   let used = data.length;
   while (used > start && data[used - 1] === 0) used--;
   if (used === data.length) return null;
-  for (let keep = Math.max(used, start + 1); keep <= Math.min(used + 8, data.length - 1); keep++) {
+  for (
+    let keep = Math.max(used, start + 1);
+    keep <= Math.min(used + PADDING_TRIES_BACK, data.length - 1);
+    keep++
+  ) {
     const member = await decode(keep);
     if (member.bytes !== null) return member;
   }

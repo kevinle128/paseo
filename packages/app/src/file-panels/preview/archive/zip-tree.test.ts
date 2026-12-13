@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildZipTree, flattenZipTree, zipFolderLabel, type ZipEntry } from "./zip-tree";
+import {
+  buildZipTree,
+  flattenZipTree,
+  zipFolderLabel,
+  zipTreeNodeKey,
+  type ZipEntry,
+} from "./zip-tree";
 
 function file(path: string): ZipEntry {
   return {
@@ -58,5 +64,25 @@ describe("zipFolderLabel", () => {
     expect(zipFolderLabel("a/b/c/d")).toEqual({ prefix: "a/…/c/", name: "d" });
     expect(zipFolderLabel("a/b")).toEqual({ prefix: "a/", name: "b" });
     expect(zipFolderLabel("a")).toEqual({ prefix: "", name: "a" });
+  });
+});
+
+describe("zipTreeNodeKey", () => {
+  it("keeps a file apart from the folder its name implies and from an absolute twin", () => {
+    const nodes = buildZipTree(
+      ["assets", "assets/logo.png", "/abs/root.txt", "abs/root.txt"].map(file),
+    );
+    const rows = flattenZipTree(nodes, new Set(), "");
+    const keys = rows.map((row) => zipTreeNodeKey(row.node));
+    expect(new Set(keys).size).toBe(keys.length);
+    const opened = rows.flatMap((row) => (row.node.entry ? [row.node.entry.path] : []));
+    expect(opened.sort()).toEqual(["/abs/root.txt", "abs/root.txt", "assets", "assets/logo.png"]);
+  });
+
+  it("builds full folder paths for a deeply nested listing", () => {
+    const deep = `${Array.from({ length: 200 }, (_, index) => `d${index}`).join("/")}/leaf.txt`;
+    const [folder] = buildZipTree([file(deep)]);
+    expect(folder?.path).toBe(deep.slice(0, -"/leaf.txt".length));
+    expect(folder?.children[0]?.entry?.path).toBe(deep);
   });
 });

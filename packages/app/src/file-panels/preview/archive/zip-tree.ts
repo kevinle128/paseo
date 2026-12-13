@@ -112,11 +112,13 @@ export function buildZipTree(entries: ReadonlyArray<ZipEntry>): ReadonlyArray<Zi
     let current = root;
     parts.forEach((part, index) => {
       const leaf = index === parts.length - 1 && !entry.isDirectory;
-      const key = leaf ? part : `${part}/`;
+      // Files stay keyed by their raw path so `/a.txt` and `a.txt` remain two openable rows.
+      const key = leaf ? `f:${entry.path}` : `d:${part}`;
       let child = current.children.get(key);
       if (!child) {
         child = {
-          path: parts.slice(0, index + 1).join("/"),
+          // Built from the parent, not by re-joining the segments, so deep paths stay linear.
+          path: current.path ? `${current.path}/${part}` : part,
           name: part,
           entry: leaf ? entry : null,
           children: new Map(),
@@ -127,6 +129,11 @@ export function buildZipTree(entries: ReadonlyArray<ZipEntry>): ReadonlyArray<Zi
     });
   }
   return freeze(root).children;
+}
+
+/** The list key of a node: a file and the folder its name implies can share `path`. */
+export function zipTreeNodeKey(node: ZipTreeNode): string {
+  return node.entry ? `f:${node.entry.path}` : `d:${node.path}`;
 }
 
 function flatten(

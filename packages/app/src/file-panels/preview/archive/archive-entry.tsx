@@ -6,7 +6,7 @@ import { View } from "react-native";
 import { ZoomableImage } from "@/components/zoomable-viewport/image";
 import { FilePanelLoading } from "../../loading";
 import { ThemedFileSourceView } from "../../source/panel";
-import { filePreviewKind, type FilePreviewKind } from "../kind";
+import { filePreviewKind } from "../kind";
 import { PreviewFailureView, PreviewNotice } from "../preview-chrome";
 import type { PreviewFailure } from "../preview-failure";
 import { decodeFileText, FILE_TEXT_PREVIEW_MAX_BYTES } from "../text-decode";
@@ -37,24 +37,13 @@ const NOT_PREVIEWABLE: PreviewFailure = {
   message: "archiveEntryNotPreviewable",
 };
 
-/** Kinds shown as source text: HTML, Markdown, Mermaid, notebooks and RTF never render. */
-const TEXT_KINDS: ReadonlySet<FilePreviewKind> = new Set([
-  "text",
-  "markdown",
-  "html",
-  "mermaid",
-  "ipynb",
-  "rtf",
-  "unsupported",
-]);
-
 interface EntryText {
   readonly text: string;
   readonly truncated: boolean;
 }
 
-function entryText(kind: FilePreviewKind, bytes: Uint8Array<ArrayBuffer>): EntryText | null {
-  if (!TEXT_KINDS.has(kind)) return null;
+/** Any non-image entry that decodes strictly as text shows as source; nothing renders. */
+function entryText(bytes: Uint8Array<ArrayBuffer>): EntryText | null {
   const truncated = bytes.length > FILE_TEXT_PREVIEW_MAX_BYTES;
   const decoded = decodeFileText(bytes.subarray(0, FILE_TEXT_PREVIEW_MAX_BYTES), {
     strict: true,
@@ -79,7 +68,7 @@ export function ArchiveEntryView({
 }) {
   const { t } = useTranslation();
   const kind = filePreviewKind({ name: path });
-  const text = useMemo(() => entryText(kind, bytes), [kind, bytes]);
+  const text = useMemo(() => (kind === "image" ? null : entryText(bytes)), [kind, bytes]);
   const [image, setImage] = useState<{ bytes: Uint8Array<ArrayBuffer>; url: string } | null>(null);
   const [failedImage, setFailedImage] = useState<string | null>(null);
   useEffect(() => {

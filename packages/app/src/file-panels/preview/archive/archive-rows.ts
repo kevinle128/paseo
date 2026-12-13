@@ -43,7 +43,8 @@ export function archiveFolderRows(entries: readonly ArchiveEntry[], folder: stri
         entryPath: item.path,
         directory,
         size: item.size,
-        modified: item.modified,
+        // A folder inferred from a descendant has no date of its own.
+        modified: slash < 0 ? item.modified : null,
         link: directory ? undefined : item.link,
       });
     }

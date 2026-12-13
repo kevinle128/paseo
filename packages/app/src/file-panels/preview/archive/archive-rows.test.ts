@@ -75,4 +75,13 @@ describe("archiveFolderRows", () => {
       },
     ]);
   });
+
+  it("leaves the date of a folder inferred from its files blank", () => {
+    const members = [
+      { path: "d/a.txt", bytes: encode("a"), mtime: 86400 },
+      { path: "d/b.txt", bytes: encode("b"), mtime: 172800 },
+    ];
+    expect(rowsOf(members, "")[0]?.modified).toBeNull();
+    expect(rowsOf(members.toReversed(), "")[0]?.modified).toBeNull();
+  });
 });

@@ -50,6 +50,8 @@ export function tarEntries(bytes: Uint8Array<ArrayBuffer>, files: ArchiveFiles):
   let longLink: string | null = null;
   const globalPax: Record<string, string> = {};
   let localPax: Record<string, string> = {};
+  // GNU sparse PAX members store a sparse map and packed data, not the file's bytes.
+  let localSparse = false;
   let offset = 0;
   let endBlock = false;
   while (offset + 512 <= bytes.length) {
@@ -73,10 +75,12 @@ export function tarEntries(bytes: Uint8Array<ArrayBuffer>, files: ArchiveFiles):
     const path =
       attributes.path || longPath || [prefix, text(offset, 100)].filter(Boolean).join("/");
     const linkpath = attributes.linkpath ?? longLink ?? text(offset + 157, 100);
+    const sparse = !metadata && localSparse;
     if (!metadata) {
       longLink = null;
       longPath = null;
       localPax = {};
+      localSparse = false;
     }
     if (
       path.length > 1024 ||
@@ -113,6 +117,7 @@ export function tarEntries(bytes: Uint8Array<ArrayBuffer>, files: ArchiveFiles):
         if (equals < 1) throw new PreviewError("tarMetadataDamaged");
         const key = record.slice(0, equals);
         const value = record.slice(equals + 1);
+        if (type === "x" && key.startsWith("GNU.sparse.")) localSparse = true;
         if (["path", "linkpath", "size", "mtime"].includes(key)) {
           if (type === "x") localPax[key] = value;
           else if (value || key === "linkpath") globalPax[key] = value;
@@ -120,6 +125,8 @@ export function tarEntries(bytes: Uint8Array<ArrayBuffer>, files: ArchiveFiles):
         }
         cursor = end;
       }
+    } else if (sparse) {
+      files.delete(path);
     } else if (
       type === "" ||
       type === "0" ||

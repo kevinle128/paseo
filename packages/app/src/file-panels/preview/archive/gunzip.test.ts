@@ -57,6 +57,18 @@ describe("gunzip", () => {
     expect(await gunzip(exactBuffer(padded))).toHaveLength(256);
   });
 
+  it("ignores zero padding after an empty member", async () => {
+    // An empty member ends in nine zero bytes: the last DEFLATE byte, then the CRC and size.
+    const padded = Buffer.concat([gzipSync(Buffer.alloc(0)), Buffer.alloc(512)]);
+    expect(await gunzip(exactBuffer(padded))).toHaveLength(0);
+    const joined = Buffer.concat([
+      gzipSync(Buffer.from("abc")),
+      gzipSync(Buffer.alloc(0)),
+      Buffer.alloc(512),
+    ]);
+    expect(new TextDecoder().decode(await gunzip(exactBuffer(joined)))).toBe("abc");
+  });
+
   it("tries the padding retry only on the last member", async () => {
     const texts = Array.from({ length: 20 }, (_, index) => `member ${index}\n`);
     const members = texts.map((text) => gzipSync(Buffer.from(text)));
@@ -65,8 +77,8 @@ describe("gunzip", () => {
     const bytes = await gunzip(exactBuffer(padded));
     expect(new TextDecoder().decode(bytes)).toBe(texts.join(""));
     // Per member: a whole-rest decode and the decode of the cut. The last member adds at most
-    // the nine padding retries; a retry on every member would cost about ten times as much.
-    expect(attempts()).toBeLessThanOrEqual(members.length * 2 + 10);
+    // thirteen padding retries; a retry on every member would cost about ten times as much.
+    expect(attempts()).toBeLessThanOrEqual(members.length * 2 + 14);
   });
 
   it("ignores zero padding after a member whose data holds a gzip header run", async () => {
