@@ -5,6 +5,7 @@ import {
   FONT_PREVIEW_MAX_BYTES,
   LARGE_TEXT_MAX_BYTES,
   OFFICE_PREVIEW_MAX_BYTES,
+  PDF_PREVIEW_MAX_BYTES,
   previewByteLimit,
   TEXT_DOCUMENT_PREVIEW_MAX_BYTES,
 } from "./limits";
@@ -18,12 +19,12 @@ describe("previewByteLimit", () => {
     expect(previewByteLimit("sqlite")).toBe(BINARY_PREVIEW_MAX_BYTES);
     expect(previewByteLimit("text")).toBe(LARGE_TEXT_MAX_BYTES);
     expect(previewByteLimit("font")).toBe(FONT_PREVIEW_MAX_BYTES);
+    expect(previewByteLimit("pdf")).toBe(PDF_PREVIEW_MAX_BYTES);
     expect(FONT_PREVIEW_MAX_BYTES).toBe(10 * 1024 * 1024);
   });
 
   it("has no cap for kinds the browser loads by URL", () => {
     expect(previewByteLimit("image")).toBeNull();
-    expect(previewByteLimit("pdf")).toBeNull();
     expect(previewByteLimit("audio")).toBeNull();
   });
 

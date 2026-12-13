@@ -1,6 +1,6 @@
 # File previews
 
-Built-in panels that show a workspace file as something other than source text. Each format gets one section. The Rich text, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, OpenDocument text and Font panels open binary files and have no Source.
+Built-in panels that show a workspace file as something other than source text. Each format gets one section. The Rich text, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, OpenDocument text, PDF and Font panels open binary files and have no Source.
 
 ## Preview workers
 
@@ -44,6 +44,25 @@ The parsers, the CSV delimiter detector, the table, the page view, the Office sh
 - **What never renders.** Links (the text stays), images that point outside the file, embedded objects, macros, comments, tracked changes, hidden text and sections. XML with a DOCTYPE that has an internal subset or an entity is refused. The page HTML goes through DOMPurify into a frame with `sandbox=""` and a CSP of `default-src 'none'`, so nothing in a file runs or loads a URL.
 - **Failures.** Every failure view offers Download. A worker failure shows "The preview engine could not be loaded" with Try again. A damaged file shows its own text, for example "This is not a readable ZIP archive."
 - **Limits.** Layout, fonts, page breaks and embedded objects differ from the original, as the notice says. A whole-package ODF 1.3 encrypted file shows "uses encryption that the preview cannot open".
+
+## PDF (.pdf)
+
+`.pdf` opens in the PDF panel (`builtin:pdf`).
+
+| Platform      | Result                                                                                             |
+| ------------- | -------------------------------------------------------------------------------------------------- |
+| Web, Electron | pdf.js viewer: canvas pages, selectable text layer, links, zoom, Find, page counter, password form |
+| iOS           | The platform's PDF frame; a failed file URL shows the failure view with Download                   |
+| Android       | "PDF files can't be shown on this device", no Download yet                                         |
+| GPUI          | The frame stub, as before                                                                          |
+
+- **Workers.** One pdf.js `Worker` and one `PDFWorker` belong to one viewer mount and are created in its open effect. Cleanup destroys the task (never awaited), then the `PDFWorker`, then terminates the worker. `GlobalWorkerOptions.workerSrc` is never set: after one failed worker pdf.js turns workers off for the whole page. Try again and a new file version both mount a new viewer, so a worker is never asked to open twice. A worker that dies while the user reads shows "The preview engine could not be loaded" with Try again.
+- **Legacy build.** The engine folder holds pdf.js's `legacy/build` files, not `build`. The modern build needs built-ins (`Math.sumPrecise`, `Promise.try`, `Map.getOrInsertComputed`) that some Chromium versions lack. The legacy main file installs core-js polyfills into the window when the engine loads, and the legacy worker carries its own.
+- **Reads.** The viewer gets the whole file from the shared bounded read: a 50 MiB cap with Load anyway, lifted on the desktop app's own local daemon. The choice survives a change on disk. The 30 second timer covers only the pdf.js open and restarts after a password; a stalled read has no timer.
+- **Limits.** More than 2,000 pages is refused. Find stops at 4 MiB of text.
+- **New versions.** The panel mounts the viewer under `bytesKey(bytes)`. The page, offset, zoom and horizontal scroll of the last 50 documents come back when a changed file reloads; the password is asked again.
+- **Failures.** Every failure view offers Download. A deleted file shows "The file was deleted." with Try again.
+- **Assets.** CMaps, standard fonts and WASM decoders are served from the engine folder. A packaged desktop app serves them through `paseo://app`, where pdf.js loads CMaps on the main thread; no automated test covers that path, so check a PDF that needs a CMap (`cmapPdf()` in `preview/pdf/test-pdfs.ts` writes one) in a packaged build.
 
 ## Rich text (.rtf)
 

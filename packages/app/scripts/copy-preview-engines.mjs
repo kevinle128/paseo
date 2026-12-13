@@ -315,8 +315,11 @@ async function copyFontPackage(pkg, versionDir) {
 
 async function copyPdfjs(pkg, targetDir) {
   await mkdir(targetDir, { recursive: true });
+  // The legacy build ships the polyfills the modern one leaves out (`Math.sumPrecise`, which the
+  // worker calls to write a TrueType font). A browser or an Electron older than that API would
+  // fail to open a PDF with such a font otherwise.
   for (const file of ["pdf.min.mjs", "pdf.worker.min.mjs"]) {
-    await cp(path.join(pkg.dir, "build", file), path.join(targetDir, file));
+    await cp(path.join(pkg.dir, "legacy", "build", file), path.join(targetDir, file));
   }
   for (const folder of ["cmaps", "standard_fonts", "wasm", "iccs"]) {
     await cp(path.join(pkg.dir, folder), path.join(targetDir, folder), { recursive: true });

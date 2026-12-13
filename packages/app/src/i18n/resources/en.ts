@@ -2556,6 +2556,23 @@ export const en = {
         saveUnavailable: "{{format}} documents cannot be shown here. Save a copy to open it.",
         saveCopy: "Save a copy",
       },
+      pdf: {
+        pageCount: "{{current}} / {{count}} pages",
+        pageCount_one: "{{current}} / {{count}} page",
+        pageCount_other: "{{current}} / {{count}} pages",
+        page: "Page {{number}}",
+        previousPage: "Previous page",
+        nextPage: "Next page",
+        zoomOut: "Zoom out",
+        zoomIn: "Zoom in",
+        fitWidth: "Fit width",
+        zoomPercent: "{{percent}}%",
+        openFailed: "Unable to open the PDF",
+        pageFailed: "This PDF page could not render",
+        tooManyPages: "This PDF has more than 2,000 pages, so it cannot be previewed",
+        searchTooLarge: "This PDF has too much text to search",
+        searchFailed: "Could not search this PDF",
+      },
       preview: {
         loadAnyway: "Load anyway",
         tryAgain: "Try again",
@@ -4241,6 +4258,8 @@ export type TranslationResources = TranslationResourcesBase & {
           Partial<Record<TableCountPluralKey, string>>;
       };
       office: TranslationResourcesBase["panels"]["file"]["office"] &
+        Partial<Record<`pageCount_${PluralCategory}`, string>>;
+      pdf: TranslationResourcesBase["panels"]["file"]["pdf"] &
         Partial<Record<`pageCount_${PluralCategory}`, string>>;
     };
   };

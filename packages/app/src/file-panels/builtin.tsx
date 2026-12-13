@@ -5,7 +5,6 @@ import { ScrollView, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { ZoomableImage } from "@/components/zoomable-viewport/image";
 import { useSessionStore } from "@/stores/session-store";
-import { DocumentFrame } from "./document-frame";
 import { FileHtmlPreview } from "./html-preview";
 import { FilePanelLoading } from "./loading";
 import { FileMarkdownPreview } from "./markdown-preview";
@@ -15,6 +14,7 @@ import { FontPanel } from "./preview/font/font-panel";
 import { TEXT_DOCUMENT_PREVIEW_MAX_BYTES } from "./preview/limits";
 import { MermaidFilePreview } from "./preview/mermaid/mermaid-preview";
 import { usePreviewReadCap } from "./preview/read-cap";
+import { PdfFilePanel } from "./preview/pdf/pdf-panel";
 import { RtfPreview } from "./preview/rtf/rtf-preview";
 import { OdtFilePanel } from "./preview/open-document/odt-panel";
 import { DocxFilePanel } from "./preview/office/docx-panel";
@@ -93,14 +93,6 @@ function ImagePanel({ file }: BuiltinFilePanelProps) {
   return <ZoomableImage uri={url.url} testID="image-file-preview" />;
 }
 
-/** PDF: the document in a frame. The platform's viewer renders it; Android has none and says so. */
-function PdfPanel({ file }: BuiltinFilePanelProps) {
-  const url = useFileUrl(file);
-  if (url.status === "loading") return <FilePanelLoading />;
-  if (url.status === "error") return <FilePanelError message={url.error.message} />;
-  return <DocumentFrame url={url.url} testID="pdf-file-preview" />;
-}
-
 function FilePanelError({ message }: { message: string }) {
   return (
     <View style={styles.centerState}>
@@ -113,7 +105,7 @@ const components = {
   "builtin:markdown": MarkdownPanel,
   "builtin:html": HtmlPanel,
   "builtin:image": ImagePanel,
-  "builtin:pdf": PdfPanel,
+  "builtin:pdf": PdfFilePanel,
   "builtin:docx": DocxFilePanel,
   "builtin:odt": OdtFilePanel,
   "builtin:audio": AudioPanel,

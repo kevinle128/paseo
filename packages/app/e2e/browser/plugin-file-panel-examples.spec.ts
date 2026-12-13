@@ -154,16 +154,18 @@ test("a PDF opens in Paseo's own PDF panel with no plugin installed", async ({
     // No plugin claims the file, so there is nothing to choose between.
     await expect(page.getByText("Open .pdf files with", { exact: true })).toBeHidden();
     await expect(page.getByText("Binary preview unavailable")).toHaveCount(0);
-    const frame = page.getByTitle("Document preview", { exact: true });
-    await expect(page.getByTestId("pdf-file-preview")).toBeVisible();
-    await expect(frame).toHaveAttribute("src", /^blob:/);
-    await expectPdfViewerReady(page);
-    await expect(
-      (await pdfViewer(page)).getByRole("textbox", { name: "Page number", exact: true }),
-    ).toHaveValue("1");
+    // Several file tabs stay mounted with display:none, so every locator starts at the visible pane.
+    const pane = page.getByTestId("workspace-file-pane").filter({ visible: true });
+    await expect(pane.getByTestId("pdf-file-preview")).toBeVisible();
+    const counter = pane.getByText("1 / 1 page", { exact: true });
+    await expect(counter).toBeVisible();
+    await expect(pane.locator('canvas[aria-label="Page 1"]')).toBeVisible();
+    await pane.getByTestId("pdf-file-preview").click();
+    await page.keyboard.press("ControlOrMeta+f");
+    await pane.getByRole("textbox", { name: "Find in pane", exact: true }).fill("Paseo PDF");
+    await expect(pane.locator(".pdf-find-match").first()).toHaveText(/\S/);
     await captureWideAndCompact(page, testInfo, "builtin-pdf", async () => {
-      await expect(frame).toBeInViewport();
-      await expectPdfViewerReady(page);
+      await expect(pane.getByText("1 / 1 page", { exact: true })).toBeInViewport();
     });
   } finally {
     await workspace.cleanup();
