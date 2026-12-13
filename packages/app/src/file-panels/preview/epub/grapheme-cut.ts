@@ -78,8 +78,8 @@ export function graphemeCutIndex(characters: readonly string[], end: number): nu
     }
     end -= pairedIndicators % 2;
   }
-  // GB9b: a prepend character always belongs to the character after it.
-  while (end > 0 && PREPEND.test(characters[end - 1] ?? "")) {
+  // GB9b: a prepend character always belongs to the character after it, when there is one.
+  while (end > 0 && end < characters.length && PREPEND.test(characters[end - 1] ?? "")) {
     end -= 1;
   }
   return end;

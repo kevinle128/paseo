@@ -96,6 +96,12 @@ describe("MediaDialog", () => {
     const dialog = host.querySelector('[role="dialog"]')!;
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
     expect(document.activeElement).toBe(player);
+    // Inside the native controls the media element stays the active element, so the dialog must
+    // leave Tab to the browser there instead of jumping to Close.
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    player.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(player);
     // Tab walks the player's own controls before it wraps back to Close.
     let wrapped = false;
     for (let step = 0; step < 20 && !wrapped; step += 1) {

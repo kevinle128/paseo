@@ -32,6 +32,33 @@ it("TTML captions keep the timing of successive spans in one paragraph", () => {
   );
 });
 
+it("TTML captions advance a sequence by the end of an untimed paragraph's spans", () => {
+  const captions = parseXml(`
+    <tt xmlns="http://www.w3.org/ns/ttml">
+      <body><div timeContainer="seq"><p> <span end="1s">One</span> </p><p><span
+        end="1s">Two</span></p></div></body>
+    </tt>
+  `);
+  expect(ttmlCaptions(captions)).toBe(
+    "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nOne\n\n00:00:01.000 --> 00:00:02.000\nTwo\n",
+  );
+});
+
+it("TTML captions stop before the repeated text of many spans grows past the output limit", () => {
+  const spans = Array.from(
+    { length: 1000 },
+    (_, index) => `<span begin="${index * 2}s" end="${index * 2 + 1}s">a</span>`,
+  ).join("");
+  const captions = parseXml(`
+    <tt xmlns="http://www.w3.org/ns/ttml">
+      <body><div><p begin="0s" end="2000s">${"b".repeat(100_000)} ${spans}</p></div></body>
+    </tt>
+  `);
+  const output = ttmlCaptions(captions);
+  expect(output.startsWith("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n")).toBe(true);
+  expect(output.length).toBeLessThanOrEqual(4 * 1024 * 1024 + 16);
+});
+
 it("DFXP captions in the October 2006 namespace convert with their frame rate", () => {
   const captions = parseXml(`
     <tt xmlns="http://www.w3.org/2006/10/ttaf1" xmlns:ttp="http://www.w3.org/2006/10/ttaf1#parameter"

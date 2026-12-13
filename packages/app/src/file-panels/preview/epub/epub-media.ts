@@ -132,6 +132,10 @@ export function ttmlCaptions(root: XmlNode) {
   }
 
   const cues: string[] = [];
+  // Cues repeat the text that stays on screen, so a small track can expand a lot: cap the output.
+  const outputLimit = 4 * 1024 * 1024;
+  let outputSize = 0;
+  const full = () => cues.length >= 4096 || outputSize >= outputLimit;
   function timing(node: XmlNode, start: number, end: number) {
     const [offset, until, duration] = [node.attrs.begin, node.attrs.end, node.attrs.dur].map(
       (value) => (value === undefined ? null : captionTime(value)),
@@ -177,27 +181,46 @@ export function ttmlCaptions(root: XmlNode) {
     return timed ? finish : childrenEnd;
   }
   function pushCue(from: number, to: number, payload: string) {
-    if (cues.length < 4096) cues.push(`${vttTime(from)} --> ${vttTime(to)}\n${payload}`);
+    if (full()) return;
+    // A cue that does not fit ends the track, so later cues never show out of order.
+    if (outputSize + payload.length + 32 > outputLimit) {
+      outputSize = outputLimit;
+      return;
+    }
+    const cue = `${vttTime(from)} --> ${vttTime(to)}\n${payload}`;
+    cues.push(cue);
+    outputSize += cue.length + 2;
   }
   function visit(node: XmlNode, start: number, end: number): number {
     const interval = timing(node, start, end);
     if (!interval) return start;
     const { begin, finish } = interval;
-    if (begin >= finish || cues.length >= 4096) return Math.min(end, begin);
+    if (begin >= finish || full()) return Math.min(end, begin);
     if (node.name === "ttml:p") {
       const segments: Segment[] = [];
       timedChildren(node, begin, finish, true, segments);
+      // An untimed paragraph whose text all sits in timed spans ends with its last text, so the
+      // next paragraph of a sequence still shows.
+      const textEnd = Math.max(
+        begin,
+        ...segments.filter((segment) => segment.text.trim()).map((segment) => segment.end),
+      );
+      const paragraphEnd = !interval.timed && textEnd > begin ? textEnd : finish;
       const times = [
-        ...new Set([begin, finish, ...segments.flatMap((segment) => [segment.begin, segment.end])]),
+        ...new Set([
+          begin,
+          paragraphEnd,
+          ...segments.flatMap((segment) => [segment.begin, segment.end]),
+        ]),
       ]
-        .filter((time) => time >= begin && time <= finish)
+        .filter((time) => time >= begin && time <= paragraphEnd)
         .sort((a, b) => a - b);
       // One cue per stretch with the same text: a new cue starts when a span starts or ends.
       let pending: { from: number; to: number; payload: string } | null = null;
       for (let i = 0; i + 1 < times.length; i += 1) {
         const from = times[i]!;
         const to = times[i + 1]!;
-        if (!Number.isFinite(to)) break;
+        if (!Number.isFinite(to) || full()) break;
         const payload = segments
           .filter((segment) => segment.begin <= from && segment.end >= to)
           .map((segment) => segment.text)
@@ -217,7 +240,7 @@ export function ttmlCaptions(root: XmlNode) {
         pending = { from, to, payload };
       }
       if (pending?.payload) pushCue(pending.from, pending.to, pending.payload);
-      return finish;
+      return paragraphEnd;
     }
     const sequential = node.attrs.timeContainer === "seq";
     let childrenEnd = begin;
