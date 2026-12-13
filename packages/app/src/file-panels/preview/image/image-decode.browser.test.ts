@@ -207,23 +207,32 @@ it("rejects a deflate TIFF strip that inflates past the size its image declares"
   ).rejects.toMatchObject({ code: "tiffStripOversized" });
 }, 60_000);
 
-/** A 1x1 8-bit gray TIFF with one alpha sample whose ExtraSamples value is `extraSamples`. */
-function grayAlphaTiff(gray: number, alpha: number, extraSamples: number): Uint8Array<ArrayBuffer> {
+/**
+ * A 1x1 gray TIFF with one alpha sample whose ExtraSamples value is `extraSamples`.
+ * `photometric` 0 is WhiteIsZero and 1 is BlackIsZero; `bits` is 8 or 16.
+ */
+function grayAlphaTiff(
+  gray: number,
+  alpha: number,
+  extraSamples: number,
+  { photometric = 1, bits = 8 }: { photometric?: number; bits?: number } = {},
+): Uint8Array<ArrayBuffer> {
+  const sampleBytes = bits / 8;
   const tags = [
     [256, 3, 1, 1],
     [257, 3, 1, 1],
-    [258, 3, 2, 8],
+    [258, 3, 2, bits],
     [259, 3, 1, 1],
-    [262, 3, 1, 1],
+    [262, 3, 1, photometric],
     [273, 4, 1, 0],
     [277, 3, 1, 2],
     [278, 3, 1, 1],
-    [279, 4, 1, 2],
+    [279, 4, 1, 2 * sampleBytes],
     [338, 3, 1, extraSamples],
   ];
   const data = 14 + tags.length * 12;
   tags[5]![3] = data;
-  const bytes = new ArrayBuffer(data + 2);
+  const bytes = new ArrayBuffer(data + 2 * sampleBytes);
   const view = new DataView(bytes);
   view.setUint16(0, 0x4949);
   view.setUint16(2, 42, true);
@@ -231,9 +240,14 @@ function grayAlphaTiff(gray: number, alpha: number, extraSamples: number): Uint8
   view.setUint16(8, tags.length, true);
   tags.forEach((tag, index) => setEntry(view, index, tag));
   // BitsPerSample holds two SHORT values inline; setEntry writes the first.
-  view.setUint16(10 + 2 * 12 + 10, 8, true);
-  view.setUint8(data, gray);
-  view.setUint8(data + 1, alpha);
+  view.setUint16(10 + 2 * 12 + 10, bits, true);
+  if (bits === 16) {
+    view.setUint16(data, gray, true);
+    view.setUint16(data + 2, alpha, true);
+  } else {
+    view.setUint8(data, gray);
+    view.setUint8(data + 1, alpha);
+  }
   return new Uint8Array(bytes);
 }
 
@@ -263,4 +277,37 @@ it("unpremultiplies associated TIFF alpha and keeps unassociated alpha as stored
   );
   expect(unassociated[3]).toBe(128);
   expect(Math.abs(unassociated[0]! - 64)).toBeLessThanOrEqual(2);
+}, 60_000);
+
+it("unpremultiplies a stored WhiteIsZero sample before inverting it", async () => {
+  const options = { signal: SIGNAL, attempt: 0 };
+
+  // Stored gray 128 at half opacity is full darkness: black at half opacity.
+  const eight = await firstPixel(
+    await decodeImagePreview(grayAlphaTiff(128, 128, 1, { photometric: 0 }), "tiff", options),
+  );
+  expect(eight[3]).toBe(128);
+  expect(eight[0]!).toBeLessThanOrEqual(2);
+
+  const sixteen = await firstPixel(
+    await decodeImagePreview(
+      grayAlphaTiff(32768, 32768, 1, { photometric: 0, bits: 16 }),
+      "tiff",
+      options,
+    ),
+  );
+  expect(sixteen[3]).toBe(128);
+  expect(sixteen[0]!).toBeLessThanOrEqual(2);
+}, 60_000);
+
+it("unpremultiplies 16-bit associated alpha from the full-precision sample", async () => {
+  // Gray 16448 (64 in 8 bits) at half opacity is straight gray 128.
+  const pixel = await firstPixel(
+    await decodeImagePreview(grayAlphaTiff(16448, 32768, 1, { bits: 16 }), "tiff", {
+      signal: SIGNAL,
+      attempt: 0,
+    }),
+  );
+  expect(pixel[3]).toBe(128);
+  expect(Math.abs(pixel[0]! - 128)).toBeLessThanOrEqual(2);
 }, 60_000);

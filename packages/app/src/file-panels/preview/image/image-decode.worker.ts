@@ -230,38 +230,37 @@ function validateTiffFormat(metadata: TiffIfd) {
     throw new PreviewError("tiffColorFormat");
 }
 
+// Color is computed at the sample bit depth and only rounded to 8 bits when it is written.
 // Associated alpha (ExtraSamples 1) stores premultiplied color; ImageData takes straight alpha.
-function unpremultiply(rgba: Uint8ClampedArray, offset: number, opacity: number) {
-  if (opacity === 0 || opacity === 255) return;
-  for (let channel = 0; channel < 3; channel++)
-    rgba[offset + channel] = (rgba[offset + channel]! * 255) / opacity;
-}
-
 function tiffRgba(image: TiffIfd) {
   const rgba = new Uint8ClampedArray(image.width * image.height * 4);
-  const scale = image.bitsPerSample === 16 ? 257 : 1;
+  const max = image.bitsPerSample === 16 ? 65535 : 255;
   const palette = image.palette;
   const alpha = image.alpha;
   // The tiff decoder inverts every WhiteIsZero sample, alpha included.
-  const invertAlpha = alpha && image.type === 0;
+  const whiteIsZero = image.type === 0;
   const associated = alpha && image.associatedAlpha;
   for (let pixel = 0; pixel < image.width * image.height; pixel++) {
     const index = pixel * image.components;
+    const value = alpha ? image.data[index + image.components - 1]! : max;
+    const opacity = (whiteIsZero && alpha ? max - value : value) / max;
+    const straight = (sample: number) =>
+      associated && opacity > 0 && opacity < 1 ? sample / opacity : sample;
+    const out = pixel * 4;
     if (palette) {
       const color = palette[image.data[index]!] ?? [0, 0, 0];
       for (let channel = 0; channel < 3; channel++)
-        rgba[pixel * 4 + channel] = color[channel]! / 257;
+        rgba[out + channel] = straight(color[channel]!) / 257;
     } else if (image.type === 2) {
       for (let channel = 0; channel < 3; channel++)
-        rgba[pixel * 4 + channel] = image.data[index + channel]! / scale;
+        rgba[out + channel] = (straight(image.data[index + channel]!) * 255) / max;
     } else {
-      const gray = image.data[index]! / scale;
-      rgba.fill(gray, pixel * 4, pixel * 4 + 3);
+      // Unpremultiply the stored WhiteIsZero sample, then invert it for display.
+      const sample = image.data[index]!;
+      const gray = whiteIsZero ? max - straight(max - sample) : straight(sample);
+      rgba.fill((gray * 255) / max, out, out + 3);
     }
-    const value = alpha ? image.data[index + image.components - 1]! / scale : 255;
-    const opacity = invertAlpha ? 255 - value : value;
-    rgba[pixel * 4 + 3] = opacity;
-    if (associated) unpremultiply(rgba, pixel * 4, opacity);
+    rgba[out + 3] = opacity * 255;
   }
   return rgba;
 }
