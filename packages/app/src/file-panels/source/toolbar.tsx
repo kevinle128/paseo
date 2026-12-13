@@ -29,7 +29,7 @@ export function TextFileToolbar({
   conflict,
 }: {
   size: number;
-  lineCount: number;
+  lineCount?: number;
   view?: TextFileView;
   onViewChange?(view: TextFileView): void;
   editorStatus?: FileEditorStatus;
@@ -58,13 +58,15 @@ export function TextFileToolbar({
             >
               {formatFileSize(size)}
             </Text>
-            <Text
-              style={styles.whisper}
-              numberOfLines={1}
-              accessibilityLabel={t("panels.file.editor.lines", { count: lineCount })}
-            >
-              {t("panels.file.editor.lines", { count: lineCount })}
-            </Text>
+            {lineCount === undefined ? null : (
+              <Text
+                style={styles.whisper}
+                numberOfLines={1}
+                accessibilityLabel={t("panels.file.editor.lines", { count: lineCount })}
+              >
+                {t("panels.file.editor.lines", { count: lineCount })}
+              </Text>
+            )}
           </View>
           <View
             style={styles.status}

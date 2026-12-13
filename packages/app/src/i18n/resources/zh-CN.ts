@@ -2478,6 +2478,9 @@ export const zhCN: TranslationResources = {
       noPreview: "没有可用预览",
       binaryPreviewUnavailable: "二进制预览不可用",
       tooLargeToDisplay: "此文件过大，无法显示",
+      largeText: {
+        updateHost: "请更新主机，以预览大于 {{size}} 的文本文件。",
+      },
       documentUnsupported: "无法在此设备上显示 {{type}} 文件",
       failedToLoad: "加载文件失败",
       notFound: "找不到文件",
@@ -2547,6 +2550,9 @@ export const zhCN: TranslationResources = {
           textTooManyRows: "文本预览最多支持 500 万行。",
           tableUnavailable: "此数据表不可用。",
           databaseTooManyTables: "数据库预览最多支持 100 个数据表。",
+          textNotUtf8: "此文件不是 UTF-8 文本。请用其他应用打开以查看内容。",
+          textFileChanged: "文件在加载时发生了变化。请重试。",
+          textCopyBeforeLoaded: "请等文件加载完成后再复制。",
           fontDamaged: "字体已损坏或不受支持",
           diagramRenderFailed: "无法渲染该图表。源代码中显示文本。",
           diagramTooLong: "该图表过长，无法渲染。源代码中显示文本。",
@@ -2634,6 +2640,12 @@ export const zhCN: TranslationResources = {
           pages: "{{count}} 页",
           pages_one: "{{count}} 页",
           pages_other: "{{count}} 页",
+        },
+        largeText: {
+          readyToCopy: "文件已可复制。请再按一次复制。",
+          anotherCopy: "另一个复制正在进行。",
+          copyFailed: "无法复制文件",
+          firstMegabyte: "预览仅限 {{size}} 文件的前 1 MB。",
         },
         table: {
           rows: "{{formatted}} 行",

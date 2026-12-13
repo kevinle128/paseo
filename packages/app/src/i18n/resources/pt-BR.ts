@@ -2547,6 +2547,9 @@ export const ptBR: TranslationResources = {
       noPreview: "Nenhuma prévia disponível",
       binaryPreviewUnavailable: "Prévia binária indisponível",
       tooLargeToDisplay: "Este arquivo é grande demais para exibir",
+      largeText: {
+        updateHost: "Atualize o host para visualizar arquivos de texto maiores que {{size}}.",
+      },
       documentUnsupported: "Arquivos {{type}} não podem ser exibidos neste dispositivo",
       failedToLoad: "Falha ao carregar arquivo",
       notFound: "Arquivo não encontrado",
@@ -2621,6 +2624,9 @@ export const ptBR: TranslationResources = {
           textTooManyRows: "As prévias de texto aceitam até 5 milhões de linhas.",
           tableUnavailable: "Esta tabela não está disponível.",
           databaseTooManyTables: "As prévias de banco de dados são limitadas a 100 tabelas.",
+          textNotUtf8: "Este arquivo não é texto UTF-8. Abra-o em outro app para ver o conteúdo.",
+          textFileChanged: "O arquivo mudou durante o carregamento. Tente novamente.",
+          textCopyBeforeLoaded: "Aguarde o fim do carregamento do arquivo antes de copiar.",
           fontDamaged: "A fonte está danificada ou não é compatível",
           diagramRenderFailed: "Não foi possível renderizar o diagrama. Fonte mostra o texto.",
           diagramTooLong:
@@ -2724,6 +2730,12 @@ export const ptBR: TranslationResources = {
           pages: "{{count}} páginas",
           pages_one: "{{count}} página",
           pages_other: "{{count}} páginas",
+        },
+        largeText: {
+          readyToCopy: "Arquivo pronto para copiar. Pressione Copiar novamente.",
+          anotherCopy: "Outra cópia está em andamento.",
+          copyFailed: "Não foi possível copiar o arquivo",
+          firstMegabyte: "Visualização limitada ao primeiro 1 MB de um arquivo de {{size}}.",
         },
         table: {
           rows: "{{formatted}} linhas",

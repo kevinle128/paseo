@@ -6,6 +6,7 @@ import {
 import type { FileWriteResult } from "@getpaseo/protocol/messages";
 import type {
   FileContents,
+  FileKind,
   FileObservation,
   FileRangeContents,
   FileSession,
@@ -15,6 +16,8 @@ import type {
 interface StoredFile {
   bytes: Uint8Array;
   revision: number;
+  mimeType: string;
+  kind: FileKind;
 }
 
 /**
@@ -39,6 +42,7 @@ export class InMemoryFileSession implements FileSession {
   private urlCount = 0;
   private nextWriteError: string | null = null;
   private nextReadError: string | null = null;
+  private nextRangeReadError: string | null = null;
   private nextReadGate: Promise<void> | null = null;
 
   /** The next write reports this error instead of writing. */
@@ -49,6 +53,11 @@ export class InMemoryFileSession implements FileSession {
   /** The next read rejects with this error instead of returning the file. */
   failNextRead(error: string): void {
     this.nextReadError = error;
+  }
+
+  /** The next range read rejects with this error. `failNextRead` acts on whole reads only. */
+  failNextRangeRead(error: string): void {
+    this.nextRangeReadError = error;
   }
 
   /** Holds the next read until the returned function is called. */
@@ -64,9 +73,18 @@ export class InMemoryFileSession implements FileSession {
    * Writes the file as another program would. `silent` stores it without telling observers, as a
    * write the watcher has not reported yet; `announce` tells them.
    */
-  put(path: string, content: string | Uint8Array, options: { silent?: boolean } = {}): void {
+  put(
+    path: string,
+    content: string | Uint8Array,
+    options: { silent?: boolean; mimeType?: string; kind?: FileKind } = {},
+  ): void {
     const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
-    this.files.set(path, { bytes, revision: ++this.revision });
+    this.files.set(path, {
+      bytes,
+      revision: ++this.revision,
+      mimeType: options.mimeType ?? "text/plain",
+      kind: options.kind ?? "text",
+    });
     if (!options.silent) this.notify(path);
   }
 
@@ -145,6 +163,11 @@ export class InMemoryFileSession implements FileSession {
     signal?: AbortSignal;
   }): Promise<FileRangeContents> {
     input.signal?.throwIfAborted();
+    if (this.nextRangeReadError) {
+      const error = this.nextRangeReadError;
+      this.nextRangeReadError = null;
+      throw new Error(error);
+    }
     const file = this.files.get(input.target.path);
     if (!file) throw new PluginFileDeletedError();
     const current = version(file);
@@ -184,7 +207,7 @@ export class InMemoryFileSession implements FileSession {
     this.writes.push(
       typeof input.content === "string" ? input.content : `bytes:${input.content.length}`,
     );
-    this.put(input.target.path, input.content);
+    this.put(input.target.path, input.content, { mimeType: file.mimeType, kind: file.kind });
     const written = this.files.get(input.target.path)!;
     return { status: "written", ...version(written) };
   }
@@ -207,7 +230,7 @@ export class InMemoryFileSession implements FileSession {
   private observation(path: string): FileObservation {
     const file = this.files.get(path);
     if (!file) return { status: "missing", cwd: "/", path };
-    return { status: "ready", kind: "text", mimeType: "text/plain", ...version(file) };
+    return { status: "ready", kind: file.kind, mimeType: file.mimeType, ...version(file) };
   }
 
   private notify(path: string): void {

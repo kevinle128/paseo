@@ -106,6 +106,9 @@ export const PREVIEW_FAILURE_CODES = [
   "notebookCellTooLarge",
   "notebookUnsupported",
   "notebookTooManyOutputs",
+  "textNotUtf8",
+  "textFileChanged",
+  "textCopyBeforeLoaded",
 ] as const;
 
 export type PreviewFailureCode = (typeof PREVIEW_FAILURE_CODES)[number];

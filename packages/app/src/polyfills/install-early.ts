@@ -5,10 +5,13 @@
 import { polyfillCrypto } from "./crypto";
 import { polyfillNavigator } from "./navigator";
 import { polyfillScreenOrientation } from "./screen-orientation";
+import { polyfillTextDecoder } from "./text-decoder";
 import { configureZodJit } from "./zod-jit";
 
 configureZodJit();
 polyfillCrypto();
 polyfillNavigator();
+// After polyfillCrypto, which installs the decoder this one wraps when the runtime has none.
+polyfillTextDecoder();
 // Polyfill screen.orientation for WebKitGTK desktop runtimes that lack the API.
 polyfillScreenOrientation();

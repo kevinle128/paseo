@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
+import { sourceFileBudgets } from "@/constants/resource-budget";
 import { i18n } from "@/i18n/i18next";
 import { formatFileSize } from "@/utils/format-file-size";
 import { BuiltinFilePanelView } from "../../builtin";
@@ -170,7 +171,8 @@ it("caps the read with Load anyway and keeps the choice", async () => {
   expect(sawTooLarge).toBe(false);
   expect(container.textContent).not.toContain(TOO_LARGE);
   expect(session.reads.length).toBeGreaterThan(readsBefore);
-  expect(session.reads.at(-1)?.maxBytes).toBe(Infinity);
+  // The panel's cap is gone; only the host's whole-read limit bounds the read.
+  expect(session.reads.at(-1)?.maxBytes).toBe(sourceFileBudgets.plain);
 });
 
 it("offers Download when the read fails", async () => {

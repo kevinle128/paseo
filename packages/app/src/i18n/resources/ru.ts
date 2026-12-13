@@ -2547,6 +2547,9 @@ export const ru: TranslationResources = {
       noPreview: "Предварительный просмотр недоступен",
       binaryPreviewUnavailable: "Предварительный просмотр двоичного файла недоступен.",
       tooLargeToDisplay: "Этот файл слишком велик для отображения",
+      largeText: {
+        updateHost: "Обновите хост, чтобы просматривать текстовые файлы больше {{size}}.",
+      },
       documentUnsupported: "Файлы {{type}} нельзя показать на этом устройстве",
       failedToLoad: "Не удалось загрузить файл",
       notFound: "Файл не найден",
@@ -2624,6 +2627,10 @@ export const ru: TranslationResources = {
           textTooManyRows: "Предпросмотр текста поддерживает до 5 миллионов строк.",
           tableUnavailable: "Эта таблица недоступна.",
           databaseTooManyTables: "Предпросмотр базы данных ограничен 100 таблицами.",
+          textNotUtf8:
+            "Этот файл не является текстом в UTF-8. Откройте его в другом приложении, чтобы увидеть содержимое.",
+          textFileChanged: "Файл изменился во время загрузки. Повторите попытку.",
+          textCopyBeforeLoaded: "Дождитесь окончания загрузки файла, прежде чем копировать.",
           fontDamaged: "Шрифт повреждён или не поддерживается",
           diagramRenderFailed:
             "Не удалось отобразить диаграмму. Исходный текст показывает содержимое.",
@@ -2730,6 +2737,12 @@ export const ru: TranslationResources = {
           pages_few: "Страниц: {{count}}",
           pages_many: "Страниц: {{count}}",
           pages_other: "Страниц: {{count}}",
+        },
+        largeText: {
+          readyToCopy: "Файл готов к копированию. Нажмите «Копировать» ещё раз.",
+          anotherCopy: "Другое копирование уже выполняется.",
+          copyFailed: "Не удалось скопировать файл",
+          firstMegabyte: "Предпросмотр ограничен первым 1 МБ файла размером {{size}}.",
         },
         table: {
           rows: "Строк: {{formatted}}",

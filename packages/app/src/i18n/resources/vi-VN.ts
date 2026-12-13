@@ -2538,6 +2538,9 @@ export const viVN: TranslationResources = {
       noPreview: "Không có bản xem trước",
       binaryPreviewUnavailable: "Không có bản xem trước nhị phân",
       tooLargeToDisplay: "Tệp quá lớn để hiển thị",
+      largeText: {
+        updateHost: "Hãy cập nhật máy chủ để xem trước tệp văn bản lớn hơn {{size}}.",
+      },
       documentUnsupported: "Không thể hiển thị tệp {{type}} trên thiết bị này",
       failedToLoad: "Không thể tải tệp",
       notFound: "Không tìm thấy tệp",
@@ -2609,6 +2612,10 @@ export const viVN: TranslationResources = {
           textTooManyRows: "Bản xem trước văn bản hỗ trợ tối đa 5 triệu dòng.",
           tableUnavailable: "Bảng này không khả dụng.",
           databaseTooManyTables: "Bản xem trước cơ sở dữ liệu giới hạn ở 100 bảng.",
+          textNotUtf8:
+            "Tệp này không phải văn bản UTF-8. Hãy mở bằng ứng dụng khác để xem nội dung.",
+          textFileChanged: "Tệp đã thay đổi trong khi đang tải. Hãy thử lại.",
+          textCopyBeforeLoaded: "Hãy đợi tệp tải xong trước khi sao chép.",
           fontDamaged: "Phông chữ bị hỏng hoặc không được hỗ trợ",
           diagramRenderFailed: "Không thể hiển thị sơ đồ. Mã nguồn hiển thị văn bản.",
           diagramTooLong: "Sơ đồ này quá dài để hiển thị. Mã nguồn hiển thị văn bản.",
@@ -2705,6 +2712,12 @@ export const viVN: TranslationResources = {
           pages: "{{count}} trang",
           pages_one: "{{count}} trang",
           pages_other: "{{count}} trang",
+        },
+        largeText: {
+          readyToCopy: "Tệp đã sẵn sàng để sao chép. Nhấn Sao chép lần nữa.",
+          anotherCopy: "Một thao tác sao chép khác đang diễn ra.",
+          copyFailed: "Không thể sao chép tệp",
+          firstMegabyte: "Bản xem trước chỉ gồm 1 MB đầu tiên của tệp {{size}}.",
         },
         table: {
           rows: "{{formatted}} hàng",

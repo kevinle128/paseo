@@ -2562,6 +2562,10 @@ export const fr: TranslationResources = {
       noPreview: "Aucun aperçu disponible",
       binaryPreviewUnavailable: "Aperçu indisponible pour un fichier binaire",
       tooLargeToDisplay: "Ce fichier est trop volumineux pour être affiché",
+      largeText: {
+        updateHost:
+          "Mettez à jour l'hôte pour prévisualiser les fichiers texte de plus de {{size}}.",
+      },
       documentUnsupported: "Les fichiers {{type}} ne peuvent pas être affichés sur cet appareil",
       failedToLoad: "Impossible de charger le fichier",
       notFound: "Fichier introuvable",
@@ -2636,6 +2640,10 @@ export const fr: TranslationResources = {
           textTooManyRows: "Les aperçus de texte prennent en charge jusqu'à 5 millions de lignes.",
           tableUnavailable: "Cette table est indisponible.",
           databaseTooManyTables: "Les aperçus de base de données sont limités à 100 tables.",
+          textNotUtf8:
+            "Ce fichier n'est pas un texte UTF-8. Ouvrez-le dans une autre application pour voir son contenu.",
+          textFileChanged: "Le fichier a changé pendant son chargement. Réessayez.",
+          textCopyBeforeLoaded: "Attendez la fin du chargement du fichier avant de le copier.",
           fontDamaged: "La police est endommagée ou non prise en charge",
           diagramRenderFailed: "Impossible d'afficher le diagramme. Source affiche le texte.",
           diagramTooLong: "Ce diagramme est trop long pour être affiché. Source affiche le texte.",
@@ -2737,6 +2745,12 @@ export const fr: TranslationResources = {
           pages: "{{count}} pages",
           pages_one: "{{count}} page",
           pages_other: "{{count}} pages",
+        },
+        largeText: {
+          readyToCopy: "Fichier prêt à être copié. Appuyez de nouveau sur Copier.",
+          anotherCopy: "Une autre copie est en cours.",
+          copyFailed: "Impossible de copier le fichier",
+          firstMegabyte: "Aperçu limité au premier 1 Mo d'un fichier de {{size}}.",
         },
         table: {
           rows: "{{formatted}} lignes",

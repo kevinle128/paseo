@@ -8,12 +8,13 @@ import { PreviewNotice } from "../preview-chrome";
 import { filePreviewDelimiter, parseDelimitedPreview } from "./delimited";
 
 /** A bounded table of the first rows and columns: native has no worker-backed virtual table. */
-export function DelimitedTablePreview({ text, params }: TextFilePreviewProps) {
+export function DelimitedTablePreview({ text, params, truncated }: TextFilePreviewProps) {
   const { t } = useTranslation();
   const delimiter = filePreviewDelimiter({ name: params.path });
   const table = useMemo(
-    () => (delimiter ? parseDelimitedPreview(text, delimiter) : null),
-    [text, delimiter],
+    () =>
+      delimiter ? parseDelimitedPreview(text, delimiter, { inputComplete: !truncated }) : null,
+    [text, delimiter, truncated],
   );
   // The catalog entry claims only csv and tsv, so the delimiter is never null here.
   if (!table) return null;

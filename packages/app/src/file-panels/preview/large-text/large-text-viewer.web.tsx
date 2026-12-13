@@ -1,19 +1,32 @@
 // Ported from t3code (MIT), apps/web/src/components/files/LargeTextViewer.tsx @ 5769aab5. See ../LICENSE.t3code
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import type { PluginFile } from "@getpaseo/plugin/client";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { useOptionalToast } from "@/contexts/toast-api-context";
 import { previewEngineUrl } from "@/file-preview/engines/engine-url";
 import { ensurePreviewEngines } from "@/file-preview/engines/preview-engines";
 import type { Theme } from "@/styles/theme";
 import { formatFileSize } from "@/utils/format-file-size";
 import { FilePanelLoading } from "../../loading";
 import { parseDelimitedPreview, type PreviewDelimiter } from "../delimited/delimited";
-import type { PreviewFailure } from "../preview-failure";
+import { engineFailure } from "../engine-failure";
+import { LARGE_TEXT_MAX_BYTES } from "../limits";
 import { PreviewFailureView, PreviewNotice } from "../preview-chrome";
-import { LARGE_TEXT_MAX_COLUMNS, PREVIEW_PAGE_ROWS, type TextPreviewResult } from "./protocol";
+import { PreviewError, previewFailure, type PreviewFailure } from "../preview-failure";
+import { startWorker } from "../start-worker.web";
+import { decodeFileText } from "../text-decode";
+import { WorkerClosedError } from "../worker-rpc";
+import {
+  LARGE_TEXT_MAX_COLUMNS,
+  PREVIEW_PAGE_ROWS,
+  type TextPreviewRequest,
+  type TextPreviewResult,
+} from "./protocol";
+import { openRangeFeed, type RangeFeed } from "./range-feed";
 import { ThemedVirtualTable } from "./virtual-table.web";
 
 const FIRST_SCREEN_BYTES = 16 * 1024;
@@ -85,18 +98,44 @@ function withPage(old: PageMap, index: number, rows: string[][]): PageMap {
   return next;
 }
 
-const ENGINE_UNREADABLE: PreviewFailure = {
-  code: "engineUnreadable",
-  message: "engineUnreadable",
-};
+/** A file that changes during a load restarts it this many times before the load fails. */
+const MAX_RESTARTS = 2;
+
+// Reopening a recent file paints its first screen at once while the worker indexes it again.
+const recentFirstScreens = new Map<string, { text: string; complete: boolean }>();
+
+function rememberFirstScreen(key: string, text: string, complete: boolean) {
+  recentFirstScreens.delete(key);
+  recentFirstScreens.set(key, { text, complete });
+  if (recentFirstScreens.size > 32) {
+    const oldest = recentFirstScreens.keys().next();
+    if (!oldest.done) recentFirstScreens.delete(oldest.value);
+  }
+}
+
+/** The bytes as a buffer the worker can take over, copying when the view shares its buffer. */
+function toTransferable(bytes: Uint8Array): ArrayBuffer {
+  const { buffer } = bytes;
+  if (
+    buffer instanceof ArrayBuffer &&
+    bytes.byteOffset === 0 &&
+    bytes.byteLength === buffer.byteLength
+  ) {
+    return buffer;
+  }
+  return bytes.slice().buffer;
+}
+
+function isFileChangedError(cause: unknown): boolean {
+  return cause instanceof Error && cause.name === "PluginFileConflictError";
+}
 
 /**
  * Starts the indexing worker once the engine host is loaded. The worker ends with the signal.
  * A host that cannot load, or a worker script that cannot load, is an `engineUnreadable` failure.
  */
 async function startIndexWorker(input: {
-  text: string;
-  delimiter: PreviewDelimiter | null;
+  open: Extract<TextPreviewRequest, { type: "open" }>;
   attempt: number;
   signal: AbortSignal;
   onStarted: (engine: Worker | null) => void;
@@ -107,14 +146,18 @@ async function startIndexWorker(input: {
   let engines;
   try {
     engines = await ensurePreviewEngines();
-  } catch {
-    if (!signal.aborted) input.onFailure(ENGINE_UNREADABLE);
+  } catch (cause) {
+    if (!signal.aborted) input.onFailure(engineFailure(cause));
     return;
   }
   if (signal.aborted) return;
-  const engine = new Worker(previewEngineUrl(engines.urls.largeTextWorker, input.attempt), {
-    type: "module",
-  });
+  let engine: Worker;
+  try {
+    engine = startWorker(previewEngineUrl(engines.urls.largeTextWorker, input.attempt));
+  } catch (cause) {
+    input.onFailure(engineFailure(cause));
+    return;
+  }
   input.onStarted(engine);
   signal.addEventListener(
     "abort",
@@ -130,11 +173,15 @@ async function startIndexWorker(input: {
   engine.addEventListener("error", (event) => {
     // The failure is shown with Try again; it must not also surface as an uncaught window error.
     event.preventDefault();
-    if (!signal.aborted) input.onFailure(ENGINE_UNREADABLE);
+    if (!signal.aborted) {
+      input.onFailure(
+        engineFailure(new WorkerClosedError(event.message || "The preview worker failed")),
+      );
+    }
   });
   // A Worker has no target origin.
   // oxlint-disable-next-line unicorn/require-post-message-target-origin
-  engine.postMessage({ type: "open", text: input.text, delimiter: input.delimiter });
+  engine.postMessage(input.open);
 }
 
 /** Counts appear once indexing ends; the prefix count alone would understate the file. */
@@ -158,39 +205,151 @@ function statusText(t: TFunction, locale: string, meta: Meta, delimiter: Preview
 
 export interface LargeTextViewerProps {
   readonly name: string;
-  readonly text: string;
+  /** The whole text, already in the window. Set this or `source`. */
+  readonly text?: string;
+  /** A file read by range and streamed to the worker. Set this or `text`. */
+  readonly source?: { readonly file: PluginFile; readonly sizeBytes: number };
   readonly delimiter: PreviewDelimiter | null;
   /** Try again count: each attempt starts the worker from a fresh URL. */
   readonly attempt: number;
   readonly onRetry: () => void;
   /** Extra actions beside Try again on the failure view, such as Download. */
   readonly failureActions?: ReactNode;
+  /** The user chose to read a file past the size cap. */
+  readonly allowLargeFile?: boolean;
+  /** Shown on a "too large" failure while `allowLargeFile` is false. */
+  readonly onLoadAnyway?: () => void;
+  /** Called when a load starts; the load reads the newest version on disk. */
+  readonly onLoadStart?: () => void;
+  /**
+   * Called once when a load ends: `true` when indexing completed, `false` when it failed. The
+   * owner applies a pending disk change after a success and reloads nothing after a failure.
+   */
+  readonly onSettled?: (ok: boolean) => void;
   readonly revealLine?: number | null;
   readonly revealRequestId?: number;
 }
 
 export function LargeTextViewer(props: LargeTextViewerProps) {
   const { t, i18n } = useTranslation();
-  const { text, delimiter, attempt } = props;
+  const toast = useOptionalToast();
+  const { text, delimiter, attempt, allowLargeFile = false } = props;
   const [meta, setMeta] = useState<Meta | null>(null);
   const [pages, setPages] = useState<PageMap>(() => new Map());
   const [error, setError] = useState<PreviewFailure | null>(null);
+  // Loads that restarted because the file changed while it was read, per attempt.
+  const [restarts, setRestarts] = useState({ attempt, count: 0 });
+  const restartCount = restarts.attempt === attempt ? restarts.count : 0;
   const worker = useRef<Worker | null>(null);
+  const workerReady = useRef(false);
   const pending = useRef(new Set<number>());
-  // Own the indexing worker, discarding its replies when the text changes or the viewer unmounts.
+  const clipboardSession = useRef<{ writing: boolean; staged?: string }>({ writing: false });
+  const copyPending = useRef<{
+    waitingForIndex: boolean;
+    resolve: (text: string) => void;
+    reject: (cause: Error) => void;
+  } | null>(null);
+  const announceLoadStart = useEffectEvent(() => props.onLoadStart?.());
+  const announceSettled = useEffectEvent((ok: boolean) => props.onSettled?.(ok));
+  const sourceFile = props.source?.file;
+  const sourceSize = props.source?.sizeBytes;
+  // Own the range feed and indexing worker, discarding their replies when the input changes or the
+  // viewer unmounts.
   useEffect(() => {
-    // A replacement text must discard the previous worker's error and pages.
+    // A replacement input must discard the previous worker's error and pages.
     // oxlint-disable-next-line react/set-state-in-effect
     setError(null);
     setMeta(null);
     setPages(new Map());
     const requested = pending.current;
     const controller = new AbortController();
+    const { signal } = controller;
+    let indexed = false;
     let prefetched = false;
+    let settled = false;
+    let feeding = true;
+    let rangeFeed: RangeFeed | null = null;
+    let firstSent = false;
+    const settle = (ok: boolean) => {
+      if (settled || signal.aborted) return;
+      settled = true;
+      announceSettled(ok);
+    };
+    const fail = (failure: PreviewFailure) => {
+      if (signal.aborted) return;
+      feeding = false;
+      settle(false);
+      // The indexed bytes are of no use once the load failed.
+      worker.current?.terminate();
+      worker.current = null;
+      setError(failure);
+    };
+    const failRead = (cause: unknown) => {
+      if (signal.aborted) return;
+      if (isFileChangedError(cause)) {
+        feeding = false;
+        if (restartCount < MAX_RESTARTS) {
+          setRestarts({ attempt, count: restartCount + 1 });
+        } else {
+          fail(previewFailure(new PreviewError("textFileChanged"), "readFailed"));
+        }
+        return;
+      }
+      fail(previewFailure(cause, "readFailed"));
+    };
+    const paintFirstScreen = (screenText: string, complete: boolean) => {
+      if (indexed || signal.aborted) return;
+      const screen = firstScreenState(screenText, delimiter, complete);
+      if (!screen) return;
+      prefetched = true;
+      setPages(screen.pages);
+      setMeta(screen.meta);
+    };
+    const answerPull = async (engine: Worker) => {
+      if (!feeding || !rangeFeed) return;
+      try {
+        if (!firstSent) {
+          firstSent = true;
+          // The first screen keeps the first range, so the worker gets a copy it can take over.
+          const copy = rangeFeed.first.slice().buffer;
+          // A Worker has no target origin.
+          // oxlint-disable-next-line unicorn/require-post-message-target-origin
+          engine.postMessage({ type: "chunk", bytes: copy }, [copy]);
+          return;
+        }
+        const next = await rangeFeed.next();
+        if (signal.aborted || !feeding) return;
+        if (next === null) {
+          // oxlint-disable-next-line unicorn/require-post-message-target-origin
+          engine.postMessage({ type: "end" });
+          return;
+        }
+        const bytes = toTransferable(next);
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin
+        engine.postMessage({ type: "chunk", bytes }, [bytes]);
+      } catch (cause) {
+        failRead(cause);
+      }
+    };
     const onResult = (result: TextPreviewResult, engine: Worker) => {
-      if (result.type === "error") {
-        setError(result);
+      if (result.type === "pull") {
+        void answerPull(engine);
+      } else if (result.type === "copy") {
+        copyPending.current?.resolve(result.text);
+        copyPending.current = null;
+      } else if (result.type === "error") {
+        copyPending.current?.reject(new Error(result.message));
+        copyPending.current = null;
+        if (result.operation !== "copy") fail(result);
       } else if (result.type === "meta") {
+        indexed = true;
+        if (result.complete && !workerReady.current) {
+          workerReady.current = true;
+          if (copyPending.current?.waitingForIndex) {
+            // oxlint-disable-next-line unicorn/require-post-message-target-origin
+            engine.postMessage({ type: "copy" });
+          }
+        }
         if (prefetched) {
           // Keeps the painted first screen until the worker's own pages replace it.
           prefetched = false;
@@ -198,54 +357,147 @@ export function LargeTextViewer(props: LargeTextViewerProps) {
           for (const index of [0, 1]) {
             if (index * PREVIEW_PAGE_ROWS >= result.count) break;
             requested.add(index);
-            // A Worker has no target origin.
             // oxlint-disable-next-line unicorn/require-post-message-target-origin
             engine.postMessage({ type: "page", index });
           }
         }
         setMeta(result);
+        if (result.complete) settle(true);
       } else {
         requested.delete(result.index);
         setPages((old) => withPage(old, result.index, result.rows));
       }
     };
-    const start = () => {
-      if (controller.signal.aborted) return;
-      void startIndexWorker({
-        text,
-        delimiter,
+    const startWorkerWith = (open: Extract<TextPreviewRequest, { type: "open" }>) =>
+      startIndexWorker({
+        open,
         attempt,
-        signal: controller.signal,
+        signal,
         onStarted: (engine) => {
           worker.current = engine;
         },
         onResult,
-        onFailure: setError,
+        onFailure: fail,
       });
+    // Two frames after the first screen paints, so the worker's start does not delay the paint.
+    const scheduleWorker = (open: Extract<TextPreviewRequest, { type: "open" }>) => {
+      const start = () => {
+        if (!signal.aborted) void startWorkerWith(open);
+      };
+      if (prefetched) requestAnimationFrame(() => requestAnimationFrame(start));
+      else start();
     };
-    // Only this bounded prefix is parsed on the window's thread. Indexing the whole text and
-    // building later pages stay in the worker.
-    const screen = firstScreenState(
-      text.slice(0, FIRST_SCREEN_BYTES),
-      delimiter,
-      text.length <= FIRST_SCREEN_BYTES,
-    );
-    if (screen) {
-      prefetched = true;
-      setPages(screen.pages);
-      setMeta(screen.meta);
-      requestAnimationFrame(() => requestAnimationFrame(start));
-    } else start();
+    if (sourceFile !== undefined && sourceSize !== undefined) {
+      announceLoadStart();
+      const cacheKey = `${sourceFile.path}\n${sourceFile.size}\n${sourceFile.modifiedAt}`;
+      const open = {
+        type: "open",
+        stream: true,
+        sizeBytes: sourceSize,
+        truncated: false,
+        allowLargeFile,
+        delimiter,
+      } as const;
+      if (sourceSize > LARGE_TEXT_MAX_BYTES && !allowLargeFile) {
+        // The worker answers with the size and the file's range is never requested.
+        void startWorkerWith(open);
+      } else {
+        const cached = recentFirstScreens.get(cacheKey);
+        if (cached) paintFirstScreen(cached.text, cached.complete);
+        void (async () => {
+          try {
+            rangeFeed = await openRangeFeed(sourceFile, {
+              maxBytes: allowLargeFile ? Infinity : LARGE_TEXT_MAX_BYTES,
+              signal,
+            });
+            if (signal.aborted) return;
+            const complete = rangeFeed.sizeBytes <= rangeFeed.first.length;
+            const decoded = decodeFileText(rangeFeed.first, { truncated: !complete });
+            if (decoded.ok) {
+              rememberFirstScreen(cacheKey, decoded.text, complete);
+              paintFirstScreen(decoded.text, complete);
+            }
+            scheduleWorker({ ...open, sizeBytes: rangeFeed.sizeBytes });
+          } catch (cause) {
+            failRead(cause);
+          }
+        })();
+      }
+    } else if (text !== undefined) {
+      // Only this bounded prefix is parsed on the window's thread. Indexing the whole text and
+      // building later pages stay in the worker.
+      paintFirstScreen(text.slice(0, FIRST_SCREEN_BYTES), text.length <= FIRST_SCREEN_BYTES);
+      scheduleWorker({ type: "open", text, delimiter });
+    }
     return () => {
       controller.abort();
       requested.clear();
+      copyPending.current?.reject(new Error("Preview closed"));
+      copyPending.current = null;
+      worker.current = null;
+      workerReady.current = false;
+      clipboardSession.current = { writing: false };
     };
-  }, [text, delimiter, attempt]);
+  }, [text, sourceFile, sourceSize, delimiter, attempt, allowLargeFile, restartCount]);
+  const readContents = useCallback(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const waitingForIndex = !workerReady.current;
+        copyPending.current = { resolve, reject, waitingForIndex };
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin
+        if (!waitingForIndex) worker.current?.postMessage({ type: "copy" });
+      }),
+    [],
+  );
+  // Select all plus Copy copies the whole file, which only the worker has. The write starts
+  // within the copy gesture while the worker reads the text; a browser that refuses an
+  // asynchronous write gets the text staged for the next Copy.
   const copyAll = useCallback(
-    (clipboard: DataTransfer) => {
-      clipboard.setData("text/plain", text);
+    async (clipboard: DataTransfer) => {
+      const session = clipboardSession.current;
+      const available = text ?? session.staged;
+      if (available !== undefined) {
+        clipboard.setData("text/plain", available);
+        delete session.staged;
+        return;
+      }
+      if (session.writing || copyPending.current) {
+        toast?.show(t("panels.file.preview.largeText.anotherCopy"));
+        return;
+      }
+      session.writing = true;
+      try {
+        const contents = readContents();
+        if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
+          const data = contents.then((value) => new Blob([value], { type: "text/plain" }));
+          void data.catch(() => undefined);
+          try {
+            await navigator.clipboard.write([new ClipboardItem({ "text/plain": data })]);
+            session.writing = false;
+            return;
+          } catch {
+            // A fresh native copy gesture can write the text if this async write is rejected.
+          }
+        }
+        const staged = await contents;
+        if (clipboardSession.current === session) {
+          session.staged = staged;
+          toast?.show(t("panels.file.preview.largeText.readyToCopy"));
+        }
+      } catch {
+        if (clipboardSession.current === session) {
+          toast?.error(t("panels.file.preview.largeText.copyFailed"));
+        }
+      }
+      session.writing = false;
     },
-    [text],
+    [readContents, t, text, toast],
+  );
+  const handleCopyAll = useCallback(
+    (clipboard: DataTransfer) => {
+      void copyAll(clipboard);
+    },
+    [copyAll],
   );
   const getRows = useCallback((page: number) => pages.get(page), [pages]);
   const loadPage = useCallback((page: number) => {
@@ -257,7 +509,13 @@ export function LargeTextViewer(props: LargeTextViewerProps) {
   }, []);
   if (error) {
     return (
-      <PreviewFailureView failure={error} onRetry={props.onRetry}>
+      <PreviewFailureView
+        failure={error}
+        onRetry={error.code === "documentTooLarge" ? undefined : props.onRetry}
+        onLoadAnyway={
+          error.code === "documentTooLarge" && !allowLargeFile ? props.onLoadAnyway : undefined
+        }
+      >
         {props.failureActions}
       </PreviewFailureView>
     );
@@ -284,7 +542,7 @@ export function LargeTextViewer(props: LargeTextViewerProps) {
           name={props.name}
           count={meta.count}
           indexing={!meta.complete}
-          onCopyAll={copyAll}
+          onCopyAll={handleCopyAll}
           columns={meta.columns}
           header={header}
           source={!delimiter}

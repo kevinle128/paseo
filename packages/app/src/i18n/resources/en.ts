@@ -2537,6 +2537,9 @@ export const en = {
       noPreview: "No preview available",
       binaryPreviewUnavailable: "Binary preview unavailable",
       tooLargeToDisplay: "This file is too large to display",
+      largeText: {
+        updateHost: "Update the host to preview text files larger than {{size}}.",
+      },
       documentUnsupported: "{{type}} files can't be shown on this device",
       failedToLoad: "Failed to load file",
       notFound: "File not found",
@@ -2607,6 +2610,9 @@ export const en = {
           textTooManyRows: "Text previews support up to 5 million rows.",
           tableUnavailable: "This table is unavailable.",
           databaseTooManyTables: "Database previews are limited to 100 tables.",
+          textNotUtf8: "This file is not UTF-8 text. Open it in another app to view its contents.",
+          textFileChanged: "The file changed while it loaded. Try again.",
+          textCopyBeforeLoaded: "Wait for the file to finish loading before copying.",
           fontDamaged: "The font is damaged or unsupported",
           diagramRenderFailed: "The diagram could not be rendered. Source shows the text.",
           diagramTooLong: "This diagram is too long to render. Source shows the text.",
@@ -2702,6 +2708,12 @@ export const en = {
           pages: "{{count}} pages",
           pages_one: "{{count}} page",
           pages_other: "{{count}} pages",
+        },
+        largeText: {
+          readyToCopy: "File ready to copy. Press Copy again.",
+          anotherCopy: "Another copy is in progress.",
+          copyFailed: "Could not copy file",
+          firstMegabyte: "Preview limited to the first 1 MB of a {{size}} file.",
         },
         table: {
           rows: "{{formatted}} rows",

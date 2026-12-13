@@ -7,4 +7,5 @@ export const workspaceDeckRetentionLimit = 3;
 export const sourceFileBudgets: SourceFileBudgets = {
   highlighted: 10 * 1024 * 1024,
   plain: 50 * 1024 * 1024,
+  plainOnRangeHost: 50 * 1024 * 1024,
 };
