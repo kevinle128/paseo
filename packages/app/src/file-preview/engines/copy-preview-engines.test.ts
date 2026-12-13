@@ -72,7 +72,7 @@ describe("copyPreviewEngines", () => {
     const { dir, version } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
 
     const loader = readFileSync(path.join(outputRoot, "loader.js"), "utf8");
-    for (const name of ["rtf", "notebook", "large-text"]) {
+    for (const name of ["rtf", "notebook", "large-text", "archive"]) {
       expect(readFileSync(path.join(dir, `workers/${name}.js`), "utf8")).toContain(
         "Ported from t3code (MIT)",
       );
@@ -103,6 +103,7 @@ describe("copyPreviewEngines", () => {
           "image-decode",
           "sqlite",
           "presentation",
+          "archive",
         ].map((name) => ({
           name,
           entry,

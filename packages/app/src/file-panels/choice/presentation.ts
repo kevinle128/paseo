@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import type { PluginIcon } from "@getpaseo/plugin/client";
 import type { FilePanel } from "../panels";
+import { archivePreviewPanel } from "../preview/archive/definition";
 import { audioPreviewPanel } from "../preview/audio/definition";
 import { tablePreviewPanel } from "../preview/delimited/definition";
 import { fontPreviewPanel } from "../preview/font/definition";
@@ -35,6 +36,7 @@ const BUILTIN_PRESENTATION = {
   "builtin:font": fontPreviewPanel.presentation,
   "builtin:mermaid": mermaidPreviewPanel.presentation,
   "builtin:sqlite": sqlitePreviewPanel.presentation,
+  "builtin:archive": archivePreviewPanel.presentation,
   "builtin:source": { title: "source", icon: "Code" },
 } as const;
 

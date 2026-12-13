@@ -2529,6 +2529,7 @@ export const en = {
           font: "Font",
           mermaid: "Mermaid",
           notebook: "Notebook",
+          archive: "Archive",
           source: "Source",
           table: "Table",
           sqlite: "SQLite",
@@ -2709,6 +2710,51 @@ export const en = {
           notebookUnsupported: "Preview supports version 4 notebooks with up to 500 cells.",
           notebookTooManyOutputs: "A notebook cell has too many outputs to preview.",
           presentationNoWorkerFonts: "This browser has no fonts in workers",
+          tarNumericFormat: "This TAR uses an unsupported numeric format.",
+          tarHeaderDamaged: "The TAR header is damaged.",
+          archiveEntryDamaged: "An archive entry is too large or damaged.",
+          archiveMetadataTooLarge: "Archive metadata is too large.",
+          tarMetadataDamaged: "The TAR metadata is damaged.",
+          archiveEmpty: "This archive has no readable entries.",
+          archiveEntryUnavailable: "This archive entry is unavailable.",
+          archiveEntryTooLarge: "Entry previews are limited to 10 MB.",
+          archiveEntryNotPreviewable: "Only UTF-8 text and images can be opened inside an archive.",
+          archiveNativeUnsupported: "This archive opens in another app on this device.",
+          archiveSaveUnavailable:
+            "This archive can't be opened here. Save a copy to open it in another app.",
+        },
+        archive: {
+          backToArchive: "Back to archive",
+          parentFolder: "Parent folder",
+          archiveContents: "Archive contents",
+          entries: "{{formatted}} entries",
+          entries_one: "{{formatted}} entry",
+          entries_other: "{{formatted}} entries",
+          entriesTable: "Archive entries",
+          name: "Name",
+          size: "Size",
+          modified: "Modified",
+          folderEmpty: "This folder is empty.",
+          textLimited: "Preview limited to the first 1 MB.",
+          sizeZero: "0 bytes",
+          sizeKilobytes: "{{size}} KB",
+          sizeMegabytes: "{{size}} MB",
+          fileCount: "{{count}} files",
+          fileCount_one: "{{count}} file",
+          fileCount_other: "{{count}} files",
+          files: "{{count}} files",
+          files_one: "{{count}} file",
+          files_other: "{{count}} files",
+          folderLabel: "{{path}} folder",
+          filterFiles: "Filter files in ZIP",
+          filterPlaceholder: "Filter {{count}} files",
+          filterPlaceholder_one: "Filter {{count}} file",
+          filterPlaceholder_other: "Filter {{count}} files",
+          clearFilter: "Clear filter",
+          noMatch: "No files match “{{query}}”",
+          noMatchDetail: "The filter checks file names and folder paths.",
+          emptyZip: "This ZIP is empty",
+          emptyZipDetail: "It has no files.",
         },
         document: {
           notice: "Text and images. Layout and embedded objects may differ from the original.",
@@ -4329,6 +4375,8 @@ type AgoPluralKey = `${"daysAgo" | "hoursAgo" | "minutesAgo"}_${PluralCategory}`
 // i18next plural categories differ by locale, so locale catalogs may add the
 // explicit v4 suffixes they need while retaining the canonical fallback keys.
 type TableCountPluralKey = `${"rows" | "columns" | "lines"}_${PluralCategory}`;
+type ArchiveCountPluralKey =
+  `${"entries" | "fileCount" | "files" | "filterPlaceholder"}_${PluralCategory}`;
 
 export type TranslationResources = TranslationResourcesBase & {
   providerUsage: TranslationResourcesBase["providerUsage"] & {
@@ -4348,6 +4396,8 @@ export type TranslationResources = TranslationResourcesBase & {
           Partial<Record<`${"rowCount" | "columnCount"}_${PluralCategory}`, string>>;
         notebook: TranslationResourcesBase["panels"]["file"]["preview"]["notebook"] &
           Partial<Record<`status_${PluralCategory}`, string>>;
+        archive: TranslationResourcesBase["panels"]["file"]["preview"]["archive"] &
+          Partial<Record<ArchiveCountPluralKey, string>>;
       };
       office: TranslationResourcesBase["panels"]["file"]["office"] &
         Partial<Record<`pageCount_${PluralCategory}` | `slideCount_${PluralCategory}`, string>>;

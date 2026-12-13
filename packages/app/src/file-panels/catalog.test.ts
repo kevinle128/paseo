@@ -124,8 +124,20 @@ describe("built-in file panels", () => {
   });
 
   it("has no Source for files that are not text", () => {
-    expect(candidateIds({ path: "archive.zip", kind: "binary" })).toEqual([]);
+    expect(candidateIds({ path: "data.bin", kind: "binary" })).toEqual([]);
   });
+
+  it.each(["zip", "JAR", "tar", "gz", "tgz"])(
+    "opens the archive extension %s in Archive when the daemon reports binary",
+    (extension) => {
+      expect(candidateIds({ path: `bundle.${extension}`, kind: "binary" })).toEqual([
+        "builtin:archive",
+      ]);
+      expect(candidateIds({ path: `bundle.${extension}`, kind: "text" })).toEqual([
+        "builtin:source",
+      ]);
+    },
+  );
 
   it.each(["png", "jpg", "jpeg", "gif", "webp", "svg"])(
     "registers the image extension %s",

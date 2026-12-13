@@ -83,6 +83,20 @@ const PREVIEW_WORKERS = [
     ],
   },
   {
+    name: "archive",
+    entry: path.join(SOURCE_DIR, "file-panels/preview/archive/archive.worker.ts"),
+    licensePackages: [
+      "jszip",
+      // The jszip browser build (dist/jszip.min.js) inlines these.
+      "lie",
+      "immediate",
+      "setimmediate",
+      "readable-stream",
+      "pako",
+      "@zip.js/zip.js",
+    ],
+  },
+  {
     name: "word-document",
     entry: path.join(SOURCE_DIR, "file-panels/preview/office/word-document.worker.ts"),
     licensePackages: [],
@@ -566,6 +580,7 @@ const LOADER_URLS = {
   heicDecoder: "heic-to/heic-to.js",
   sqliteWorker: "workers/sqlite.js",
   presentationWorker: "workers/presentation.js",
+  archiveWorker: "workers/archive.js",
 };
 
 function sqljsUrlPath(file) {

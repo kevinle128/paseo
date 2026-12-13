@@ -110,6 +110,17 @@ export const PREVIEW_FAILURE_CODES = [
   "textFileChanged",
   "textCopyBeforeLoaded",
   "presentationNoWorkerFonts",
+  "tarNumericFormat",
+  "tarHeaderDamaged",
+  "archiveEntryDamaged",
+  "archiveMetadataTooLarge",
+  "tarMetadataDamaged",
+  "archiveEmpty",
+  "archiveEntryUnavailable",
+  "archiveEntryTooLarge",
+  "archiveEntryNotPreviewable",
+  "archiveNativeUnsupported",
+  "archiveSaveUnavailable",
 ] as const;
 
 export type PreviewFailureCode = (typeof PREVIEW_FAILURE_CODES)[number];

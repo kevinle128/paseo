@@ -60,7 +60,7 @@ const sourceAppearance = (theme: Theme) => ({
   },
 });
 const ThemedFileEditorView = withUnistyles(FileEditorView, sourceAppearance);
-const ThemedFileSourceView = withUnistyles(FileSourceView, sourceAppearance);
+export const ThemedFileSourceView = withUnistyles(FileSourceView, sourceAppearance);
 
 /** The daemon refuses to write larger files. */
 const MAX_EDITABLE_BYTES = 1024 * 1024;
