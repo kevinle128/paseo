@@ -1,12 +1,12 @@
 # File previews
 
-Built-in panels that show a workspace file as something other than source text. Each format gets one section. The Rich text, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word and Font panels open binary files and have no Source.
+Built-in panels that show a workspace file as something other than source text. Each format gets one section. The Rich text, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, OpenDocument text and Font panels open binary files and have no Source.
 
 ## Preview workers
 
-Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/large-text.js` for CSV and TSV, and `workers/office-prepare.js` plus `workers/word-document.js` for Word. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
+Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/large-text.js` for CSV and TSV, `workers/office-prepare.js` plus `workers/word-document.js` for Word, and `workers/open-document.js` for OpenDocument text. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
 
-- **Licences.** A worker bundle carries the licence of every package it bundles under `workers/licenses/<pkg>/`. The build fails when a bundled package is not in the worker's `licensePackages` list, so a new dependency of a worker needs a line there. A package that ships no licence file gets its text from `packages/app/src/file-panels/preview/LICENSE.<pkg>` (now only `LICENSE.saxes`). Each worker entry carries a `/*! ... */` notice that survives minification and points at `LICENSE.t3code` or `LICENSE.opencode` in the version folder.
+- **Licences.** A worker bundle carries the licence of every package it bundles under `workers/licenses/<pkg>/`. The build fails when a bundled package is not in the worker's `licensePackages` list, so a new dependency of a worker needs a line there. A package that ships no licence file gets its text from `packages/app/src/file-panels/preview/LICENSE.<pkg>` (now `LICENSE.saxes` and `LICENSE.nodable-entities`). Each worker entry carries a `/*! ... */` notice that survives minification and points at `LICENSE.t3code` or `LICENSE.opencode` in the version folder.
 - **Engine imports.** A worker never bundles an `@betteroffice/*` engine. `workerEngineImports` in the copy script maps each engine import to its copied file by relative URL (`../docx/...`): the engine finds its WASM with `new URL(..., import.meta.url)`, and a bundled copy would break that URL and load a second font package.
 
 The parsers, the CSV delimiter detector, the table, the page view, the Office shell and the Mermaid file guard are ported from t3code under its MIT licence; see `packages/app/src/file-panels/preview/LICENSE.t3code`.
@@ -27,6 +27,23 @@ The parsers, the CSV delimiter detector, the table, the page view, the Office sh
 - **Zip patch.** `@zip.js/zip.js` runs with a patch (`patches/@zip.js+zip.js+2.25.0.patch`, applied by `scripts/postinstall-patches.mjs`). It refuses to import a codec from a URL, so a worker never loads code the app did not bundle, and it makes `entry.arrayBuffer` return the read promise directly.
 - **Failures.** Every failure view offers Download.
 - **Limits.** A paragraph that mixes Hangul and Chinese shows boxes for the Chinese glyphs, because the engine's font fallback picks only the Korean face.
+
+## OpenDocument text (.odt)
+
+`.odt` opens in the OpenDocument text panel (`builtin:odt`). `.ott`, `.fodt` and `.sxw` are not previewed.
+
+| Platform      | Result                                                                                   |
+| ------------- | ---------------------------------------------------------------------------------------- |
+| Web, Electron | Paged document view, a page count and a password form; the notice says layout may differ |
+| iOS, Android  | "Open in another app" through the share sheet                                            |
+| GPUI          | "Save a copy" through the Save dialog                                                    |
+
+- **Worker.** `open-document` bounds the zip (2,048 entries, 50 MiB expanded, 8 MiB per XML part), decrypts an ODF 1.2 encrypted file with the password the user types, and renders `content.xml` to page HTML. It replies with a document, a password request or a coded failure. The window gives it 30 seconds, again after each password, and the password never leaves the worker.
+- **Reads.** The panel reads the bytes with a 50 MiB cap and Load anyway. The desktop app's own local daemon has no cap. Load anyway lifts the read cap only: a file whose expanded size is over 50 MiB still fails with "The expanded document is too large to preview safely".
+- **What renders.** Headings, paragraphs, character formatting, lists with their number format and start value, tables with repeated rows and cells, footnotes and endnotes after the page, and images stored in the file (PNG, JPEG, GIF, WebP up to 4 MiB and 16,777,216 pixels).
+- **What never renders.** Links (the text stays), images that point outside the file, embedded objects, macros, comments, tracked changes, hidden text and sections. XML with a DOCTYPE that has an internal subset or an entity is refused. The page HTML goes through DOMPurify into a frame with `sandbox=""` and a CSP of `default-src 'none'`, so nothing in a file runs or loads a URL.
+- **Failures.** Every failure view offers Download. A worker failure shows "The preview engine could not be loaded" with Try again. A damaged file shows its own text, for example "This is not a readable ZIP archive."
+- **Limits.** Layout, fonts, page breaks and embedded objects differ from the original, as the notice says. A whole-package ODF 1.3 encrypted file shows "uses encryption that the preview cannot open".
 
 ## Rich text (.rtf)
 

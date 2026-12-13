@@ -2530,6 +2530,7 @@ export const ptBR: TranslationResources = {
           image: "Imagem",
           pdf: "PDF",
           docx: "Word",
+          odt: "Texto OpenDocument",
           audio: "Áudio",
           video: "Vídeo",
           rtf: "Texto formatado",
@@ -2652,6 +2653,15 @@ export const ptBR: TranslationResources = {
             "Esta pasta de trabalho contém blocos de folha de estilos duplicados.",
           workbookSheetCount: "Esta pasta de trabalho tem planilhas inválidas ou em excesso.",
           workbookMissingSheet: "Falta uma planilha nesta pasta de trabalho.",
+          xmlInvalid: "Este documento contém XML inválido ou não compatível",
+          xmlTooDeep: "Este documento tem aninhamento profundo demais para visualizar",
+          xmlTooMuchContent: "Este documento tem conteúdo demais para visualizar",
+          renderedTooLarge: "O documento renderizado é grande demais para visualizar",
+          repeatedContentInvalid: "Este documento contém conteúdo repetido inválido",
+          odfNoContent: "Este arquivo OpenDocument não tem conteúdo legível",
+          odfPageCount: "Este documento não tem páginas ou tem páginas demais para visualizar",
+          officeDecryptionLimit:
+            "Este documento exige trabalho demais para ser descriptografado na visualização",
         },
         document: {
           notice: "Texto e imagens. O layout e os objetos incorporados podem diferir do original.",

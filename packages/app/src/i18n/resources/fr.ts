@@ -2545,6 +2545,7 @@ export const fr: TranslationResources = {
           image: "Image",
           pdf: "PDF",
           docx: "Word",
+          odt: "Texte OpenDocument",
           audio: "Audio",
           video: "Vidéo",
           rtf: "Texte enrichi",
@@ -2664,6 +2665,15 @@ export const fr: TranslationResources = {
           workbookDuplicateStyles: "Ce classeur contient des blocs de feuille de style en double.",
           workbookSheetCount: "Ce classeur contient des feuilles non valides ou trop nombreuses.",
           workbookMissingSheet: "Il manque une feuille à ce classeur.",
+          xmlInvalid: "Ce document contient du XML non valide ou non pris en charge",
+          xmlTooDeep: "Ce document est imbriqué trop profondément pour être prévisualisé",
+          xmlTooMuchContent: "Ce document contient trop de contenu pour être prévisualisé",
+          renderedTooLarge: "Le document rendu est trop volumineux pour être prévisualisé",
+          repeatedContentInvalid: "Ce document contient un contenu répété non valide",
+          odfNoContent: "Ce fichier OpenDocument n’a aucun contenu lisible",
+          odfPageCount: "Ce document n’a aucune page ou en a trop pour être prévisualisé",
+          officeDecryptionLimit:
+            "Ce document demande trop de calculs pour être déchiffré dans l’aperçu",
         },
         document: {
           notice:

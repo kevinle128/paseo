@@ -273,6 +273,32 @@ describe("docx panel", () => {
   });
 });
 
+describe("OpenDocument text panel", () => {
+  it("is listed once, among the rendering panels, before the plugin panels", () => {
+    const ids = builtins.map((candidate) => candidate.id);
+    expect(ids.filter((id) => id === "builtin:odt")).toHaveLength(1);
+    expect(ids.indexOf("builtin:odt")).toBeLessThan(ids.indexOf("builtin:source"));
+    const pluginOdt: FilePanelCandidate = {
+      id: "plugin:odf-panel/odt",
+      builtin: false,
+      files: { extensions: ["odt"] },
+    };
+    const withPlugin = filePanelCatalog([pluginOdt]).map((candidate) => candidate.id);
+    expect(withPlugin.indexOf("builtin:odt")).toBeLessThan(withPlugin.indexOf(pluginOdt.id));
+  });
+
+  it("opens a binary .odt, in any case, with the OpenDocument text panel alone", () => {
+    for (const path of ["notes.odt", "docs/NOTES.ODT"]) {
+      expect(candidateIds(binaryFile(path))).toEqual(["builtin:odt"]);
+      expect(panelId(binaryFile(path))).toBe("builtin:odt");
+    }
+  });
+
+  it("keeps an empty .odt that an old daemon reports as text on Source", () => {
+    expect(candidateIds(textFile("empty.odt"))).toEqual(["builtin:source"]);
+  });
+});
+
 describe("audio panel", () => {
   const extensions = ["mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "opus", "aiff", "weba"];
 

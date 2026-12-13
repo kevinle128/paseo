@@ -23,6 +23,7 @@ export interface PreviewEngineUrls {
   largeTextWorker: string;
   officePrepareWorker: string;
   wordDocumentWorker: string;
+  openDocumentWorker: string;
 }
 
 export interface PreviewEngineHost {

@@ -91,11 +91,13 @@ describe("copyPreviewEngines", () => {
         appDir: otherDir,
         log: () => {},
         // The loader lists every worker, so the copy needs one file per name.
-        workers: ["rtf", "large-text", "office-prepare", "word-document"].map((name) => ({
-          name,
-          entry,
-          licensePackages: [],
-        })),
+        workers: ["rtf", "large-text", "office-prepare", "word-document", "open-document"].map(
+          (name) => ({
+            name,
+            entry,
+            licensePackages: [],
+          }),
+        ),
       });
 
       expect(other.version).not.toBe(version);

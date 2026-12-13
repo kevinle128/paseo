@@ -71,6 +71,14 @@ export const PREVIEW_FAILURE_CODES = [
   "workbookDuplicateStyles",
   "workbookSheetCount",
   "workbookMissingSheet",
+  "xmlInvalid",
+  "xmlTooDeep",
+  "xmlTooMuchContent",
+  "renderedTooLarge",
+  "repeatedContentInvalid",
+  "odfNoContent",
+  "odfPageCount",
+  "officeDecryptionLimit",
 ] as const;
 
 export type PreviewFailureCode = (typeof PREVIEW_FAILURE_CODES)[number];

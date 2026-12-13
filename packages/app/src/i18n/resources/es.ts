@@ -2548,6 +2548,7 @@ export const es: TranslationResources = {
           image: "Imagen",
           pdf: "PDF",
           docx: "Word",
+          odt: "Texto OpenDocument",
           audio: "Audio",
           video: "Vídeo",
           rtf: "Texto enriquecido",
@@ -2670,6 +2671,18 @@ export const es: TranslationResources = {
           workbookDuplicateStyles: "Este libro contiene bloques de hoja de estilos duplicados.",
           workbookSheetCount: "Este libro tiene hojas no válidas o demasiadas.",
           workbookMissingSheet: "A este libro le falta una hoja.",
+          xmlInvalid: "Este documento contiene XML no válido o no compatible",
+          xmlTooDeep: "Este documento está demasiado anidado para mostrar una vista previa",
+          xmlTooMuchContent:
+            "Este documento tiene demasiado contenido para mostrar una vista previa",
+          renderedTooLarge:
+            "El documento renderizado es demasiado grande para mostrar una vista previa",
+          repeatedContentInvalid: "Este documento contiene contenido repetido no válido",
+          odfNoContent: "Este archivo OpenDocument no tiene contenido legible",
+          odfPageCount:
+            "Este documento no tiene páginas o tiene demasiadas para mostrar una vista previa",
+          officeDecryptionLimit:
+            "Este documento requiere demasiado trabajo para descifrarse en la vista previa",
         },
         document: {
           notice:
