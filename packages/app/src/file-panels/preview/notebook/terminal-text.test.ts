@@ -41,3 +41,16 @@ it.each([
 ])("removes controls from a notebook stream with no cursor edit (%#)", (input, expected) => {
   expect(notebookStreamText(input)).toBe(expected);
 });
+
+it("erases a full line after a move to column 80", () => {
+  expect(notebookStreamText("\u001b[80Gx\u001b[2K\n")).toBe("\n");
+});
+
+it.each([
+  ["a\u001b]0;ti\ntle\u0007b\nc\n", "ab\nc\n"],
+  ["a\u009d0;ti\ntle\u009cb\nc\n", "ab\nc\n"],
+  ["a\u001bPq#0\n#1\u001b\\b\nc\n", "ab\nc\n"],
+  ["a\u0090q#0\n#1\u009cb\u001b[Dc\n", "ac\n"],
+])("removes a control string that spans lines (%#)", (input, expected) => {
+  expect(notebookStreamText(input)).toBe(expected);
+});
