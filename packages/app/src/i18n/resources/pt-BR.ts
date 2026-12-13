@@ -2538,6 +2538,7 @@ export const ptBR: TranslationResources = {
           mermaid: "Mermaid",
           source: "Fonte",
           table: "Tabela",
+          sqlite: "SQLite",
         },
       },
       directoryMissing: "Diretório do workspace não encontrado.",
@@ -2617,6 +2618,8 @@ export const ptBR: TranslationResources = {
           textBinary: "Este arquivo contém dados binários.",
           textLineTooLong: "Uma linha ou registro excede o limite de prévia de 1 MB.",
           textTooManyRows: "As prévias de texto aceitam até 5 milhões de linhas.",
+          tableUnavailable: "Esta tabela não está disponível.",
+          databaseTooManyTables: "As prévias de banco de dados são limitadas a 100 tabelas.",
           fontDamaged: "A fonte está danificada ou não é compatível",
           diagramRenderFailed: "Não foi possível renderizar o diagrama. Fonte mostra o texto.",
           diagramTooLong:
@@ -2747,6 +2750,29 @@ export const ptBR: TranslationResources = {
         font: {
           heading: "Pré-visualização da fonte",
           sample: "A rápida raposa marrom salta sobre o cão preguiçoso.",
+        },
+        sqlite: {
+          table: "Tabela",
+          tableOption: "{{name}} ({{rows}})",
+          rowCount: "{{formatted}} linhas",
+          rowCountUnknown: "? linhas",
+          rowCount_one: "{{formatted}} linha",
+          rowCount_other: "{{formatted}} linhas",
+          columnCount: "{{formatted}} colunas",
+          columnCount_one: "{{formatted}} coluna",
+          columnCount_other: "{{formatted}} colunas",
+          columnsPending: "… colunas",
+          noRows: "0 linhas",
+          rowRange: "{{start}}–{{end}} de {{total}}",
+          previousRows: "Linhas anteriores",
+          nextRows: "Próximas linhas",
+          readOnlyNotice:
+            "Somente leitura. Até 50 colunas e 1.024 caracteres por célula. O conteúdo de blobs é omitido.",
+          emptyTable: "Esta tabela está vazia.",
+          noTables: "Este banco de dados não tem tabelas legíveis.",
+          nativeUnavailable: "Bancos de dados SQLite abrem em outro app neste dispositivo.",
+          saveUnavailable:
+            "Bancos de dados SQLite não podem ser exibidos aqui. Salve uma cópia para abri-lo.",
         },
       },
       editor: {

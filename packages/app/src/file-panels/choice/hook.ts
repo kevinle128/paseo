@@ -19,12 +19,14 @@ export function useFilePanelChoice(input: {
   path: string;
   /** The kind the file's stat reports, or null before the stat. */
   fileKind: FilePanelFileKind | null;
+  /** The MIME type the file's stat reports, or null before the stat. */
+  mimeType: string | null;
   /** The tab is on screen. */
   presentable: boolean;
   /** Identifies the tab's latest request to show a line, or null when it targets no line. */
   lineNavigation: number | null;
 }): { panel: FilePanel | null; choice: FilePanelChoice } {
-  const { targetKey, path, fileKind, presentable, lineNavigation } = input;
+  const { targetKey, path, fileKind, mimeType, presentable, lineNavigation } = input;
   const { serverId, workspaceId, tabId } = usePaneContext();
   const candidates = useFilePanels(input.serverId);
   const { associations, remember } = useFilePanelAssociations();
@@ -35,13 +37,13 @@ export function useFilePanelChoice(input: {
     () =>
       fileKind
         ? resolveFilePanel({
-            file: { path, kind: fileKind },
+            file: { path, kind: fileKind, ...(mimeType ? { mimeType } : {}) },
             candidates,
             associations,
             choice: chosenPanelId,
           })
         : null,
-    [associations, candidates, chosenPanelId, fileKind, path],
+    [associations, candidates, chosenPanelId, fileKind, mimeType, path],
   );
 
   useEffect(() => {

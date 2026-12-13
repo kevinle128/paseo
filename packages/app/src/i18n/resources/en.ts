@@ -2528,6 +2528,7 @@ export const en = {
           mermaid: "Mermaid",
           source: "Source",
           table: "Table",
+          sqlite: "SQLite",
         },
       },
       directoryMissing: "Workspace directory not found.",
@@ -2603,6 +2604,8 @@ export const en = {
           textBinary: "This file contains binary data.",
           textLineTooLong: "A line or record exceeds the 1 MB preview limit.",
           textTooManyRows: "Text previews support up to 5 million rows.",
+          tableUnavailable: "This table is unavailable.",
+          databaseTooManyTables: "Database previews are limited to 100 tables.",
           fontDamaged: "The font is damaged or unsupported",
           diagramRenderFailed: "The diagram could not be rendered. Source shows the text.",
           diagramTooLong: "This diagram is too long to render. Source shows the text.",
@@ -2726,6 +2729,28 @@ export const en = {
         font: {
           heading: "Font preview",
           sample: "The quick brown fox jumps over the lazy dog.",
+        },
+        sqlite: {
+          table: "Table",
+          tableOption: "{{name}} ({{rows}})",
+          rowCount: "{{formatted}} rows",
+          rowCountUnknown: "? rows",
+          rowCount_one: "{{formatted}} row",
+          rowCount_other: "{{formatted}} rows",
+          columnCount: "{{formatted}} columns",
+          columnCount_one: "{{formatted}} column",
+          columnCount_other: "{{formatted}} columns",
+          columnsPending: "… columns",
+          noRows: "0 rows",
+          rowRange: "{{start}}–{{end}} of {{total}}",
+          previousRows: "Previous rows",
+          nextRows: "Next rows",
+          readOnlyNotice:
+            "Read-only. Up to 50 columns and 1,024 characters per cell. Blob contents are omitted.",
+          emptyTable: "This table is empty.",
+          noTables: "This database has no readable tables.",
+          nativeUnavailable: "SQLite databases open in another app on this device.",
+          saveUnavailable: "SQLite databases cannot be shown here. Save a copy to open it.",
         },
       },
       editor: {
@@ -4278,6 +4303,8 @@ export type TranslationResources = TranslationResourcesBase & {
           Partial<Record<`pages_${PluralCategory}`, string>>;
         table: TranslationResourcesBase["panels"]["file"]["preview"]["table"] &
           Partial<Record<TableCountPluralKey, string>>;
+        sqlite: TranslationResourcesBase["panels"]["file"]["preview"]["sqlite"] &
+          Partial<Record<`${"rowCount" | "columnCount"}_${PluralCategory}`, string>>;
       };
       office: TranslationResourcesBase["panels"]["file"]["office"] &
         Partial<Record<`pageCount_${PluralCategory}`, string>>;

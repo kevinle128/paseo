@@ -33,6 +33,8 @@ export const PREVIEW_FAILURE_CODES = [
   "fontDamaged",
   "diagramRenderFailed",
   "diagramTooLong",
+  "tableUnavailable",
+  "databaseTooManyTables",
   "archiveTooManyEntries",
   "archivePathTooLong",
   "archiveExpandedTooLarge",

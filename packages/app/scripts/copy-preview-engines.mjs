@@ -113,6 +113,14 @@ const PREVIEW_WORKERS = [
     // tiff and the two packages it imports. heic-to is not bundled: the worker imports the copied file.
     licensePackages: ["tiff", "fflate", "iobuffer"],
   },
+  {
+    // sql.js is a UMD file that defines its global only in a classic scope, so this worker is a
+    // classic script that imports the shipped sqljs/sql-wasm.js instead of bundling it.
+    name: "sqlite",
+    entry: path.join(SOURCE_DIR, "file-panels/preview/sqlite/sqlite.worker.ts"),
+    format: "iife",
+    licensePackages: [],
+  },
 ];
 
 // A worker imports the copied engine files, never a bundled copy: the docx chunks find their WASM
@@ -161,11 +169,11 @@ async function buildPreviewWorkers(workers, packages) {
     },
   };
   const bundles = [];
-  for (const { name, entry, licensePackages } of workers) {
+  for (const { name, entry, format = "esm", licensePackages } of workers) {
     const result = await build({
       entryPoints: [entry],
       bundle: true,
-      format: "esm",
+      format,
       platform: "browser",
       target: ["chrome110", "safari16.4", "firefox115"],
       minify: true,
@@ -544,6 +552,7 @@ const LOADER_URLS = {
   openDocumentWorker: "workers/open-document.js",
   imageDecodeWorker: "workers/image-decode.js",
   heicDecoder: "heic-to/heic-to.js",
+  sqliteWorker: "workers/sqlite.js",
 };
 
 function sqljsUrlPath(file) {

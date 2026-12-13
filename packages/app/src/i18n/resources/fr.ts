@@ -2553,6 +2553,7 @@ export const fr: TranslationResources = {
           mermaid: "Mermaid",
           source: "Source",
           table: "Tableau",
+          sqlite: "SQLite",
         },
       },
       directoryMissing: "Répertoire de l’espace de travail introuvable.",
@@ -2632,6 +2633,8 @@ export const fr: TranslationResources = {
           textBinary: "Ce fichier contient des données binaires.",
           textLineTooLong: "Une ligne ou un enregistrement dépasse la limite d'aperçu de 1 Mo.",
           textTooManyRows: "Les aperçus de texte prennent en charge jusqu'à 5 millions de lignes.",
+          tableUnavailable: "Cette table est indisponible.",
+          databaseTooManyTables: "Les aperçus de base de données sont limités à 100 tables.",
           fontDamaged: "La police est endommagée ou non prise en charge",
           diagramRenderFailed: "Impossible d'afficher le diagramme. Source affiche le texte.",
           diagramTooLong: "Ce diagramme est trop long pour être affiché. Source affiche le texte.",
@@ -2762,6 +2765,30 @@ export const fr: TranslationResources = {
         font: {
           heading: "Aperçu de la police",
           sample: "Portez ce vieux whisky au juge blond qui fume.",
+        },
+        sqlite: {
+          table: "Table",
+          tableOption: "{{name}} ({{rows}})",
+          rowCount: "{{formatted}} lignes",
+          rowCountUnknown: "? lignes",
+          rowCount_one: "{{formatted}} ligne",
+          rowCount_other: "{{formatted}} lignes",
+          columnCount: "{{formatted}} colonnes",
+          columnCount_one: "{{formatted}} colonne",
+          columnCount_other: "{{formatted}} colonnes",
+          columnsPending: "… colonnes",
+          noRows: "0 ligne",
+          rowRange: "{{start}}–{{end}} sur {{total}}",
+          previousRows: "Lignes précédentes",
+          nextRows: "Lignes suivantes",
+          readOnlyNotice:
+            "Lecture seule. Jusqu’à 50 colonnes et 1 024 caractères par cellule. Le contenu des blobs est omis.",
+          emptyTable: "Cette table est vide.",
+          noTables: "Cette base de données ne contient aucune table lisible.",
+          nativeUnavailable:
+            "Les bases de données SQLite s’ouvrent dans une autre application sur cet appareil.",
+          saveUnavailable:
+            "Les bases de données SQLite ne peuvent pas être affichées ici. Enregistrez une copie pour l’ouvrir.",
         },
       },
       editor: {

@@ -2538,6 +2538,7 @@ export const ru: TranslationResources = {
           mermaid: "Mermaid",
           source: "Исходный текст",
           table: "Таблица",
+          sqlite: "SQLite",
         },
       },
       directoryMissing: "Каталог рабочего пространства не найден.",
@@ -2620,6 +2621,8 @@ export const ru: TranslationResources = {
           textBinary: "Этот файл содержит двоичные данные.",
           textLineTooLong: "Строка или запись превышает лимит предпросмотра в 1 МБ.",
           textTooManyRows: "Предпросмотр текста поддерживает до 5 миллионов строк.",
+          tableUnavailable: "Эта таблица недоступна.",
+          databaseTooManyTables: "Предпросмотр базы данных ограничен 100 таблицами.",
           fontDamaged: "Шрифт повреждён или не поддерживается",
           diagramRenderFailed:
             "Не удалось отобразить диаграмму. Исходный текст показывает содержимое.",
@@ -2760,6 +2763,34 @@ export const ru: TranslationResources = {
         font: {
           heading: "Предпросмотр шрифта",
           sample: "Съешь ещё этих мягких французских булок, да выпей чаю.",
+        },
+        sqlite: {
+          table: "Таблица",
+          tableOption: "{{name}} ({{rows}})",
+          rowCount: "Строк: {{formatted}}",
+          rowCountUnknown: "Строк: ?",
+          rowCount_one: "Строк: {{formatted}}",
+          rowCount_few: "Строк: {{formatted}}",
+          rowCount_many: "Строк: {{formatted}}",
+          rowCount_other: "Строк: {{formatted}}",
+          columnCount: "Столбцов: {{formatted}}",
+          columnCount_one: "Столбцов: {{formatted}}",
+          columnCount_few: "Столбцов: {{formatted}}",
+          columnCount_many: "Столбцов: {{formatted}}",
+          columnCount_other: "Столбцов: {{formatted}}",
+          columnsPending: "Столбцов: …",
+          noRows: "0 строк",
+          rowRange: "{{start}}–{{end}} из {{total}}",
+          previousRows: "Предыдущие строки",
+          nextRows: "Следующие строки",
+          readOnlyNotice:
+            "Только чтение. До 50 столбцов и 1 024 символов в ячейке. Содержимое BLOB не показывается.",
+          emptyTable: "Эта таблица пуста.",
+          noTables: "В этой базе данных нет читаемых таблиц.",
+          nativeUnavailable:
+            "Базы данных SQLite открываются в другом приложении на этом устройстве.",
+          saveUnavailable:
+            "Базы данных SQLite нельзя показать здесь. Сохраните копию, чтобы открыть её.",
         },
       },
       editor: {

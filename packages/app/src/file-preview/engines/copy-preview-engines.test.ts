@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import vm from "node:vm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { copyPreviewEngines } from "../../../scripts/copy-preview-engines.mjs";
 
@@ -99,6 +100,7 @@ describe("copyPreviewEngines", () => {
           "word-document",
           "open-document",
           "image-decode",
+          "sqlite",
         ].map((name) => ({
           name,
           entry,
@@ -197,5 +199,23 @@ describe("copyPreviewEngines", () => {
     const loader = readFileSync(path.join(outputRoot, "loader.js"), "utf8");
     expect(loader).toContain("workers/image-decode.js");
     expect(loader).toContain("heic-to/heic-to.js");
+  });
+
+  test("ships the SQLite worker as a classic script that imports the shipped sql.js", async () => {
+    const { dir } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
+
+    const text = readFileSync(path.join(dir, "workers/sqlite.js"), "utf8");
+
+    expect(text).toContain("Ported from t3code (MIT)");
+    expect(text).toContain("importScripts(");
+    // A top-level `import` or `export` fails to parse as a classic script.
+    expect(() => new vm.Script(text)).not.toThrow();
+    expect(readFileSync(path.join(dir, "LICENSE.t3code"), "utf8")).toBe(
+      readFileSync(path.join(appDir, "src/file-panels/preview/LICENSE.t3code"), "utf8"),
+    );
+    expect(readFileSync(path.join(dir, "sqljs/LICENSE"), "utf8")).toMatch(/^MIT license/);
+    expect(existsSync(path.join(dir, "sqljs/sql-wasm.js"))).toBe(true);
+    expect(existsSync(path.join(dir, "sqljs/sql-wasm.wasm"))).toBe(true);
+    expect(readFileSync(path.join(outputRoot, "loader.js"), "utf8")).toContain("workers/sqlite.js");
   }, 120_000);
 });

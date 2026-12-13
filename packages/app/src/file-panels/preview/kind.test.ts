@@ -45,17 +45,20 @@ describe("workspace file previews", () => {
     ["jar", "archive"],
     ["dmg", "archive"],
     ["sqlite3", "sqlite"],
-    ["db", "sqlite"],
   ])("recognizes .%s as %s", (extension, kind) => {
     expect(filePreviewKind({ name: `sample.${extension}` })).toBe(kind);
   });
 
-  it("keeps a .db file the host reports as text in the source viewer", () => {
+  it("opens a .db file as SQLite only when the host reports the SQLite type", () => {
     expect(filePreviewKind({ name: "zone.db", mimeType: "text/plain" })).toBe("text");
-    expect(filePreviewKind({ name: "app.db", mimeType: "application/octet-stream" })).toBe(
-      "sqlite",
+    expect(filePreviewKind({ name: "cache.db", mimeType: "application/octet-stream" })).toBe(
+      "unsupported",
     );
+    expect(filePreviewKind({ name: "cache.db" })).toBe("unsupported");
     expect(filePreviewKind({ name: "app.db", mimeType: "application/vnd.sqlite3" })).toBe("sqlite");
+    expect(filePreviewKind({ name: "app.db", mimeType: "application/x-sqlite3" })).toBe("sqlite");
+    expect(isWorkspacePreviewEntryPath("app.db")).toBe(false);
+    expect(hostPreviewMimeTypeFromExtension(".db")).toBeNull();
   });
 
   it("previews a TypeScript file the OS labels as MPEG transport stream as text", () => {

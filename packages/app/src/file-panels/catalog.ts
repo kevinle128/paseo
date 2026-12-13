@@ -7,6 +7,7 @@ import { odtPreviewPanel } from "./preview/odt/definition";
 import { pdfPreviewPanel } from "./preview/pdf/definition";
 import { imagePreviewPanel } from "./preview/image/definition";
 import { rtfPreviewPanel } from "./preview/rtf/definition";
+import { sqlitePreviewPanel } from "./preview/sqlite/definition";
 import { videoPreviewPanel } from "./preview/video/definition";
 import type { FilePanelCandidate } from "./resolve";
 
@@ -39,6 +40,7 @@ const renderingPanels = [
   tablePreviewPanel.catalog,
   fontPreviewPanel.catalog,
   mermaidPreviewPanel.catalog,
+  sqlitePreviewPanel.catalog,
 ] as const satisfies readonly FilePanelCandidate[];
 
 /**

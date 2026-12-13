@@ -26,6 +26,7 @@ export interface PreviewEngineUrls {
   openDocumentWorker: string;
   imageDecodeWorker: string;
   heicDecoder: string;
+  sqliteWorker: string;
 }
 
 export interface PreviewEngineHost {

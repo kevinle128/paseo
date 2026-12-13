@@ -2556,6 +2556,7 @@ export const es: TranslationResources = {
           mermaid: "Mermaid",
           source: "Código fuente",
           table: "Tabla",
+          sqlite: "SQLite",
         },
       },
       directoryMissing: "No se encontró el directorio de Workspace.",
@@ -2635,6 +2636,8 @@ export const es: TranslationResources = {
           textBinary: "Este archivo contiene datos binarios.",
           textLineTooLong: "Una línea o registro supera el límite de vista previa de 1 MB.",
           textTooManyRows: "Las vistas previas de texto admiten hasta 5 millones de filas.",
+          tableUnavailable: "Esta tabla no está disponible.",
+          databaseTooManyTables: "Las vistas previas de bases de datos se limitan a 100 tablas.",
           fontDamaged: "La fuente está dañada o no es compatible",
           diagramRenderFailed:
             "No se pudo representar el diagrama. Código fuente muestra el texto.",
@@ -2771,6 +2774,30 @@ export const es: TranslationResources = {
         font: {
           heading: "Vista previa de la fuente",
           sample: "El veloz murciélago hindú comía feliz cardillo y kiwi.",
+        },
+        sqlite: {
+          table: "Tabla",
+          tableOption: "{{name}} ({{rows}})",
+          rowCount: "{{formatted}} filas",
+          rowCountUnknown: "? filas",
+          rowCount_one: "{{formatted}} fila",
+          rowCount_other: "{{formatted}} filas",
+          columnCount: "{{formatted}} columnas",
+          columnCount_one: "{{formatted}} columna",
+          columnCount_other: "{{formatted}} columnas",
+          columnsPending: "… columnas",
+          noRows: "0 filas",
+          rowRange: "{{start}}–{{end}} de {{total}}",
+          previousRows: "Filas anteriores",
+          nextRows: "Filas siguientes",
+          readOnlyNotice:
+            "Solo lectura. Hasta 50 columnas y 1.024 caracteres por celda. Se omite el contenido de los blobs.",
+          emptyTable: "Esta tabla está vacía.",
+          noTables: "Esta base de datos no tiene tablas legibles.",
+          nativeUnavailable:
+            "Las bases de datos SQLite se abren en otra aplicación de este dispositivo.",
+          saveUnavailable:
+            "Las bases de datos SQLite no se pueden mostrar aquí. Guarda una copia para abrirla.",
         },
       },
       editor: {
