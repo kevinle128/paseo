@@ -5,9 +5,15 @@ import { buildFilePanelSettingsRows } from "./rows";
 
 type HostedCandidate = FilePanelCandidate & { serverId?: string };
 
+function builtinById(id: string): HostedCandidate {
+  const found = filePanelCatalog([]).find((candidate) => candidate.id === id);
+  if (!found) throw new Error(`No built-in panel ${id}`);
+  return found;
+}
+
 const builtinMarkdown: HostedCandidate = filePanelCatalog([])[0];
 const builtinImage: HostedCandidate = filePanelCatalog([])[2];
-const builtinPdf: HostedCandidate = filePanelCatalog([])[3];
+const builtinPdf = builtinById("builtin:pdf");
 const source: HostedCandidate = sourceFilePanel;
 
 /** What Settings reads: the built-ins and every host's plugin panels, in catalog order. */
@@ -74,6 +80,37 @@ describe("buildFilePanelSettingsRows", () => {
       { selectorKey: "ext:png", candidates: [builtinImage, viewer], associatedPanelId: null },
     ]);
   });
+
+  it("offers Source on .db beside the built-in SQLite panel, which claims only SQLite files", () => {
+    const sqlite = catalog().find((candidate) => candidate.id === "builtin:sqlite");
+    const dbPlugin: HostedCandidate = {
+      id: "plugin:db/db",
+      builtin: false,
+      files: { extensions: ["db"] },
+    };
+    expect(rows(catalog(dbPlugin), { "ext:db": source.id })).toEqual([
+      {
+        selectorKey: "ext:db",
+        candidates: [sqlite, dbPlugin, source],
+        associatedPanelId: source.id,
+      },
+    ]);
+  });
+
+  it.each(["sqlite", "sqlite3"])(
+    "does not offer Source on .%s, which the built-in SQLite panel claims by name",
+    (extension) => {
+      const sqlite = catalog().find((candidate) => candidate.id === "builtin:sqlite");
+      const plugin: HostedCandidate = {
+        id: `plugin:db/${extension}`,
+        builtin: false,
+        files: { extensions: [extension] },
+      };
+      expect(rows(catalog(plugin))).toEqual([
+        { selectorKey: `ext:${extension}`, candidates: [sqlite, plugin], associatedPanelId: null },
+      ]);
+    },
+  );
 
   it("offers a panel installed on several hosts once, as the first host has it", () => {
     const first = richMarkdown("host-a");

@@ -130,6 +130,42 @@ describe("resolveFilePanel", () => {
       });
     },
   );
+  it("drops a built-in candidate whose accepts check fails", () => {
+    const typed: FilePanelCandidate = {
+      id: "builtin:typed",
+      builtin: true,
+      files: { extensions: ["db"] },
+      fileKind: "binary",
+      accepts: (candidateFile) => candidateFile.mimeType === "application/x-typed",
+    };
+    const pluginDb: FilePanelCandidate = {
+      id: "plugin:db/viewer",
+      builtin: false,
+      files: { extensions: ["db"] },
+    };
+    const accepted: FilePanelFile = {
+      path: "a.db",
+      kind: "binary",
+      mimeType: "application/x-typed",
+    };
+    const generic: FilePanelFile = {
+      path: "a.db",
+      kind: "binary",
+      mimeType: "application/octet-stream",
+    };
+
+    expect(resolve({ file: accepted, candidates: [typed] }).panel).toBe(typed);
+    expect(resolve({ file: generic, candidates: [typed] })).toMatchObject({
+      panel: null,
+      candidates: [],
+    });
+    expect(
+      resolve({ file: { path: "a.db", kind: "binary" }, candidates: [typed] }).panel,
+    ).toBeNull();
+    expect(resolve({ file: generic, candidates: [typed, pluginDb] }).candidates).toEqual([
+      pluginDb,
+    ]);
+  });
   it("normalizes extension selectors and keeps extensionless files distinct", () => {
     const upper = { ...alternative, files: { extensions: ["MD"] } };
     expect(resolve({ candidates: [upper] }).panel).toBe(upper);

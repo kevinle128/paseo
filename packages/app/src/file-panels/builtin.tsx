@@ -20,6 +20,7 @@ import { RtfPreview } from "./preview/rtf/rtf-preview";
 import { OdtFilePanel } from "./preview/open-document/odt-panel";
 import { DocxFilePanel } from "./preview/office/docx-panel";
 import { useFilePreviewDownload } from "./preview/use-file-preview-download";
+import { SqliteFilePanel } from "./preview/sqlite/sqlite-panel";
 import { VideoPanel } from "./preview/video/video-panel";
 import { TextFilePanel, type TextFilePreviewProps } from "./source/panel";
 import type { RenderingFilePanel, SourceFilePanel } from "./catalog";
@@ -115,6 +116,7 @@ const components = {
   "builtin:table": TablePanel,
   "builtin:font": FontPanel,
   "builtin:mermaid": MermaidPanel,
+  "builtin:sqlite": SqliteFilePanel,
   "builtin:source": SourcePanel,
 };
 

@@ -4,6 +4,8 @@ export type FilePanelFileKind = "text" | "image" | "binary";
 export interface FilePanelFile {
   path: string;
   kind: FilePanelFileKind;
+  /** The MIME type the stat reports. Absent in callers that know only the path. */
+  mimeType?: string;
 }
 
 export interface FilePanelSelector {
@@ -21,6 +23,11 @@ export interface FilePanelCandidate {
   files: FilePanelFiles;
   /** The only kind of file a built-in panel reads. Plugin panels are offered for any kind. */
   fileKind?: FilePanelFileKind;
+  /**
+   * Built-in only: a check on the file's stat for an extension that several formats share. The
+   * resolver drops the candidate when it returns false. It never reads the file.
+   */
+  accepts?: (file: FilePanelFile) => boolean;
 }
 
 export interface FilePanelResolution<Candidate> {
@@ -123,7 +130,8 @@ export function resolveFilePanel<Candidate extends FilePanelCandidate>(input: {
   const matching = input.candidates.filter(
     (candidate) =>
       (candidate.fileKind === undefined || candidate.fileKind === file.kind) &&
-      matchesFiles(file, candidate.files),
+      matchesFiles(file, candidate.files) &&
+      (candidate.accepts?.(file) ?? true),
   );
   const claimedByBuiltin = matching.some(
     (candidate) => candidate.builtin && candidate.files !== "all",

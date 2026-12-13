@@ -104,6 +104,8 @@ const FONT_MIME_TYPE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
   [".woff2", "font/woff2"],
 ]);
 
+// .db is not here: many formats use it, so only the daemon's signature check
+// (application/vnd.sqlite3) marks a .db file as SQLite.
 const BINARY_MIME_TYPE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
   [".zip", "application/zip"],
   [".jar", "application/java-archive"],
@@ -113,11 +115,7 @@ const BINARY_MIME_TYPE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
   [".dmg", "application/x-apple-diskimage"],
   [".sqlite", "application/vnd.sqlite3"],
   [".sqlite3", "application/vnd.sqlite3"],
-  [".db", "application/vnd.sqlite3"],
 ]);
-
-/** Binary-preview extensions that text formats use too, so text/plain is a real answer for them. */
-const TEXT_SHARED_EXTENSIONS: ReadonlySet<string> = new Set([".db"]);
 
 const OFFICE_MIME_TYPES = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -266,10 +264,7 @@ export function binaryPreviewKind(file: PreviewFileRef): "archive" | "sqlite" | 
     return "archive";
   }
   if (!isGenericMime(mime)) return null;
-  const extension = extensionOf(file.name);
-  // The daemon reports a .db file whose bytes are text (a DNS zone file) as text/plain.
-  if (mime === "text/plain" && TEXT_SHARED_EXTENSIONS.has(extension)) return null;
-  const inferred = BINARY_MIME_TYPE_BY_EXTENSION.get(extension);
+  const inferred = BINARY_MIME_TYPE_BY_EXTENSION.get(extensionOf(file.name));
   if (!inferred) return null;
   return inferred === "application/vnd.sqlite3" ? "sqlite" : "archive";
 }

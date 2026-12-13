@@ -10,6 +10,7 @@ import { odtPreviewPanel } from "../preview/odt/definition";
 import { pdfPreviewPanel } from "../preview/pdf/definition";
 import { imagePreviewPanel } from "../preview/image/definition";
 import { rtfPreviewPanel } from "../preview/rtf/definition";
+import { sqlitePreviewPanel } from "../preview/sqlite/definition";
 import { videoPreviewPanel } from "../preview/video/definition";
 import { parseFilePanelSelectorKey } from "../resolve";
 
@@ -27,6 +28,7 @@ const BUILTIN_PRESENTATION = {
   "builtin:table": tablePreviewPanel.presentation,
   "builtin:font": fontPreviewPanel.presentation,
   "builtin:mermaid": mermaidPreviewPanel.presentation,
+  "builtin:sqlite": sqlitePreviewPanel.presentation,
   "builtin:source": { title: "source", icon: "Code" },
 } as const;
 

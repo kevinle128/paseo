@@ -2526,6 +2526,7 @@ export const ko: TranslationResources = {
           mermaid: "Mermaid",
           source: "소스",
           table: "표",
+          sqlite: "SQLite",
         },
       },
       directoryMissing: "워크스페이스 디렉터리를 찾을 수 없습니다.",
@@ -2601,6 +2602,8 @@ export const ko: TranslationResources = {
           textBinary: "이 파일에는 바이너리 데이터가 들어 있습니다.",
           textLineTooLong: "한 줄 또는 레코드가 미리보기 한도인 1 MB를 초과합니다.",
           textTooManyRows: "텍스트 미리보기는 최대 500만 행까지 지원합니다.",
+          tableUnavailable: "이 테이블을 사용할 수 없습니다.",
+          databaseTooManyTables: "데이터베이스 미리보기는 테이블 100개까지만 지원합니다.",
           fontDamaged: "글꼴이 손상되었거나 지원되지 않습니다",
           diagramRenderFailed:
             "다이어그램을 렌더링할 수 없습니다. 소스에서 텍스트를 확인할 수 있습니다.",
@@ -2726,6 +2729,29 @@ export const ko: TranslationResources = {
         font: {
           heading: "글꼴 미리보기",
           sample: "빠른 갈색 여우가 게으른 개를 뛰어넘습니다.",
+        },
+        sqlite: {
+          table: "테이블",
+          tableOption: "{{name}} ({{rows}})",
+          rowCount: "{{formatted}}개 행",
+          rowCountUnknown: "?개 행",
+          rowCount_one: "{{formatted}}개 행",
+          rowCount_other: "{{formatted}}개 행",
+          columnCount: "{{formatted}}개 열",
+          columnCount_one: "{{formatted}}개 열",
+          columnCount_other: "{{formatted}}개 열",
+          columnsPending: "… 열",
+          noRows: "0개 행",
+          rowRange: "{{total}}개 중 {{start}}–{{end}}",
+          previousRows: "이전 행",
+          nextRows: "다음 행",
+          readOnlyNotice:
+            "읽기 전용입니다. 최대 50개 열, 셀당 1,024자까지 표시합니다. BLOB 내용은 생략됩니다.",
+          emptyTable: "이 테이블은 비어 있습니다.",
+          noTables: "이 데이터베이스에 읽을 수 있는 테이블이 없습니다.",
+          nativeUnavailable: "SQLite 데이터베이스는 이 기기의 다른 앱에서 열립니다.",
+          saveUnavailable:
+            "SQLite 데이터베이스는 여기에서 표시할 수 없습니다. 복사본을 저장해서 여세요.",
         },
       },
       editor: {

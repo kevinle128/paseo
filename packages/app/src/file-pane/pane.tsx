@@ -72,6 +72,7 @@ export function FilePane({
     targetKey,
     path,
     fileKind: snapshot.status === "ready" ? snapshot.kind : null,
+    mimeType: snapshot.status === "ready" ? snapshot.mimeType : null,
     presentable: isActive,
     lineNavigation: location.lineStart ? navigationRevision : null,
   });

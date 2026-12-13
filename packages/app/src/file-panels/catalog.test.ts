@@ -331,3 +331,53 @@ describe("audio panel", () => {
     }
   });
 });
+
+describe("SQLite panel", () => {
+  it.each(["sqlite", "SQLITE3"])(
+    "opens a binary .%s with the SQLite panel alone, also from a daemon that sends a generic type",
+    (extension) => {
+      const file = binaryFile(`/d/a.${extension}`);
+      expect(candidateIds({ ...file, mimeType: "application/octet-stream" })).toEqual([
+        "builtin:sqlite",
+      ]);
+      expect(candidateIds(file)).toEqual(["builtin:sqlite"]);
+    },
+  );
+
+  it("opens a .db file with the SQLite panel only when the host reports the SQLite type", () => {
+    expect(
+      candidateIds({ path: "app.db", kind: "binary", mimeType: "application/vnd.sqlite3" }),
+    ).toEqual(["builtin:sqlite"]);
+  });
+
+  it("gives a binary .db file of another format no panel", () => {
+    expect(
+      candidateIds({ path: "cache.db", kind: "binary", mimeType: "application/octet-stream" }),
+    ).toEqual([]);
+    expect(candidateIds({ path: "cache.db", kind: "binary" })).toEqual([]);
+  });
+
+  it("keeps a text .db or .sqlite file on Source", () => {
+    expect(candidateIds({ path: "zone.db", kind: "text", mimeType: "text/plain" })).toEqual([
+      "builtin:source",
+    ]);
+    expect(candidateIds(textFile("a.sqlite"))).toEqual(["builtin:source"]);
+  });
+
+  it("offers a plugin database panel after the built-in one for a real SQLite file", () => {
+    const pluginDb: FilePanelCandidate = {
+      id: "plugin:db-panel/viewer",
+      builtin: false,
+      files: { extensions: ["db"] },
+    };
+    const resolved = resolveFilePanel({
+      file: { path: "app.db", kind: "binary", mimeType: "application/vnd.sqlite3" },
+      candidates: filePanelCatalog([pluginDb]),
+      associations: {},
+    });
+    expect(resolved.candidates.map((candidate) => candidate.id)).toEqual([
+      "builtin:sqlite",
+      pluginDb.id,
+    ]);
+  });
+});
