@@ -2491,6 +2491,7 @@ export const ar: TranslationResources = {
           video: "الفيديو",
           rtf: "نص منسق",
           font: "الخط",
+          mermaid: "Mermaid",
           source: "المصدر",
           table: "جدول",
         },
@@ -2535,6 +2536,8 @@ export const ar: TranslationResources = {
           textLineTooLong: "يتجاوز سطر أو سجل حد المعاينة البالغ 1 ميغابايت.",
           textTooManyRows: "تدعم معاينات النص حتى 5 ملايين صف.",
           fontDamaged: "الخط تالف أو غير مدعوم",
+          diagramRenderFailed: "تعذر عرض المخطط. المصدر يعرض النص.",
+          diagramTooLong: "هذا المخطط طويل جدًا للعرض. المصدر يعرض النص.",
         },
         document: {
           notice: "نص وصور. قد يختلف التخطيط والكائنات المضمنة عن الأصل.",
@@ -2579,6 +2582,11 @@ export const ar: TranslationResources = {
           empty: "هذا الملف فارغ.",
           zeroBytes: "0 بايت",
           limited: "الجدول محدود بأول 100 صف و30 عمودًا. يعرض المصدر الباقي.",
+        },
+        mermaid: {
+          refused:
+            "يحتوي هذا المخطط على روابط موارد أو وسوم أو بيانات وصفية للعقد أو إعدادات مخصصة. افتح المصدر لفحصه بأمان.",
+          limited: "المعاينة محدودة بأول 1 ميغابايت من الملف. حجم الملف بالبايت: {{size}}.",
         },
         audio: {
           play: "تشغيل",

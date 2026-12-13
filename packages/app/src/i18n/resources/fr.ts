@@ -2548,6 +2548,7 @@ export const fr: TranslationResources = {
           video: "Vidéo",
           rtf: "Texte enrichi",
           font: "Police",
+          mermaid: "Mermaid",
           source: "Source",
           table: "Tableau",
         },
@@ -2593,6 +2594,8 @@ export const fr: TranslationResources = {
           textLineTooLong: "Une ligne ou un enregistrement dépasse la limite d'aperçu de 1 Mo.",
           textTooManyRows: "Les aperçus de texte prennent en charge jusqu'à 5 millions de lignes.",
           fontDamaged: "La police est endommagée ou non prise en charge",
+          diagramRenderFailed: "Impossible d'afficher le diagramme. Source affiche le texte.",
+          diagramTooLong: "Ce diagramme est trop long pour être affiché. Source affiche le texte.",
         },
         document: {
           notice:
@@ -2624,6 +2627,11 @@ export const fr: TranslationResources = {
           zeroBytes: "0 octet",
           limited:
             "Tableau limité aux 100 premières lignes et 30 premières colonnes. Source affiche le reste.",
+        },
+        mermaid: {
+          refused:
+            "Ce diagramme contient des URL de ressources, du balisage, des métadonnées de nœud ou une configuration personnalisée. Ouvrez Source pour l'inspecter en toute sécurité.",
+          limited: "Aperçu limité au premier 1 Mo d'un fichier de {{size}} octets.",
         },
         audio: {
           play: "Lecture",

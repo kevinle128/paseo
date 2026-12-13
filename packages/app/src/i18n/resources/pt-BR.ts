@@ -2533,6 +2533,7 @@ export const ptBR: TranslationResources = {
           video: "Vídeo",
           rtf: "Texto formatado",
           font: "Fonte",
+          mermaid: "Mermaid",
           source: "Fonte",
           table: "Tabela",
         },
@@ -2578,6 +2579,9 @@ export const ptBR: TranslationResources = {
           textLineTooLong: "Uma linha ou registro excede o limite de prévia de 1 MB.",
           textTooManyRows: "As prévias de texto aceitam até 5 milhões de linhas.",
           fontDamaged: "A fonte está danificada ou não é compatível",
+          diagramRenderFailed: "Não foi possível renderizar o diagrama. Fonte mostra o texto.",
+          diagramTooLong:
+            "Este diagrama é longo demais para ser renderizado. Fonte mostra o texto.",
         },
         document: {
           notice: "Texto e imagens. O layout e os objetos incorporados podem diferir do original.",
@@ -2606,6 +2610,11 @@ export const ptBR: TranslationResources = {
           empty: "Este arquivo está vazio.",
           zeroBytes: "0 bytes",
           limited: "Tabela limitada às primeiras 100 linhas e 30 colunas. Fonte mostra o restante.",
+        },
+        mermaid: {
+          refused:
+            "Este diagrama contém URLs de recursos, marcação, metadados de nós ou configuração personalizada. Abra Fonte para inspecioná-lo com segurança.",
+          limited: "Prévia limitada ao primeiro 1 MB de um arquivo de {{size}} bytes.",
         },
         audio: {
           play: "Reproduzir",

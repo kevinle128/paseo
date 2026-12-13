@@ -2521,6 +2521,7 @@ export const ko: TranslationResources = {
           video: "비디오",
           rtf: "서식 있는 텍스트",
           font: "글꼴",
+          mermaid: "Mermaid",
           source: "소스",
           table: "표",
         },
@@ -2565,6 +2566,10 @@ export const ko: TranslationResources = {
           textLineTooLong: "한 줄 또는 레코드가 미리보기 한도인 1 MB를 초과합니다.",
           textTooManyRows: "텍스트 미리보기는 최대 500만 행까지 지원합니다.",
           fontDamaged: "글꼴이 손상되었거나 지원되지 않습니다",
+          diagramRenderFailed:
+            "다이어그램을 렌더링할 수 없습니다. 소스에서 텍스트를 확인할 수 있습니다.",
+          diagramTooLong:
+            "이 다이어그램은 너무 길어 렌더링할 수 없습니다. 소스에서 텍스트를 확인할 수 있습니다.",
         },
         document: {
           notice: "텍스트와 이미지입니다. 레이아웃과 포함된 개체는 원본과 다를 수 있습니다.",
@@ -2593,6 +2598,11 @@ export const ko: TranslationResources = {
           empty: "이 파일은 비어 있습니다.",
           zeroBytes: "0바이트",
           limited: "표는 처음 100행과 30열로 제한됩니다. 나머지는 소스에서 볼 수 있습니다.",
+        },
+        mermaid: {
+          refused:
+            "이 다이어그램에는 리소스 URL, 마크업, 노드 메타데이터 또는 사용자 지정 구성이 포함되어 있습니다. 안전하게 확인하려면 소스를 여세요.",
+          limited: "미리보기는 {{size}}바이트 파일의 처음 1MB로 제한됩니다.",
         },
         audio: {
           play: "재생",

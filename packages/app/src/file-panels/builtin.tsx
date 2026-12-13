@@ -13,6 +13,7 @@ import { AudioPanel } from "./preview/audio/audio-panel";
 import { DelimitedTablePreview } from "./preview/delimited/table-preview";
 import { FontPanel } from "./preview/font/font-panel";
 import { TEXT_DOCUMENT_PREVIEW_MAX_BYTES } from "./preview/limits";
+import { MermaidFilePreview } from "./preview/mermaid/mermaid-preview";
 import { usePreviewReadCap } from "./preview/read-cap";
 import { RtfPreview } from "./preview/rtf/rtf-preview";
 import { VideoPanel } from "./preview/video/video-panel";
@@ -27,6 +28,11 @@ function SourcePanel(props: BuiltinFilePanelProps) {
 /** Markdown: the text file panel with the rendered document as its Preview. */
 function MarkdownPanel(props: BuiltinFilePanelProps) {
   return <TextFilePanel {...props} preview={MarkdownPreview} />;
+}
+
+/** Mermaid: the text file panel with the rendered diagram as its Preview where one exists. */
+function MermaidPanel(props: BuiltinFilePanelProps) {
+  return <TextFilePanel {...props} preview={MermaidFilePreview} />;
 }
 
 /** HTML: the text file panel with the sandboxed page as its Preview. */
@@ -111,6 +117,7 @@ const components = {
   "builtin:rtf": RtfPanel,
   "builtin:table": TablePanel,
   "builtin:font": FontPanel,
+  "builtin:mermaid": MermaidPanel,
   "builtin:source": SourcePanel,
 };
 
