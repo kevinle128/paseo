@@ -2516,10 +2516,10 @@ export const ja: TranslationResources = {
           pdf: "PDF",
           docx: "Word",
           odt: "OpenDocument テキスト",
+          epub: "EPUB",
           pptx: "PowerPoint",
           odp: "OpenDocument プレゼンテーション",
           xlsx: "Excel",
-          epub: "EPUB",
           audio: "オーディオ",
           video: "動画",
           rtf: "リッチテキスト",
@@ -2588,6 +2588,7 @@ export const ja: TranslationResources = {
         resizeFailed: "この行または列のサイズを変更できませんでした。",
         copyTooMany: "コピーするセルは 200,000 個未満にしてください。",
         copyFailed: "選択したセルをコピーできませんでした。",
+      },
       epub: {
         chapter: "チャプター",
         chapterNumber: "チャプター {{number}}",
@@ -2758,6 +2759,11 @@ export const ja: TranslationResources = {
           archiveNativeUnsupported: "このアーカイブは、このデバイスの別のアプリで開きます。",
           archiveSaveUnavailable:
             "このアーカイブはここでは開けません。コピーを保存して別のアプリで開いてください。",
+          epubNoPackage: "この EPUB には読み取れるパッケージがありません。",
+          epubChapterCount:
+            "この EPUB にはチャプターがないか、プレビューするにはチャプターが多すぎます。",
+          epubNoChapters: "この EPUB には読み取れるチャプターや画像ページがありません。",
+          epubDrm: "この電子書籍には、その DRM に対応したリーダーが必要です。",
           diskImageDamaged: "このディスクイメージは破損しています。",
           diskImageUnsupported:
             "プレビューは HFS+ ボリュームを含むディスクイメージに対応しています。",
@@ -2805,11 +2811,6 @@ export const ja: TranslationResources = {
           noMatchDetail: "絞り込みはファイル名とフォルダーのパスを対象にします。",
           emptyZip: "この ZIP は空です",
           emptyZipDetail: "ファイルがありません。",
-          epubNoPackage: "この EPUB には読み取れるパッケージがありません。",
-          epubChapterCount:
-            "この EPUB にはチャプターがないか、プレビューするにはチャプターが多すぎます。",
-          epubNoChapters: "この EPUB には読み取れるチャプターや画像ページがありません。",
-          epubDrm: "この電子書籍には、その DRM に対応したリーダーが必要です。",
         },
         document: {
           notice:

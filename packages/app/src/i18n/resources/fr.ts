@@ -2546,10 +2546,10 @@ export const fr: TranslationResources = {
           pdf: "PDF",
           docx: "Word",
           odt: "Texte OpenDocument",
+          epub: "EPUB",
           pptx: "PowerPoint",
           odp: "Présentation OpenDocument",
           xlsx: "Excel",
-          epub: "EPUB",
           audio: "Audio",
           video: "Vidéo",
           rtf: "Texte enrichi",
@@ -2619,6 +2619,7 @@ export const fr: TranslationResources = {
         resizeFailed: "Impossible de redimensionner cette ligne ou cette colonne.",
         copyTooMany: "Sélectionnez moins de 200 000 cellules à copier.",
         copyFailed: "Impossible de copier les cellules sélectionnées.",
+      },
       epub: {
         chapter: "Chapitre",
         chapterNumber: "Chapitre {{number}}",
@@ -2794,6 +2795,10 @@ export const fr: TranslationResources = {
             "Cette archive s’ouvre dans une autre application de cet appareil.",
           archiveSaveUnavailable:
             "Cette archive ne peut pas être ouverte ici. Enregistrez une copie pour l’ouvrir dans une autre application.",
+          epubNoPackage: "Cet EPUB n’a aucun paquet lisible.",
+          epubChapterCount: "Cet EPUB n’a aucun chapitre ou en a trop pour être prévisualisé.",
+          epubNoChapters: "Cet EPUB n’a aucun chapitre ni aucune page d’image lisible.",
+          epubDrm: "Ce livre numérique exige un lecteur compatible avec son DRM.",
           diskImageDamaged: "Cette image disque est endommagée.",
           diskImageUnsupported:
             "L’aperçu prend en charge les images disque contenant un volume HFS+.",
@@ -2841,10 +2846,6 @@ export const fr: TranslationResources = {
           noMatchDetail: "Le filtre porte sur les noms de fichiers et les chemins de dossiers.",
           emptyZip: "Ce ZIP est vide",
           emptyZipDetail: "Il ne contient aucun fichier.",
-          epubNoPackage: "Cet EPUB n’a aucun paquet lisible.",
-          epubChapterCount: "Cet EPUB n’a aucun chapitre ou en a trop pour être prévisualisé.",
-          epubNoChapters: "Cet EPUB n’a aucun chapitre ni aucune page d’image lisible.",
-          epubDrm: "Ce livre numérique exige un lecteur compatible avec son DRM.",
         },
         document: {
           notice:

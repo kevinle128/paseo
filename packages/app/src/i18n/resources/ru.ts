@@ -2531,10 +2531,10 @@ export const ru: TranslationResources = {
           pdf: "PDF",
           docx: "Word",
           odt: "Текст OpenDocument",
+          epub: "EPUB",
           pptx: "PowerPoint",
           odp: "Презентация OpenDocument",
           xlsx: "Excel",
-          epub: "EPUB",
           audio: "Аудио",
           video: "Видео",
           rtf: "Форматированный текст",
@@ -2609,6 +2609,7 @@ export const ru: TranslationResources = {
         resizeFailed: "Не удалось изменить размер этой строки или столбца.",
         copyTooMany: "Выберите менее 200 000 ячеек для копирования.",
         copyFailed: "Не удалось скопировать выбранные ячейки.",
+      },
       epub: {
         chapter: "Глава",
         chapterNumber: "Глава {{number}}",
@@ -2787,6 +2788,10 @@ export const ru: TranslationResources = {
             "Этот архив открывается в другом приложении на этом устройстве.",
           archiveSaveUnavailable:
             "Этот архив нельзя открыть здесь. Сохраните копию, чтобы открыть её в другом приложении.",
+          epubNoPackage: "В этом EPUB нет читаемого пакета.",
+          epubChapterCount: "В этом EPUB нет глав или их слишком много для предпросмотра.",
+          epubNoChapters: "В этом EPUB нет читаемых глав или страниц с изображениями.",
+          epubDrm: "Для этой электронной книги нужна программа чтения с поддержкой её DRM.",
           diskImageDamaged: "Этот образ диска повреждён.",
           diskImageUnsupported: "Предпросмотр поддерживает образы дисков с томом HFS+.",
           diskImageApfs: "Этот образ диска использует APFS, предпросмотр которого пока недоступен.",
@@ -2840,10 +2845,6 @@ export const ru: TranslationResources = {
           noMatchDetail: "Фильтр проверяет имена файлов и пути папок.",
           emptyZip: "Этот ZIP пуст",
           emptyZipDetail: "В нём нет файлов.",
-          epubNoPackage: "В этом EPUB нет читаемого пакета.",
-          epubChapterCount: "В этом EPUB нет глав или их слишком много для предпросмотра.",
-          epubNoChapters: "В этом EPUB нет читаемых глав или страниц с изображениями.",
-          epubDrm: "Для этой электронной книги нужна программа чтения с поддержкой её DRM.",
         },
         document: {
           notice:

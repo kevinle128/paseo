@@ -2531,10 +2531,10 @@ export const ptBR: TranslationResources = {
           pdf: "PDF",
           docx: "Word",
           odt: "Texto OpenDocument",
+          epub: "EPUB",
           pptx: "PowerPoint",
           odp: "Apresentação OpenDocument",
           xlsx: "Excel",
-          epub: "EPUB",
           audio: "Áudio",
           video: "Vídeo",
           rtf: "Texto formatado",
@@ -2602,6 +2602,7 @@ export const ptBR: TranslationResources = {
         resizeFailed: "Não foi possível redimensionar esta linha ou coluna.",
         copyTooMany: "Selecione menos de 200.000 células para copiar.",
         copyFailed: "Não foi possível copiar as células selecionadas.",
+      },
       epub: {
         chapter: "Capítulo",
         chapterNumber: "Capítulo {{number}}",
@@ -2778,6 +2779,10 @@ export const ptBR: TranslationResources = {
           archiveNativeUnsupported: "Este arquivo abre em outro app neste dispositivo.",
           archiveSaveUnavailable:
             "Este arquivo não pode ser aberto aqui. Salve uma cópia para abri-lo em outro app.",
+          epubNoPackage: "Este EPUB não tem um pacote legível.",
+          epubChapterCount: "Este EPUB não tem capítulos ou tem capítulos demais para visualizar.",
+          epubNoChapters: "Este EPUB não tem capítulos ou páginas de imagem legíveis.",
+          epubDrm: "Este e-book exige um leitor compatível com o seu DRM.",
           diskImageDamaged: "Esta imagem de disco está danificada.",
           diskImageUnsupported:
             "A visualização é compatível com imagens de disco que têm um volume HFS+.",
@@ -2824,10 +2829,6 @@ export const ptBR: TranslationResources = {
           noMatchDetail: "O filtro verifica nomes de arquivos e caminhos de pastas.",
           emptyZip: "Este ZIP está vazio",
           emptyZipDetail: "Ele não tem arquivos.",
-          epubNoPackage: "Este EPUB não tem um pacote legível.",
-          epubChapterCount: "Este EPUB não tem capítulos ou tem capítulos demais para visualizar.",
-          epubNoChapters: "Este EPUB não tem capítulos ou páginas de imagem legíveis.",
-          epubDrm: "Este e-book exige um leitor compatível com o seu DRM.",
         },
         document: {
           notice: "Texto e imagens. O layout e os objetos incorporados podem diferir do original.",
