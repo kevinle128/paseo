@@ -124,8 +124,14 @@ export function Spreadsheet(props: SpreadsheetProps) {
       const worker = startWorker(previewEngineUrl(engines.urls.spreadsheetWorker, attempt));
       const client = createWorkerClient<SheetMethods>(worker);
       engine = client;
-      worker.addEventListener("error", () => fail(new PreviewError("engineStopped")));
-      worker.addEventListener("messageerror", () => fail(new PreviewError("engineUnreadable")));
+      // Once the workbook is on screen, a sheet switch waiting on this worker, or the restart it asked
+      // for, reopens the workbook where the reader was; the failure view would replace that.
+      const stopped = (cause: PreviewError) => {
+        if (picking.current || replacing.current === client) return;
+        fail(cause);
+      };
+      worker.addEventListener("error", () => stopped(new PreviewError("engineStopped")));
+      worker.addEventListener("messageerror", () => stopped(new PreviewError("engineUnreadable")));
       const bytes = source.slice(0);
       const value = await client.call(
         "open",
@@ -180,6 +186,8 @@ export function Spreadsheet(props: SpreadsheetProps) {
     return () => {
       controller.abort();
       picking.current?.abort();
+      // The next worker's startup failures belong to the panel, not to a switch on this one.
+      picking.current = null;
       engine?.close();
     };
   }, [source, view, attempt, onError, resume, noVisibleSheets]);
@@ -191,6 +199,7 @@ export function Spreadsheet(props: SpreadsheetProps) {
   const show = (sheet: number, target?: CellAddr) => {
     if (!preview) return;
     const { opened } = preview;
+    const switching = picking.current;
     picking.current?.abort();
     picking.current = null;
     // The previous reply may have queued a state update that React has yet to commit.
@@ -201,7 +210,11 @@ export function Spreadsheet(props: SpreadsheetProps) {
       setRestart({ source, sheet, target });
       return;
     }
-    if (sheet === opened.layout.info.activeSheet) return;
+    // Going back to the sheet on screen with a switch still pending cancels that switch, and a worker
+    // that never acknowledges the cancel is stopped. The worker then shows the displayed sheet again,
+    // so this switch keeps owning recovery until it confirms it can serve that sheet.
+    const returning = sheet === opened.layout.info.activeSheet;
+    if (returning && !switching) return;
     const controller = new AbortController();
     picking.current = controller;
     void opened.engine
@@ -209,17 +222,19 @@ export function Spreadsheet(props: SpreadsheetProps) {
       .then((layout) => {
         if (controller.signal.aborted) return;
         picking.current = null;
-        setPreview({ opened: { ...opened, layout, target, selection: undefined } });
+        // The grid on screen already shows this sheet; a new layout would reset its scroll and selection.
+        if (!returning) setPreview({ opened: { ...opened, layout, target, selection: undefined } });
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
         picking.current = null;
         // A call that timed out leaves the worker running; closing it makes the restart below reopen the workbook.
         if (cause instanceof PreviewError && cause.code === "timeout") opened.engine.close();
-        setPreview({ opened, error: "sheetFailed" });
+        const error = returning ? preview.error : "sheetFailed";
+        setPreview({ opened, error });
         if (opened.engine.failed()) {
           replacing.current = opened.engine;
-          setRestart({ source, sheet: opened.layout.info.activeSheet, error: "sheetFailed" });
+          setRestart({ source, sheet: opened.layout.info.activeSheet, error });
         }
       });
   };
