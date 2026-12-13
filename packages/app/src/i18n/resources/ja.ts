@@ -2516,6 +2516,7 @@ export const ja: TranslationResources = {
           pdf: "PDF",
           docx: "Word",
           odt: "OpenDocument テキスト",
+          pptx: "PowerPoint",
           audio: "オーディオ",
           video: "動画",
           rtf: "リッチテキスト",
@@ -2546,6 +2547,17 @@ export const ja: TranslationResources = {
         pageCount: "{{count}} ページ",
         pageCount_one: "{{count}} ページ",
         pageCount_other: "{{count}} ページ",
+        previousSlide: "前のスライド",
+        nextSlide: "次のスライド",
+        slidePosition: "スライド {{page}} / {{count}}",
+        slideCount: "{{count}} 枚のスライド",
+        slideCount_one: "{{count}} 枚のスライド",
+        slideCount_other: "{{count}} 枚のスライド",
+        slideNotDrawn: "このスライドを描画できませんでした。",
+        hiddenSlide: "非表示スライド",
+        speakerNotes: "スピーカーノート",
+        tooManySlides: "プレビューは 1～500 枚のスライドのプレゼンテーションに限られます。",
+        cannotDrawSlides: "このブラウザーではスライドを描画できません。",
         pagesLoading: "{{count}}+ ページ",
         fitToWidth: "幅に合わせる",
         previewLimited:
@@ -2697,6 +2709,7 @@ export const ja: TranslationResources = {
           notebookUnsupported:
             "プレビューはバージョン 4 のノートブック（最大 500 セル）に対応しています。",
           notebookTooManyOutputs: "ノートブックのセルの出力が多すぎてプレビューできません。",
+          presentationNoWorkerFonts: "このブラウザーはワーカーでフォントを使用できません",
         },
         document: {
           notice:

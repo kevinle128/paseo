@@ -88,6 +88,11 @@ const PREVIEW_WORKERS = [
     licensePackages: [],
   },
   {
+    name: "presentation",
+    entry: path.join(SOURCE_DIR, "file-panels/preview/office/presentation.worker.ts"),
+    licensePackages: ["zod"],
+  },
+  {
     name: "open-document",
     entry: path.join(SOURCE_DIR, "file-panels/preview/open-document/open-document.worker.ts"),
     licensePackages: [
@@ -139,6 +144,7 @@ function workerEngineImports(packages) {
     "@betteroffice/docx/layout": "docx/layout/index.mjs",
     "@betteroffice/docx/layout/render": "docx/layout/render/index.mjs",
     "@betteroffice/docx/yrs": "docx/yrs/index.mjs",
+    "@betteroffice/pptx": "pptx/index.js",
     "@betteroffice/fonts": fonts,
   };
 }
@@ -559,6 +565,7 @@ const LOADER_URLS = {
   imageDecodeWorker: "workers/image-decode.js",
   heicDecoder: "heic-to/heic-to.js",
   sqliteWorker: "workers/sqlite.js",
+  presentationWorker: "workers/presentation.js",
 };
 
 function sqljsUrlPath(file) {

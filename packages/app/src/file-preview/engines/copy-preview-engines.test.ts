@@ -102,6 +102,7 @@ describe("copyPreviewEngines", () => {
           "open-document",
           "image-decode",
           "sqlite",
+          "presentation",
         ].map((name) => ({
           name,
           entry,
@@ -143,6 +144,24 @@ describe("copyPreviewEngines", () => {
     expect(existsSync(path.join(dir, "workers/office-prepare.js"))).toBe(true);
   }, 120_000);
 
+  test("builds the PowerPoint worker against the copied engine files", async () => {
+    const { dir } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
+
+    const worker = readFileSync(path.join(dir, "workers/presentation.js"), "utf8");
+
+    // The engine stays one copied file set; the worker only points at it.
+    const imports = [...worker.matchAll(/"(\.\.\/[^"]+)"/g)].map((match) => match[1]);
+    expect(imports).toContain("../pptx/index.js");
+    expect(imports.some((url) => url.startsWith("../npm/@betteroffice/fonts@"))).toBe(true);
+    for (const url of imports) expect(existsSync(path.join(dir, "workers", url))).toBe(true);
+    expect(worker).not.toContain('from"@betteroffice/');
+    expect(worker).not.toContain("node_modules");
+    expect(readFileSync(path.join(outputRoot, "loader.js"), "utf8")).toContain(
+      "presentationWorker",
+    );
+    expect(existsSync(path.join(dir, "pptx/index.js"))).toBe(true);
+  }, 120_000);
+
   test("ships the licence files the worker headers point at, and the licences of what they bundle", async () => {
     const { dir } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
 
@@ -155,6 +174,11 @@ describe("copyPreviewEngines", () => {
     expect(word).toContain("Contains code ported from t3code (MIT). See ../LICENSE.t3code");
     expect(word).toContain("Contains code adapted from opencode (MIT)");
     expect(word).toContain("See ../LICENSE.opencode");
+    const presentation = readFileSync(path.join(dir, "workers/presentation.js"), "utf8");
+    expect(presentation).toContain("Contains code ported from t3code (MIT). See ../LICENSE.t3code");
+    expect(presentation).toContain("Contains code adapted from opencode (MIT)");
+    expect(presentation).toContain("See ../LICENSE.opencode");
+    expect(readdirSync(path.join(dir, "workers/licenses/zod")).length).toBeGreaterThan(0);
     for (const pkg of [
       "jszip",
       "lie",

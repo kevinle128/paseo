@@ -10,6 +10,7 @@ import { odtPreviewPanel } from "../preview/odt/definition";
 import { pdfPreviewPanel } from "../preview/pdf/definition";
 import { imagePreviewPanel } from "../preview/image/definition";
 import { notebookPreviewPanel } from "../preview/notebook/definition";
+import { pptxPreviewPanel } from "../preview/pptx/definition";
 import { rtfPreviewPanel } from "../preview/rtf/definition";
 import { sqlitePreviewPanel } from "../preview/sqlite/definition";
 import { videoPreviewPanel } from "../preview/video/definition";
@@ -23,6 +24,7 @@ const BUILTIN_PRESENTATION = {
   "builtin:pdf": pdfPreviewPanel.presentation,
   "builtin:docx": docxPreviewPanel.presentation,
   "builtin:odt": odtPreviewPanel.presentation,
+  "builtin:pptx": pptxPreviewPanel.presentation,
   "builtin:audio": audioPreviewPanel.presentation,
   "builtin:video": videoPreviewPanel.presentation,
   "builtin:rtf": rtfPreviewPanel.presentation,
