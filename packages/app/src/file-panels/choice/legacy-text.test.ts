@@ -14,6 +14,8 @@ describe("panelFileKind", () => {
     const binary = { kind: "binary", mimeType: "application/octet-stream" } as const;
 
     expect(panelFileKind(binary, "image.bin")).toBe("binary");
+    expect(panelFileKind(binary, "letter.rtf")).toBe("binary");
+    expect(panelFileKind(binary, "DOCS/MEMO.RTF")).toBe("binary");
     expect(panelFileKind({ kind: "binary", mimeType: "application/zip" }, "archive.zip")).toBe(
       "binary",
     );

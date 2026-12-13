@@ -344,18 +344,25 @@ export function TruncatedTextFile(
   useEffect(() => {
     resultRef.current = result;
   }, [result]);
+  const activeRead = useRef<AbortController | null>(null);
   useEffect(
     () =>
       file.watch((event) => {
-        if (event.type === "changed") setVersion((current) => current + 1);
-        // A deleted file belongs to no version, so no later read replaces it until a change.
-        else setResult({ version: -1, error: new PluginFileDeletedError() });
+        if (event.type === "changed") {
+          setVersion((current) => current + 1);
+          return;
+        }
+        // A deleted file belongs to no version, so no later read replaces it until a change; a
+        // read still in flight would show the deleted text.
+        activeRead.current?.abort();
+        setResult({ version: -1, error: new PluginFileDeletedError() });
       }),
     [file],
   );
   useEffect(() => {
     if (!visible || resultRef.current?.version === version) return;
     const controller = new AbortController();
+    activeRead.current = controller;
     void (async () => {
       try {
         const range = await file.readRange(0, FILE_TEXT_PREVIEW_MAX_BYTES, {

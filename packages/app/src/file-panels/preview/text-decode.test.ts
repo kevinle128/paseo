@@ -62,6 +62,18 @@ describe("decodeFileText", () => {
     });
   });
 
+  it("keeps valid UTF-8 around a stray byte instead of switching to GB18030", () => {
+    const bytes = Uint8Array.from([0x6c, 0x6f, 0x67, 0x20, 0xc3, 0xa9, 0xe9, 0x78, 0x0a]);
+    expect(decodeFileText(bytes)).toEqual({ ok: true, text: "log \u00e9\ufffdx\n" });
+  });
+
+  it("strict decoding refuses control-heavy bytes the daemon calls binary", () => {
+    const control = Uint8Array.from([0x01, 0x02, 0x41, 0x01, 0x02, 0x42, 0x01, 0x02, 0x0a]);
+    expect(decodeFileText(control, { strict: true })).toEqual({ ok: false, reason: "binary" });
+    const tabs = Uint8Array.from([0x41, 0x09, 0x42, 0x0d, 0x0a, 0x09, 0x09, 0x43, 0x0a]);
+    expect(decodeFileText(tabs, { strict: true })).toEqual({ ok: true, text: "A\tB\r\n\t\tC\n" });
+  });
+
   it("strict decoding refuses a binary file and text in no supported encoding", () => {
     const utf16 = Uint8Array.from([0x68, 0, 0x65, 0, 0x6c, 0, 0x6c, 0, 0x6f, 0]);
     expect(decodeFileText(utf16, { strict: true })).toEqual({ ok: false, reason: "binary" });

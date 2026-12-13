@@ -138,12 +138,16 @@ describe("the windowed viewer of the text panel", () => {
         requestAnimationFrame(write);
       };
       requestAnimationFrame(write);
-      harness.render(<WindowedPanel {...panelProps(file, "live.log")} />);
+      try {
+        harness.render(<WindowedPanel {...panelProps(file, "live.log")} />);
 
-      await expect
-        .element(page.getByRole("alert"), COLD_WORKER_TIMEOUT)
-        .toHaveTextContent("The file changed while it loaded. Try again.");
-      writing = false;
+        await expect
+          .element(page.getByRole("alert"), COLD_WORKER_TIMEOUT)
+          .toHaveTextContent("The file changed while it loaded. Try again.");
+      } finally {
+        // A failed assertion must not leave the writer running into later tests.
+        writing = false;
+      }
       // The loop may have one frame left; let it finish before counting.
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const reads = session.rangeReads;

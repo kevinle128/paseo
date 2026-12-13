@@ -49,8 +49,8 @@ function firstScreen(text: string, delimiter: PreviewDelimiter | null, complete:
         .split(/\r\n|\n|\r/)
         .slice(0, PREVIEW_PAGE_ROWS * 2 + 1)
         .map((line) => [line]);
-  // A byte range can end inside a quoted record or a UTF-8 character.
-  if (!complete) rows.pop();
+  // A byte range can end inside a line; the table parser already drops a cut record.
+  if (!complete && !delimiter) rows.pop();
   return rows.slice(0, PREVIEW_PAGE_ROWS * 2);
 }
 
@@ -279,6 +279,9 @@ export function LargeTextViewer(props: LargeTextViewerProps) {
       if (signal.aborted) return;
       feeding = false;
       settle(false);
+      // A copy waiting for the index would never get it.
+      copyPending.current?.reject(new Error(failure.message));
+      copyPending.current = null;
       // The indexed bytes are of no use once the load failed.
       worker.current?.terminate();
       worker.current = null;

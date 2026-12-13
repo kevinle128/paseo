@@ -99,7 +99,9 @@ export function parseDelimitedPreview(
     } else if (cell.length <= maxCellLength) cell += char;
     else truncated = true;
   }
+  // Input cut off by a read ends inside its last record, which is dropped rather than shown whole.
   if (rowStart < text.length) {
+    if (!inputComplete) return { rows, truncated: true };
     endCell();
     rows.push(row);
   }

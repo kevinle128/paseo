@@ -12,6 +12,8 @@ export function panelFileKind(
   path: string,
 ): FilePanelFileKind {
   if (stat.kind !== "binary" || stat.mimeType !== "application/octet-stream") return stat.kind;
+  // The RTF parser reads the file's own bytes by its code page; decoded text would be decoded twice.
+  if (/\.rtf$/i.test(path)) return stat.kind;
   const preview = filePreviewKind({ name: filePanelBasename(path), mimeType: stat.mimeType });
   return preview === "text" || preview === "markdown" || preview === "html" ? "text" : stat.kind;
 }

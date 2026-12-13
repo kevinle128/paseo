@@ -65,9 +65,13 @@ function LargeTextFileView({
       setShown((n) => n + 1);
     }
   }, []);
-  // The handle keeps one file object per tab, so the size is read at each render: a file that
-  // shrank must not keep the size it had when the tab opened.
-  const sizeBytes = file.size;
+  // The handle keeps one file object per tab, so each load reads the size anew: a file that shrank
+  // must not keep the size it had when the tab opened. A stat between loads keeps the load's size,
+  // or an appended log would restart the load without Try again.
+  const loadKey = `${shown}:${attempt}:${delimiter ? view : "plain"}:${allowLargeFile}`;
+  const [loaded, setLoaded] = useState(() => ({ key: loadKey, sizeBytes: file.size }));
+  if (loaded.key !== loadKey) setLoaded({ key: loadKey, sizeBytes: file.size });
+  const sizeBytes = loaded.key === loadKey ? loaded.sizeBytes : file.size;
   const source = useMemo(() => ({ file, sizeBytes }), [file, sizeBytes]);
   const failureActions = useMemo(
     () => (

@@ -25,6 +25,28 @@ describe("delimited file previews", () => {
     ]);
   });
 
+  it("drops the record a read cut off, and keeps every complete one", () => {
+    const options = { inputComplete: false, detectCsv: false };
+    expect(parseDelimitedPreview('id,amount\n1,250\n2,"multi\nline', ",", options)).toEqual({
+      rows: [
+        ["id", "amount"],
+        ["1", "250"],
+      ],
+      truncated: true,
+    });
+    expect(parseDelimitedPreview("id,amount\n1,1250\n2,12", ",", options).rows).toEqual([
+      ["id", "amount"],
+      ["1", "1250"],
+    ]);
+    expect(parseDelimitedPreview("id,amount\n1,1250\n", ",", options)).toEqual({
+      rows: [
+        ["id", "amount"],
+        ["1", "1250"],
+      ],
+      truncated: false,
+    });
+  });
+
   it("detects semicolon-separated CSV from its first records outside quotes", () => {
     expect(parseDelimitedPreview("Mass, kg;Count\n5;2", ",").rows).toEqual([
       ["Mass, kg", "Count"],
