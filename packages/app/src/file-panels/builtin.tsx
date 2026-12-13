@@ -1,16 +1,17 @@
-import { useWorkspace, useFileUrl } from "@getpaseo/plugin/client";
+import { useWorkspace } from "@getpaseo/plugin/client";
 import type { BuiltinFilePanelProps } from "./panels";
 import { useCallback, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { ZoomableImage } from "@/components/zoomable-viewport/image";
 import { useSessionStore } from "@/stores/session-store";
+import { useWorkspaceDirectory } from "@/stores/session-store-hooks";
 import { FileHtmlPreview } from "./html-preview";
 import { FilePanelLoading } from "./loading";
 import { FileMarkdownPreview } from "./markdown-preview";
 import { AudioPanel } from "./preview/audio/audio-panel";
 import { DelimitedTablePreview } from "./preview/delimited/table-preview";
 import { FontPanel } from "./preview/font/font-panel";
+import { ImagePreview } from "./preview/image/image-preview";
 import { TEXT_DOCUMENT_PREVIEW_MAX_BYTES } from "./preview/limits";
 import { MermaidFilePreview } from "./preview/mermaid/mermaid-preview";
 import { usePreviewReadCap } from "./preview/read-cap";
@@ -18,6 +19,7 @@ import { PdfFilePanel } from "./preview/pdf/pdf-panel";
 import { RtfPreview } from "./preview/rtf/rtf-preview";
 import { OdtFilePanel } from "./preview/open-document/odt-panel";
 import { DocxFilePanel } from "./preview/office/docx-panel";
+import { useFilePreviewDownload } from "./preview/use-file-preview-download";
 import { VideoPanel } from "./preview/video/video-panel";
 import { TextFilePanel, type TextFilePreviewProps } from "./source/panel";
 import type { RenderingFilePanel, SourceFilePanel } from "./catalog";
@@ -86,25 +88,24 @@ function HtmlPreview({ text }: TextFilePreviewProps) {
   );
 }
 
-function ImagePanel({ file }: BuiltinFilePanelProps) {
-  const url = useFileUrl(file);
-  if (url.status === "loading") return <FilePanelLoading />;
-  if (url.status === "error") return <FilePanelError message={url.error.message} />;
-  return <ZoomableImage uri={url.url} testID="image-file-preview" />;
-}
-
-function FilePanelError({ message }: { message: string }) {
-  return (
-    <View style={styles.centerState}>
-      <Text style={styles.errorText}>{message}</Text>
-    </View>
-  );
+/** Image: the zoomable viewer; a file that does not draw shows its failure with Download. */
+function ImagePanel({ file, host, workspaceId, params }: BuiltinFilePanelProps) {
+  const workspaceRoot = useWorkspaceDirectory(host.id, workspaceId) ?? "";
+  const download = useFilePreviewDownload({
+    serverId: host.id,
+    workspaceId,
+    workspaceRoot,
+    path: params.path,
+    fileName: file.name,
+  });
+  return <ImagePreview file={file} hostId={host.id} onDownload={download} />;
 }
 
 const components = {
   "builtin:markdown": MarkdownPanel,
   "builtin:html": HtmlPanel,
   "builtin:image": ImagePanel,
+  "builtin:image-by-extension": ImagePanel,
   "builtin:pdf": PdfFilePanel,
   "builtin:docx": DocxFilePanel,
   "builtin:odt": OdtFilePanel,
@@ -125,17 +126,6 @@ export function BuiltinFilePanelView({
   return <Component {...props} />;
 }
 
-const styles = StyleSheet.create((theme) => ({
+const styles = StyleSheet.create(() => ({
   container: { flex: 1, minHeight: 0 },
-  centerState: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: theme.spacing[4],
-  },
-  errorText: {
-    color: theme.colors.destructive,
-    fontSize: theme.fontSize.base,
-    textAlign: "center",
-  },
 }));

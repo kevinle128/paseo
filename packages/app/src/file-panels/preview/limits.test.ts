@@ -3,6 +3,7 @@ import {
   BINARY_PREVIEW_MAX_BYTES,
   exceedsPreviewLimit,
   FONT_PREVIEW_MAX_BYTES,
+  IMAGE_DECODE_MAX_BYTES,
   LARGE_TEXT_MAX_BYTES,
   OFFICE_PREVIEW_MAX_BYTES,
   PDF_PREVIEW_MAX_BYTES,
@@ -21,6 +22,11 @@ describe("previewByteLimit", () => {
     expect(previewByteLimit("font")).toBe(FONT_PREVIEW_MAX_BYTES);
     expect(previewByteLimit("pdf")).toBe(PDF_PREVIEW_MAX_BYTES);
     expect(FONT_PREVIEW_MAX_BYTES).toBe(10 * 1024 * 1024);
+  });
+
+  it("caps only the image formats that need a decoder, not the image kind", () => {
+    expect(IMAGE_DECODE_MAX_BYTES).toBe(50 * 1024 * 1024);
+    expect(previewByteLimit("image")).toBeNull();
   });
 
   it("has no cap for kinds the browser loads by URL", () => {

@@ -34,7 +34,7 @@ const FONT_PACKAGES = [
   "@betteroffice/fonts-latin",
   "@betteroffice/fonts-cjk",
 ];
-const OTHER_PACKAGES = ["pdfjs-dist", "sql.js"];
+const OTHER_PACKAGES = ["pdfjs-dist", "sql.js", "heic-to", "tiff"];
 
 // Resolved from this script's folder, not from `appDir`: a test runs the copy with a temporary one.
 const SOURCE_DIR = path.resolve(__dirname, "../src");
@@ -106,6 +106,12 @@ const PREVIEW_WORKERS = [
       "@nodable/entities",
       "entities",
     ],
+  },
+  {
+    name: "image-decode",
+    entry: path.join(SOURCE_DIR, "file-panels/preview/image/image-decode.worker.ts"),
+    // tiff and the two packages it imports. heic-to is not bundled: the worker imports the copied file.
+    licensePackages: ["tiff", "fflate", "iobuffer"],
   },
 ];
 
@@ -364,6 +370,18 @@ async function writePreviewWorkers(bundles, versionDir, appDir) {
   }
 }
 
+// heic-to is LGPL-3.0. The file is copied byte for byte and stays a separate module the image worker
+// imports at run time, so a user can replace it with another build. The licence texts and the
+// notice that explain this sit next to it.
+async function copyHeicTo(pkg, targetDir) {
+  await mkdir(targetDir, { recursive: true });
+  await cp(path.join(pkg.dir, "dist", "csp", "heic-to.js"), path.join(targetDir, "heic-to.js"));
+  await copyLicenseFiles(pkg.dir, targetDir);
+  const previewDir = path.join(SOURCE_DIR, "file-panels/preview");
+  await cp(path.join(previewDir, "NOTICE.heic-to"), path.join(targetDir, "NOTICE"));
+  await cp(path.join(previewDir, "LICENSE.gpl-3.0"), path.join(targetDir, "COPYING.GPL-3.0"));
+}
+
 function replaceQuoted(source, specifier, replacement) {
   let result = source;
   let count = 0;
@@ -524,6 +542,8 @@ const LOADER_URLS = {
   officePrepareWorker: "workers/office-prepare.js",
   wordDocumentWorker: "workers/word-document.js",
   openDocumentWorker: "workers/open-document.js",
+  imageDecodeWorker: "workers/image-decode.js",
+  heicDecoder: "heic-to/heic-to.js",
 };
 
 function sqljsUrlPath(file) {
@@ -676,6 +696,7 @@ export async function copyPreviewEngines({
       }
       await copyPdfjs(packages.get("pdfjs-dist"), path.join(workDir, "pdfjs"));
       await copySqlJs(packages.get("sql.js"), path.join(workDir, "sqljs"));
+      await copyHeicTo(packages.get("heic-to"), path.join(workDir, "heic-to"));
       // A worker header ends with "See ../LICENSE.t3code", relative to `workers/`.
       for (const file of ["LICENSE.t3code", "LICENSE.opencode"]) {
         await cp(path.join(SOURCE_DIR, "file-panels/preview", file), path.join(workDir, file));

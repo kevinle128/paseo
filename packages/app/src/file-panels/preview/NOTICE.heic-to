@@ -1,0 +1,47 @@
+heic-to (LGPL-3.0-or-later)
+==========================
+
+Paseo shows HEIC and HEIF images with the library heic-to.
+
+  Library:  heic-to 1.5.2
+  Licence:  GNU Lesser General Public License, version 3 or later
+  Source:   https://github.com/hoppergee/heic-to (npm package "heic-to", version 1.5.2)
+
+This notice, the GNU LGPL text (the file LICENSE) and the GNU GPL text (the file COPYING.GPL-3.0)
+sit next to heic-to.js. The LGPL is a set of extra permissions on top of the GPL, so both texts
+apply. The library and its use in Paseo are covered by these licences.
+
+
+What the file is
+----------------
+
+heic-to.js is the file dist/csp/heic-to.js of the heic-to 1.5.2 npm package, copied byte for byte.
+Paseo does not change, bundle or minify it. The file exports isHeic and heicTo.
+
+The package README says heic-to 1.5.2 uses libheif 1.22.2
+(https://github.com/strukturag/libheif/releases/tag/v1.22.2), built to WebAssembly and embedded in
+the file. The file exports libheif and libde265 functions (names that start with heif_ and de265_),
+so libde265 is part of the build. Which other codecs the build holds is NOT CONFIRMED: the package
+README names only libheif, and the file exports no aom_ functions. Each part keeps its own licence.
+The source of heic-to, and through its README the build steps for libheif, is at the address above.
+
+
+How Paseo uses it, and how to replace it
+----------------------------------------
+
+Paseo loads heic-to.js at run time, as a separate module, from the folder
+"preview-engines/<version>/heic-to/" of the web and desktop app. The image worker
+(workers/image-decode.js) imports it by URL and does not contain a copy. To use another build of the
+library, replace heic-to.js in that folder with a build that has the same exports (heicTo and
+isHeic) and restart the app. In the packaged desktop app the folder is part of the application
+resources (Resources/app-dist). Whether a replaced file passes the code signature check of a signed
+desktop build depends on the platform.
+
+
+Patents
+-------
+
+HEIC images use the HEVC video codec, which is covered by patents held by third parties. These
+licences give no patent rights for HEVC. The Paseo project knows of this risk and accepts it so that
+HEIC and HEIF files can be previewed. A person or company that ships or runs Paseo is responsible for
+any patent licence that its own use needs.

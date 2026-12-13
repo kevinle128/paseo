@@ -12,6 +12,11 @@ export const TEXT_DOCUMENT_PREVIEW_MAX_BYTES = 8 * MIB;
 export const BINARY_PREVIEW_MAX_BYTES = 50 * MIB;
 /** pdf.js holds the whole document in its worker. */
 export const PDF_PREVIEW_MAX_BYTES = 50 * MIB;
+/**
+ * The largest HEIC, HEIF or TIFF file the image viewer decodes without "Load anyway", as t3code caps
+ * its decode read. Other images have no cap: the browser draws them as it draws any image.
+ */
+export const IMAGE_DECODE_MAX_BYTES = BINARY_PREVIEW_MAX_BYTES;
 /** A font is checked and encoded whole in the window before its specimen shows. */
 export const FONT_PREVIEW_MAX_BYTES = 10 * MIB;
 /** A text file up to this size is laid out whole; a larger one needs the windowed viewer. */

@@ -5,6 +5,7 @@ import { mermaidPreviewPanel } from "./preview/mermaid/definition";
 import { docxPreviewPanel } from "./preview/docx/definition";
 import { odtPreviewPanel } from "./preview/odt/definition";
 import { pdfPreviewPanel } from "./preview/pdf/definition";
+import { imagePreviewPanel } from "./preview/image/definition";
 import { rtfPreviewPanel } from "./preview/rtf/definition";
 import { videoPreviewPanel } from "./preview/video/definition";
 import type { FilePanelCandidate } from "./resolve";
@@ -28,6 +29,7 @@ const renderingPanels = [
     files: { extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg"] },
     fileKind: "image",
   },
+  imagePreviewPanel.catalog,
   pdfPreviewPanel.catalog,
   docxPreviewPanel.catalog,
   odtPreviewPanel.catalog,
