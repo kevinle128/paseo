@@ -1,7 +1,8 @@
 // Ported from t3code (MIT), apps/web/src/components/files/documentPreviewXml.ts @ 5769aab5. See ../LICENSE.t3code
 /* oxlint-disable no-nested-ternary, no-shadow, typescript/consistent-type-definitions -- the parser stays line for line with its source, so its security bounds can be compared with it */
 import { XMLParser, XMLValidator } from "fast-xml-parser";
-import { decodeHTMLStrict as decodeEntities } from "entities";
+// XML rules: HTML would remap numeric references such as &#133; to Windows-1252 characters.
+import { decodeXML as decodeEntities } from "entities";
 import { PreviewError } from "../preview-failure";
 
 // `text` and `attrs` hold decoded values: escaped text is decoded once, CDATA stays literal.

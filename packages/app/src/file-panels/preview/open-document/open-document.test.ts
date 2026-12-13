@@ -165,6 +165,15 @@ describe("openDocument for text documents", () => {
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
+  it("decodes character references by XML rules and keeps CDATA literal", async () => {
+    const archive = new JSZip().file(
+      "content.xml",
+      odtContent("<text:p>a&#133;b&#x85; &amp;&lt;i&gt; <![CDATA[&amp;]]></text:p>"),
+    );
+    const result = await openDocument(archive, "odt");
+    expect(result.pages[0]!.html).toBe("<p>a\u0085b\u0085 &amp;&lt;i&gt; &amp;amp;</p>");
+  });
+
   it("refuses a part that names an encoding the engine does not know", async () => {
     const archive = new JSZip().file(
       "content.xml",

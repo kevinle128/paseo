@@ -106,6 +106,22 @@ describe("unlockOpenDocument", () => {
     });
   });
 
+  it("refuses plaintext that fits alone but not with the unencrypted parts", async () => {
+    const archive = await openLocked("open me");
+    const manifest = await archive.file("META-INF/manifest.xml")!.async("string");
+    const entry = /<manifest:file-entry[^>]*manifest:full-path="content.xml"[^>]*>/.exec(
+      manifest,
+    )![0];
+    const declared = entry.replace(/manifest:size="\d+"/, `manifest:size="${8 * 1024 * 1024}"`);
+    expect(declared).not.toBe(entry);
+    archive.file("META-INF/manifest.xml", manifest.replace(entry, declared));
+    // Each group stays under 50 MiB; together they pass it.
+    archive.file("Pictures/large.png", new Uint8Array(43 * 1024 * 1024));
+    await expect(unlockOpenDocument(archive, "open me")).rejects.toMatchObject({
+      code: "officeTooLargeExpanded",
+    });
+  });
+
   it("opens an archive with no encrypted parts", async () => {
     const archive = new JSZip().file("content.xml", odtContent("<text:p>Plain</text:p>"));
     await unlockOpenDocument(archive);

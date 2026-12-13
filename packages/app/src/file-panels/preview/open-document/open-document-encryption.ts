@@ -122,8 +122,14 @@ export async function unlockOpenDocument(archive: JSZip, password?: string) {
   );
   if (rounds > 4_000_000 || parts.some((part) => part.iterations > 1_000_000))
     throw new PreviewError("officeDecryptionLimit");
+  // The bounded archive counted ciphertext; the plaintext replaces it, next to the unencrypted parts.
+  const encryptedPaths = new Set(parts.map((part) => part.path));
+  let retained = 0;
+  for (const file of Object.values(archive.files))
+    if (!file.dir && !encryptedPaths.has(file.name))
+      retained += (await file.async("uint8array")).length;
   if (
-    total > OFFICE_PREVIEW_MAX_BYTES ||
+    retained + total > OFFICE_PREVIEW_MAX_BYTES ||
     parts.some((part) => part.path.toLowerCase().endsWith(".xml") && part.size > 8 * 1024 * 1024)
   )
     throw new PreviewError("officeTooLargeExpanded");
