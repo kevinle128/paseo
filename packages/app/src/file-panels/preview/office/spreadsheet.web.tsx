@@ -91,7 +91,10 @@ export function Spreadsheet(props: SpreadsheetProps) {
   const [preview, setPreview] = useState<{ opened: Opened; error?: "sheetFailed" | undefined }>();
   // The count lives in state, not in the open effect, so the details row follows a language change.
   const [sheetCount, setSheetCount] = useState<number>();
+  // The sheet switch waiting on the worker; it is cleared once the switch settles.
   const picking = useRef<AbortController | null>(null);
+  // The worker a sheet switch already asked to replace, so a grid that sees it stop leaves recovery to the switch.
+  const replacing = useRef<Client | null>(null);
   const sheetView = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<{ sheet: number; selection: Selection }>(undefined);
   // A sheet switch that stopped the worker reopens the workbook in a new one, on the sheet to show.
@@ -189,10 +192,12 @@ export function Spreadsheet(props: SpreadsheetProps) {
     if (!preview) return;
     const { opened } = preview;
     picking.current?.abort();
+    picking.current = null;
     // The previous reply may have queued a state update that React has yet to commit.
     setPreview(preview);
     // A stopped worker is being replaced: the latest selection, the shown sheet too, is where it reopens.
     if (opened.engine.failed()) {
+      replacing.current = opened.engine;
       setRestart({ source, sheet, target });
       return;
     }
@@ -202,16 +207,20 @@ export function Spreadsheet(props: SpreadsheetProps) {
     void opened.engine
       .call("show", { sheet }, { signal: controller.signal })
       .then((layout) => {
-        if (!controller.signal.aborted)
-          setPreview({ opened: { ...opened, layout, target, selection: undefined } });
+        if (controller.signal.aborted) return;
+        picking.current = null;
+        setPreview({ opened: { ...opened, layout, target, selection: undefined } });
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
+        picking.current = null;
         // A call that timed out leaves the worker running; closing it makes the restart below reopen the workbook.
         if (cause instanceof PreviewError && cause.code === "timeout") opened.engine.close();
         setPreview({ opened, error: "sheetFailed" });
-        if (opened.engine.failed())
+        if (opened.engine.failed()) {
+          replacing.current = opened.engine;
           setRestart({ source, sheet: opened.layout.info.activeSheet, error: "sheetFailed" });
+        }
       });
   };
   if (!preview) return <FilePanelLoading />;
@@ -232,7 +241,12 @@ export function Spreadsheet(props: SpreadsheetProps) {
           const tab = opened.tabs.find((tab) => tab.name.toLowerCase() === name.toLowerCase());
           if (tab) show(tab.index, cell);
         }}
-        onEngineStopped={() => onError(new PreviewError("engineStopped"))}
+        onEngineStopped={() => {
+          // A switch still waiting on this worker, or the restart it asked for, reopens the workbook
+          // where the reader was; the failure view would replace that.
+          if (picking.current || replacing.current === opened.engine) return;
+          onError(new PreviewError("engineStopped"));
+        }}
       />
       <View style={styles.strip}>
         <div
@@ -336,6 +350,8 @@ function SpreadsheetGrid(props: {
   const onEngineStopped = useStableEvent(props.onEngineStopped);
   // Two previews in a pinned grid show the same cells, so each grid scopes its cell ids.
   const cellIdPrefix = useId();
+  // The active cell is named only while the reader grid holds it, so the reference never dangles.
+  const activeShown = reader.some((cell) => cell.row === active.row && cell.col === active.col);
   // Own canvas painting, worker requests, resize observation, and native scroll, keyboard, and pointer listeners for this sheet.
   useEffect(() => {
     const root = scroller.current;
@@ -492,10 +508,13 @@ function SpreadsheetGrid(props: {
           })
           .catch((cause: unknown) => {
             if (!(cause instanceof SupersededError) && !controller.signal.aborted) {
-              // A frame that timed out leaves a stalled worker running, and once it is stopped every
-              // later frame fails too, so the preview ends in the panel's failure view. A worker a
-              // sheet switch closed reopens through the switch instead.
-              if (cause instanceof PreviewError && cause.code === "timeout") {
+              // A frame that timed out leaves a stalled worker running, and a worker the client stopped
+              // (its cancel went unanswered) fails every later frame, so the preview ends in the
+              // panel's failure view. A worker a sheet switch closed reopens through the switch instead.
+              if (
+                cause instanceof PreviewError &&
+                (cause.code === "timeout" || cause.code === "engineStopped")
+              ) {
                 engine.close();
                 onEngineStopped();
                 return;
@@ -554,7 +573,8 @@ function SpreadsheetGrid(props: {
       const focus = selection.focus;
       setActive(focus);
       readController?.abort();
-      readController = new AbortController();
+      const reading = new AbortController();
+      readController = reading;
       const top = Math.max(0, focus.row - 5);
       const left = Math.max(0, focus.col - 3);
       const range = {
@@ -564,19 +584,20 @@ function SpreadsheetGrid(props: {
         right: Math.min(lastCell.col, left + 6),
       };
       void engine
-        .call("cells", { sheet, range }, { key: "reader", signal: readController.signal })
+        .call("cells", { sheet, range }, { key: "reader", signal: reading.signal })
         .then((rows) => {
-          if (!controller.signal.aborted)
+          if (!controller.signal.aborted && !reading.signal.aborted)
             setReader(
               rows.flatMap((row, r) =>
                 row.map((text, c) => ({ row: top + r, col: left + c, text })),
               ),
             );
         })
-        .catch((cause: unknown) => {
+        .catch(() => {
           // Cells left from an earlier read would be announced at the wrong place, and blank ones as
-          // empty, so the reader grid shows nothing until a read succeeds.
-          if (!(cause instanceof SupersededError) && !controller.signal.aborted) setReader([]);
+          // empty, so the reader grid shows nothing until a read succeeds. A read a newer selection
+          // cancelled leaves the cells to that newer read.
+          if (!controller.signal.aborted && !reading.signal.aborted) setReader([]);
         });
     };
     const select = (next: Selection) => {
@@ -941,7 +962,9 @@ function SpreadsheetGrid(props: {
         aria-multiselectable="true"
         aria-rowcount={lastCell.row + 1}
         aria-colcount={lastCell.col + 1}
-        aria-activedescendant={`${cellIdPrefix}-office-cell-${active.row}-${active.col}`}
+        aria-activedescendant={
+          activeShown ? `${cellIdPrefix}-office-cell-${active.row}-${active.col}` : undefined
+        }
         style={gridStyle}
       >
         <div ref={spacer} aria-hidden="true" style={spacerStyle} />

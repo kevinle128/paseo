@@ -122,5 +122,23 @@ test("only a plain click inside the cells follows a hyperlink", async () => {
   await press(rect.left + grid.clientWidth + 3, rect.top + 30);
   await press(rect.left + 76, rect.top + grid.clientHeight + 3);
   expect(opened).toEqual(["https://example.com/"]);
+
+  // Moving the selection cancels the previous cell read; the active cell the grid names must always
+  // be one its reader grid renders.
+  const dangling: string[] = [];
+  const watcher = new MutationObserver(() => {
+    const id = grid.getAttribute("aria-activedescendant");
+    if (id !== null && !document.getElementById(id)) dangling.push(id);
+  });
+  watcher.observe(grid, { attributes: true, childList: true, subtree: true });
+  grid.focus();
+  for (let step = 0; step < 4; step++) await userEvent.keyboard("{ArrowDown}");
+  await vi.waitFor(() => {
+    const id = grid.getAttribute("aria-activedescendant");
+    expect(id).toMatch(/-office-cell-\d+-\d+$/);
+    expect(document.getElementById(id ?? "")).not.toBeNull();
+  });
+  watcher.disconnect();
+  expect(dangling).toEqual([]);
   expect(errors).toEqual([]);
 });
