@@ -18,6 +18,7 @@ import { NotebookPreview } from "./preview/notebook/notebook-preview";
 import { usePreviewReadCap } from "./preview/read-cap";
 import { PdfFilePanel } from "./preview/pdf/pdf-panel";
 import { RtfPreview } from "./preview/rtf/rtf-preview";
+import { OdpFilePanel } from "./preview/open-document/odp-panel";
 import { OdtFilePanel } from "./preview/open-document/odt-panel";
 import { DocxFilePanel } from "./preview/office/docx-panel";
 import { useFilePreviewDownload } from "./preview/use-file-preview-download";
@@ -125,6 +126,7 @@ const components = {
   "builtin:docx": DocxFilePanel,
   "builtin:odt": OdtFilePanel,
   "builtin:pptx": PptxFilePanel,
+  "builtin:odp": OdpFilePanel,
   "builtin:audio": AudioPanel,
   "builtin:video": VideoPanel,
   "builtin:rtf": RtfPanel,

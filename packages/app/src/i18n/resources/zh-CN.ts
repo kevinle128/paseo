@@ -2463,6 +2463,7 @@ export const zhCN: TranslationResources = {
           docx: "Word",
           odt: "OpenDocument 文本",
           pptx: "PowerPoint",
+          odp: "OpenDocument 演示文稿",
           audio: "音频",
           video: "视频",
           rtf: "富文本",

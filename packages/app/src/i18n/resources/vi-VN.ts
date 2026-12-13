@@ -2523,6 +2523,7 @@ export const viVN: TranslationResources = {
           docx: "Word",
           odt: "Văn bản OpenDocument",
           pptx: "PowerPoint",
+          odp: "Bản trình chiếu OpenDocument",
           audio: "Âm thanh",
           video: "Video",
           rtf: "Văn bản định dạng",

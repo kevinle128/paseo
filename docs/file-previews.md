@@ -1,10 +1,10 @@
 # File previews
 
-Built-in panels that show a workspace file as something other than source text. Each format gets one section; [Large text](#large-text) covers plain text files that are too big for the Source view. The Rich text, Notebook, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, PowerPoint, OpenDocument text, PDF, Font, Image and SQLite panels open binary files and have no Source.
+Built-in panels that show a workspace file as something other than source text. Each format gets one section; [Large text](#large-text) covers plain text files that are too big for the Source view. The Rich text, Notebook, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, PowerPoint, OpenDocument text, OpenDocument presentation, PDF, Font, Image and SQLite panels open binary files and have no Source.
 
 ## Preview workers
 
-Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/notebook.js` for Jupyter notebooks, `workers/large-text.js` for CSV, TSV and large text, `workers/office-prepare.js` plus `workers/word-document.js` for Word, `workers/office-prepare.js` plus `workers/presentation.js` for PowerPoint, `workers/open-document.js` for OpenDocument text, `workers/image-decode.js` for HEIC, HEIF and TIFF, and `workers/sqlite.js` for SQLite. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
+Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/notebook.js` for Jupyter notebooks, `workers/large-text.js` for CSV, TSV and large text, `workers/office-prepare.js` plus `workers/word-document.js` for Word, `workers/office-prepare.js` plus `workers/presentation.js` for PowerPoint, `workers/open-document.js` for OpenDocument text and presentations, `workers/image-decode.js` for HEIC, HEIF and TIFF, and `workers/sqlite.js` for SQLite. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
 
 - **Licences.** A worker bundle carries the licence of every package it bundles under `workers/licenses/<pkg>/`. The build fails when a bundled package is not in the worker's `licensePackages` list, so a new dependency of a worker needs a line there. A package that ships no licence file gets its text from `packages/app/src/file-panels/preview/LICENSE.<pkg>` (now `LICENSE.saxes` and `LICENSE.nodable-entities`). Each worker entry carries a `/*! ... */` notice that survives minification and points at `LICENSE.t3code` or `LICENSE.opencode` in the version folder.
 - **Engine imports.** A worker never bundles an `@betteroffice/*` engine. `workerEngineImports` in the copy script maps each engine import to its copied file by relative URL (`../docx/...`): the engine finds its WASM with `new URL(..., import.meta.url)`, and a bundled copy would break that URL and load a second font package.
@@ -60,6 +60,23 @@ The parsers, the CSV delimiter detector, the table, the page view, the Office sh
 - **What never renders.** Links (the text stays), images that point outside the file, embedded objects, macros, comments, tracked changes, hidden text and sections. XML with a DOCTYPE that has an internal subset or an entity is refused. The page HTML goes through DOMPurify into a frame with `sandbox=""` and a CSP of `default-src 'none'`, so nothing in a file runs or loads a URL.
 - **Failures.** Every failure view offers Download. A worker failure shows "The preview engine could not be loaded" with Try again. A damaged file shows its own text, for example "This is not a readable ZIP archive."
 - **Limits.** Layout, fonts, page breaks and embedded objects differ from the original, as the notice says. A whole-package ODF 1.3 encrypted file shows "uses encryption that the preview cannot open".
+
+## OpenDocument presentation (.odp)
+
+`.odp` opens in the OpenDocument presentation panel (`builtin:odp`). `.otp`, `.fodp` and `.sxi` are not previewed.
+
+| Platform      | Result                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Web, Electron | Paged view with one slide per page, "Slide N of M", a slide count and a password form; the notice says layout may differ |
+| iOS, Android  | "Open in another app" through the share sheet                                                                            |
+| GPUI          | "Save a copy" through the Save dialog                                                                                    |
+
+- **Worker.** The same `open-document` worker as OpenDocument text, with the zip bounds, decryption and failures described there. A presentation may have 500 slides at most.
+- **Reads.** The panel reads the bytes with a 50 MiB cap and Load anyway. The desktop app's own local daemon has no cap. Load anyway lifts the read cap only: a file whose expanded size is over 50 MiB still fails with "The expanded document is too large to preview safely".
+- **What renders.** The text and in-file raster images of each slide (PNG, JPEG, GIF, WebP up to 4 MiB and 16,777,216 pixels), bullet levels, bold, italic, underline, strikethrough, raised and lowered text from the shape's drawing style or the placeholder's presentation style, and slide-number fields. A slide named in the file keeps its name as the frame title.
+- **What never renders.** Speaker notes, master pages, objects on a layer hidden on screen, shapes hidden on screen, links (the text stays), embedded objects, macros, animations and transitions. The same sanitiser, sandboxed frame (`sandbox=""`) and CSP of `default-src 'none'` as OpenDocument text apply, so nothing in a file runs or loads a URL.
+- **Failures.** Every failure view offers Download.
+- **Limits.** Text and images only: slide layout, positions, backgrounds, shapes and charts are not drawn. Hidden slides are shown.
 
 ## PDF (.pdf)
 

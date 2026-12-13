@@ -1,5 +1,5 @@
-// Ported from t3code (MIT), apps/web/src/components/files/extendedDocumentPreview.ts (OpenDocument text) @ 5769aab5. See ../LICENSE.t3code
-/* oxlint-disable complexity, no-nested-ternary, no-shadow -- the renderer stays line for line with its source, so its markup rules can be compared with it */
+// Ported from t3code (MIT), apps/web/src/components/files/extendedDocumentPreview.ts (OpenDocument text and presentation) @ 5769aab5. See ../LICENSE.t3code
+/* oxlint-disable complexity, max-depth, no-nested-ternary, no-shadow -- the renderer stays line for line with its source, so its markup rules can be compared with it */
 import type JSZip from "jszip";
 import { archivePath, find, parseXml, repeat, text, type XmlNode } from "../document/document-xml";
 import { escape } from "../document/html-escape";
@@ -12,7 +12,9 @@ import { isPreviewError, PreviewError } from "../preview-failure";
 // images are inlined only from the archive as bounded raster data URLs, and objects, scripts and
 // annotations are dropped. The module state is reset at the start of each `openDocument` call, and
 // one worker opens one document at a time.
-export type OpenDocumentKind = "odt";
+// A presentation renders each slide's text and images; speaker notes, master pages and objects on a
+// layer hidden on screen are not shown.
+export type OpenDocumentKind = "odt" | "odp";
 
 const TABLE_PREVIEW_MAX_ROWS = 500;
 const TABLE_PREVIEW_MAX_COLUMNS = 50;
@@ -427,17 +429,19 @@ async function odfHtml(
   reserveMarkup(count * markup.length - children.length);
   return markup.repeat(count);
 }
-// The kind is unused until a second ODF kind has its own branch.
-export async function openDocument(
-  archive: JSZip,
-  _kind: OpenDocumentKind,
-): Promise<PagedDocument> {
+export async function openDocument(archive: JSZip, kind: OpenDocumentKind): Promise<PagedDocument> {
   markupBytes = 0;
   odfNotes.length = 0;
   const content = await archive.file("content.xml")?.async("uint8array");
   if (!content?.length) throw new PreviewError("odfNoContent");
   const root = parseXml(decodeXml(content));
-  const pages = find(root, "office:text");
+  // Slides are the direct pages of the presentation body; a Draw document renamed to .odp has none.
+  const pages =
+    kind === "odp"
+      ? find(root, "office:body")
+          .flatMap((body) => body.children.filter((child) => child.name === "office:presentation"))
+          .flatMap((deck) => deck.children.filter((child) => child.name === "draw:page"))
+      : find(root, "office:text");
   if (!pages.length || pages.length > 500) throw new PreviewError("odfPageCount");
   const listStyles = new Map<string, XmlNode>();
   // Named styles live in styles.xml; it only decides numbering, marks and hidden text, so a bad part loses them.
@@ -448,6 +452,13 @@ export async function openDocument(
     if (styles?.length) {
       const stylesRoot = parseXml(decodeXml(styles));
       named = find(stylesRoot, "office:styles");
+      if (kind === "odp")
+        for (const layer of find(stylesRoot, "draw:layer"))
+          if (
+            layer.attrs["draw:name"] &&
+            ["none", "printer"].includes(layer.attrs["draw:display"]?.trim() ?? "")
+          )
+            odfHiddenLayers.add(layer.attrs["draw:name"]);
     }
   } catch (cause) {
     if (!isPreviewError(cause) && !(cause instanceof RangeError)) throw cause;
@@ -473,7 +484,7 @@ export async function openDocument(
     }
   const rendered: { title: string | undefined; html: string }[] = [];
   for (const page of pages) {
-    odfSlide = 0;
+    odfSlide = kind === "odp" ? rendered.length + 1 : 0;
     const html = await odfHtml(page, archive, listStyles);
     rendered.push({
       title: page.attrs["draw:name"]?.trim() ? page.attrs["draw:name"] : undefined,
@@ -482,5 +493,5 @@ export async function openDocument(
         : html,
     });
   }
-  return { type: "document", navigation: "page", pages: rendered };
+  return { type: "document", navigation: kind === "odp" ? "slide" : "page", pages: rendered };
 }

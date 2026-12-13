@@ -2532,6 +2532,7 @@ export const ptBR: TranslationResources = {
           docx: "Word",
           odt: "Texto OpenDocument",
           pptx: "PowerPoint",
+          odp: "Apresentação OpenDocument",
           audio: "Áudio",
           video: "Vídeo",
           rtf: "Texto formatado",

@@ -443,3 +443,29 @@ describe("PowerPoint panel", () => {
     expect(asksForFilePanel(resolved.candidates)).toBe(true);
   });
 });
+
+describe("OpenDocument presentation panel", () => {
+  it("is listed once, among the rendering panels, before the plugin panels", () => {
+    const ids = builtins.map((candidate) => candidate.id);
+    expect(ids.filter((id) => id === "builtin:odp")).toHaveLength(1);
+    expect(ids.indexOf("builtin:odp")).toBeLessThan(ids.indexOf("builtin:source"));
+    const pluginOdp: FilePanelCandidate = {
+      id: "plugin:odf-panel/odp",
+      builtin: false,
+      files: { extensions: ["odp"] },
+    };
+    const withPlugin = filePanelCatalog([pluginOdp]).map((candidate) => candidate.id);
+    expect(withPlugin.indexOf("builtin:odp")).toBeLessThan(withPlugin.indexOf(pluginOdp.id));
+  });
+
+  it("opens a binary .odp, in any case, with the OpenDocument presentation panel alone", () => {
+    for (const path of ["deck.odp", "docs/DECK.ODP"]) {
+      expect(candidateIds(binaryFile(path))).toEqual(["builtin:odp"]);
+      expect(panelId(binaryFile(path))).toBe("builtin:odp");
+    }
+  });
+
+  it("keeps an empty .odp that an old daemon reports as text on Source", () => {
+    expect(candidateIds(textFile("empty.odp"))).toEqual(["builtin:source"]);
+  });
+});

@@ -2520,6 +2520,7 @@ export const ko: TranslationResources = {
           docx: "Word",
           odt: "OpenDocument 텍스트",
           pptx: "PowerPoint",
+          odp: "OpenDocument 프레젠테이션",
           audio: "오디오",
           video: "비디오",
           rtf: "서식 있는 텍스트",

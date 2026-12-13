@@ -2522,6 +2522,7 @@ export const en = {
           docx: "Word",
           odt: "OpenDocument text",
           pptx: "PowerPoint",
+          odp: "OpenDocument presentation",
           audio: "Audio",
           video: "Video",
           rtf: "Rich text",

@@ -2490,6 +2490,7 @@ export const ar: TranslationResources = {
           docx: "Word",
           odt: "نص OpenDocument",
           pptx: "PowerPoint",
+          odp: "عرض OpenDocument التقديمي",
           audio: "الصوت",
           video: "الفيديو",
           rtf: "نص منسق",

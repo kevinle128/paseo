@@ -2550,6 +2550,7 @@ export const es: TranslationResources = {
           docx: "Word",
           odt: "Texto OpenDocument",
           pptx: "PowerPoint",
+          odp: "Presentación OpenDocument",
           audio: "Audio",
           video: "Vídeo",
           rtf: "Texto enriquecido",
