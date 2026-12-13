@@ -102,7 +102,10 @@ test.describe("OpenDocument presentation preview", () => {
     page,
     withWorkspace,
   }) => {
-    const bytes = new TextEncoder().encode("not a zip");
+    // NUL and bytes that are not valid UTF-8, so a text round trip in the download path would fail.
+    const bytes = new Uint8Array([
+      0x00, 0xff, 0x6e, 0x6f, 0x74, 0x20, 0x7a, 0x69, 0x70, 0xc3, 0x80, 0xfe,
+    ]);
     await openOdp(page, withWorkspace, "broken.odp", bytes);
 
     const pane = filePane(page);
