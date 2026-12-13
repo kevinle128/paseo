@@ -191,6 +191,20 @@ describe("translation resources", () => {
     }
   });
 
+  it("has every plural form of the PDF page count in each language", () => {
+    const locales = { en, ar, es, fr, ja, ko, "pt-BR": ptBR, ru, "vi-VN": viVN, "zh-CN": zhCN };
+    for (const [locale, resource] of Object.entries(locales)) {
+      const strings = flattenStrings(resource);
+      expect(strings["panels.file.pdf.pageCount"], locale).toBeTypeOf("string");
+      for (const category of new Intl.PluralRules(locale).resolvedOptions().pluralCategories) {
+        expect(
+          strings[`panels.file.pdf.pageCount_${category}`],
+          `${locale} ${category}`,
+        ).toBeTypeOf("string");
+      }
+    }
+  });
+
   it("keeps non-English supported languages translated beyond fallback labels", () => {
     const totalStrings = Object.keys(flattenStrings(en)).length;
     const maxFallbackStrings = Math.floor(totalStrings * 0.25);

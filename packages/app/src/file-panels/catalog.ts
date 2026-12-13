@@ -4,6 +4,7 @@ import { fontPreviewPanel } from "./preview/font/definition";
 import { mermaidPreviewPanel } from "./preview/mermaid/definition";
 import { docxPreviewPanel } from "./preview/docx/definition";
 import { odtPreviewPanel } from "./preview/odt/definition";
+import { pdfPreviewPanel } from "./preview/pdf/definition";
 import { rtfPreviewPanel } from "./preview/rtf/definition";
 import { videoPreviewPanel } from "./preview/video/definition";
 import type { FilePanelCandidate } from "./resolve";
@@ -27,13 +28,7 @@ const renderingPanels = [
     files: { extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg"] },
     fileKind: "image",
   },
-  {
-    // No fileKind: the daemon reports a PDF as binary, or as text when its bytes are all ASCII.
-    // The frame loads the file by URL and never reads its content, so either kind is fine.
-    id: "builtin:pdf",
-    builtin: true,
-    files: { extensions: ["pdf"] },
-  },
+  pdfPreviewPanel.catalog,
   docxPreviewPanel.catalog,
   odtPreviewPanel.catalog,
   audioPreviewPanel.catalog,
