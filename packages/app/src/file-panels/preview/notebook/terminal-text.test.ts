@@ -51,6 +51,17 @@ it.each([
   ["a\u009d0;ti\ntle\u009cb\nc\n", "ab\nc\n"],
   ["a\u001bPq#0\n#1\u001b\\b\nc\n", "ab\nc\n"],
   ["a\u0090q#0\n#1\u009cb\u001b[Dc\n", "ac\n"],
+  ["a\u001b]0;ti\ntle\u001b\0\\b\nc\n", "ab\nc\n"],
+  ["a\u001b]0;ti\ntle\u0018b\nc\n", "ab\nc\n"],
+  ["a\u001bPq#0\n#1\u001ab\nc\n", "ab\nc\n"],
 ])("removes a control string that spans lines (%#)", (input, expected) => {
   expect(notebookStreamText(input)).toBe(expected);
+});
+
+it("keeps a control string as the interruption of an unfinished escape", () => {
+  expect(notebookStreamText("ab\u001b[\u001b]0;ti\ntle\u0007K\n")).toBe("abK\n");
+});
+
+it("replays several short redraws at column 80 on one saved line", () => {
+  expect(notebookStreamText("\u001b[80Gx\u001b[2K".repeat(8) + "\rdone\n")).toBe("done\n");
 });

@@ -256,6 +256,8 @@ function replaySavedLine(line: string, mode: "edits" | "redraw"): string | undef
 
   const erase = (mode: number): boolean => {
     plainParts = undefined;
+    // Each erase may clear a short line padded to SAVED_MIN_COLUMNS; the command count keeps this linear.
+    eraseBudget += SAVED_MIN_COLUMNS;
     if (mode !== 0) base = undefined;
     wrotePrefix = false;
     if (mode === 2) {
@@ -437,16 +439,18 @@ function replaySavedLine(line: string, mode: "edits" | "redraw"): string | undef
 // replays a line only when it holds a horizontal edit.
 const TERMINAL_CONTROL = /[\u001b\u0080-\u009f\u0008]/u;
 
-// Complete OSC and device control strings, which may span lines. Removed before the stream is
-// split, so a title or DCS payload with a newline does not leak its later lines.
+// Complete OSC and device control strings, which may span lines, with the terminators the replay
+// scanner accepts (NUL-padded ST, and CAN or SUB). Their line breaks are removed before the stream
+// is split, so a title or DCS payload with a newline does not leak its later lines. The string
+// itself stays for the replay scanner, which reads it as one token that interrupts a pending escape.
 const STREAM_STRING_CONTROLS =
-  /(?:\u001b\]|\u009d)[^\u0007\u0018\u001a\u001b\u0090\u0098\u009c-\u009f]*(?:\u0007|\u001b\\|\u009c)|(?:\u001b[PX^_]|[\u0090\u0098\u009e\u009f])[^\u0018\u001a\u001b\u0090\u0098\u009c-\u009f]*(?:\u001b\\|\u009c)/gu;
+  /(?:\u001b\0*\]|\u009d)[^\u0007\u0018\u001a\u001b\u0090\u0098\u009c-\u009f]*(?:[\u0007\u0018\u001a\u009c]|\u001b\0*\\)|(?:\u001b\0*[PX^_]|[\u0090\u0098\u009e\u009f])[^\u0018\u001a\u001b\u0090\u0098\u009c-\u009f]*(?:[\u0018\u001a\u009c]|\u001b\0*\\)/gu;
 
 export function notebookStreamText(
   input: string,
   stripControls: (text: string) => string = terminalOutputPlainText,
 ): string {
-  const text = input.replace(STREAM_STRING_CONTROLS, "");
+  const text = input.replace(STREAM_STRING_CONTROLS, (control) => control.replace(/[\r\n]/gu, ""));
   if (!TERMINAL_CONTROL.test(text)) return terminalOutputCollapseRedraws(stripControls(text));
 
   // Replay horizontal edits: erases, backspaces and column moves. Other cursor commands stay
@@ -455,7 +459,8 @@ export function notebookStreamText(
   for (let index = 0; index < lines.length; index += 2) {
     const line = lines[index]!;
     lines[index] = TERMINAL_CONTROL.test(line)
-      ? (terminalOutputReplayLineEdits(line) ?? stripControls(line))
+      ? (terminalOutputReplayLineEdits(line) ??
+        stripControls(line.replace(STREAM_STRING_CONTROLS, "")))
       : stripControls(line);
   }
   return terminalOutputCollapseRedraws(lines.join(""));
