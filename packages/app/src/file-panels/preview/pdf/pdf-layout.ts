@@ -13,9 +13,8 @@ export function pdfPageWidth(viewportWidth: number, pageWidth: number, zoom: num
 }
 
 export function stepPdfZoom(scale: number, direction: 1 | -1) {
-  return direction > 0
-    ? Math.min(PDF_MAX_ZOOM, scale + PDF_ZOOM_STEP)
-    : Math.max(PDF_MIN_ZOOM, scale - PDF_ZOOM_STEP);
+  // Fit width can sit outside the zoom range, so both steps clamp to both bounds.
+  return Math.min(PDF_MAX_ZOOM, Math.max(PDF_MIN_ZOOM, scale + direction * PDF_ZOOM_STEP));
 }
 
 /** Top offset of each page plus the end of the last one; ratios are height / width. */
@@ -110,7 +109,7 @@ function pdfFindText(runs: readonly string[]) {
   for (let index = 0; index < chars.length; index++) {
     const { char, run } = chars[index]!;
     if (/\s/.test(char)) {
-      if (!text.endsWith(" ")) {
+      if (last !== " ") {
         text += " ";
         last = " ";
         owner.push(run);
@@ -144,10 +143,10 @@ export function pdfFindIncludes(text: string, query: string) {
 
 /** Which text runs hold part of a case-insensitive match, when pdf.js splits words across spans. */
 export function pdfFindMatchRuns(runs: readonly string[], query: string) {
-  const { text, owner } = pdfFindText(runs);
   const needle = foldPdfFindCharacters(query).replace(/\s+/g, " ");
   const hits = runs.map(() => false);
   if (!needle.trim()) return hits;
+  const { text, owner } = pdfFindText(runs);
   for (
     let match = text.indexOf(needle);
     match !== -1;

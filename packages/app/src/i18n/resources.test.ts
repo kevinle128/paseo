@@ -196,11 +196,11 @@ describe("translation resources", () => {
     for (const [locale, resource] of Object.entries(locales)) {
       const strings = flattenStrings(resource);
       expect(strings["panels.file.pdf.pageCount"], locale).toBeTypeOf("string");
-      for (const count of [0, 1, 2, 3, 5, 11, 21, 100, 101, 1.5]) {
-        const category = new Intl.PluralRules(locale).select(count);
-        expect(strings[`panels.file.pdf.pageCount_${category}`], `${locale} ${count}`).toBeTypeOf(
-          "string",
-        );
+      for (const category of new Intl.PluralRules(locale).resolvedOptions().pluralCategories) {
+        expect(
+          strings[`panels.file.pdf.pageCount_${category}`],
+          `${locale} ${category}`,
+        ).toBeTypeOf("string");
       }
     }
   });

@@ -163,6 +163,8 @@ test("a PDF opens in Paseo's own PDF panel with no plugin installed", async ({
     await pane.getByTestId("pdf-file-preview").click();
     await page.keyboard.press("ControlOrMeta+f");
     await pane.getByRole("textbox", { name: "Find in pane", exact: true }).fill("Paseo PDF");
+    // The highlight follows the query at once; the status waits for the document search.
+    await expect(pane.getByText("1 of 1", { exact: true })).toBeVisible();
     await expect(pane.locator(".pdf-find-match").first()).toHaveText(/\S/);
     await captureWideAndCompact(page, testInfo, "builtin-pdf", async () => {
       await expect(pane.getByText("1 / 1 page", { exact: true })).toBeInViewport();

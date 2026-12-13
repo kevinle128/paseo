@@ -325,6 +325,11 @@ async function copyPdfjs(pkg, targetDir) {
     await cp(path.join(pkg.dir, folder), path.join(targetDir, folder), { recursive: true });
   }
   await cp(path.join(pkg.dir, "LICENSE"), path.join(targetDir, "LICENSE"));
+  // The legacy build bundles core-js (MIT) and embeds only its copyright line, not the licence.
+  await cp(
+    path.join(SOURCE_DIR, "file-panels/preview/LICENSE.core-js"),
+    path.join(targetDir, "LICENSE.core-js"),
+  );
 }
 
 async function copySqlJs(pkg, targetDir) {

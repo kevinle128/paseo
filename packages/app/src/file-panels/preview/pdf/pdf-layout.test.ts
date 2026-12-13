@@ -6,8 +6,20 @@ import {
   pdfFindMatchRuns,
   pdfPageOffsets,
   pdfPageScrollTop,
+  PDF_MAX_ZOOM,
+  PDF_MIN_ZOOM,
+  stepPdfZoom,
   visiblePdfPages,
 } from "./pdf-layout";
+
+describe("stepPdfZoom", () => {
+  it("clamps a step from a fit width outside the zoom range", () => {
+    expect(stepPdfZoom(4, -1)).toBe(PDF_MAX_ZOOM);
+    expect(stepPdfZoom(0.3, -1)).toBe(PDF_MIN_ZOOM);
+    expect(stepPdfZoom(1, 1)).toBe(1.25);
+    expect(stepPdfZoom(1, -1)).toBe(0.75);
+  });
+});
 
 describe("mixed-height page layout", () => {
   // A short banner page, a letter page, then a page half as tall as it is wide.

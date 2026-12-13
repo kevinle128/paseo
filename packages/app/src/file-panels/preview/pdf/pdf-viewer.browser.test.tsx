@@ -79,6 +79,14 @@ describe("pdf viewer", () => {
       expect(canvas(1).getBoundingClientRect().width).toBe(region().clientWidth - 32);
       expect(region().scrollWidth).toBe(region().clientWidth);
     });
+    // The page paints off screen and is copied in; a blank visible canvas still has its size.
+    await vi.waitFor(() => {
+      const painted = canvas(1) as HTMLCanvasElement;
+      const pixels = painted
+        .getContext("2d")!
+        .getImageData(0, 0, painted.width, painted.height).data;
+      expect(pixels.some((value, index) => index % 4 !== 3 && value < 128)).toBe(true);
+    });
 
     await expect.element(findInput()).not.toBeInTheDocument();
     region().focus();

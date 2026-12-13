@@ -33,6 +33,7 @@ import { openExternalUrl } from "@/utils/open-external-url";
 import { FilePanelLoading } from "../../loading";
 import { engineFailure } from "../engine-failure";
 import { PreviewFailureView, PreviewPasswordPrompt } from "../preview-chrome";
+import { createPositionMemory } from "../large-text/position-memory";
 import { PreviewError, type PreviewFailure } from "../preview-failure";
 import { selectRenderedContentOnSelectAll } from "../select-all.web";
 import { startWorker } from "../start-worker.web";
@@ -64,7 +65,7 @@ const OPEN_TIMEOUT_MS = 30_000;
 const MAX_POSITIONS = 50;
 type PdfPosition = PdfViewState & { width: number; ratios: readonly number[] };
 // A closed tab unmounts the viewer; retain only the most recent documents.
-const positions = new Map<string, PdfPosition>();
+const positions = createPositionMemory<PdfPosition>(MAX_POSITIONS);
 
 type PdfLink = { box: readonly [number, number, number, number] } & (
   | { url: string }
@@ -228,6 +229,12 @@ function PdfPage(props: {
   useEffect(() => {
     const node = text.current;
     if (!node) return;
+    // An idle Find clears the marks once and leaves the text layer unobserved.
+    if (!props.query.trim()) {
+      for (const element of node.querySelectorAll(".pdf-find-match"))
+        element.classList.remove("pdf-find-match");
+      return;
+    }
     const mark = () => {
       const elements = Array.from(node.querySelectorAll('span[role="presentation"], br'));
       const hits = pdfFindMatchRuns(
@@ -480,7 +487,11 @@ export function PdfViewer(props: PdfViewerProps) {
   useLayoutEffect(() => {
     const node = scroll.current;
     if (!node) return;
-    const update = () => setViewport({ width: node.clientWidth, height: node.clientHeight });
+    // A retained pane hidden with display:none measures 0; keep the last real size.
+    const update = () => {
+      if (node.clientWidth > 0 && node.clientHeight > 0)
+        setViewport({ width: node.clientWidth, height: node.clientHeight });
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(node);
@@ -503,23 +514,25 @@ export function PdfViewer(props: PdfViewerProps) {
   const jumpToPage = useEffectEvent((index: number) => {
     scroll.current?.scrollTo({ top: pdfPageScrollTop(offsets, index) });
   });
+  // Set once the saved place is restored into a laid-out pane; nothing is saved before that.
+  const restored = useRef(false);
   const saveView = (node: HTMLDivElement) => {
+    // A hidden pane reads scrollTop 0, which would overwrite the saved place.
+    if (!pdf || !restored.current || node.clientHeight <= 0) return;
     const page = currentPdfPage(offsets, ratios.length, node.scrollTop);
-    if (!pdf) return;
     const view = {
       page,
       offset: Math.max(0, node.scrollTop - (offsets[page]! - PDF_PAGE_GAP)),
       zoom,
       left: node.scrollLeft,
     };
-    positions.delete(positionKey);
     positions.set(positionKey, { ...view, width, ratios });
-    const oldest = positions.keys().next();
-    if (positions.size > MAX_POSITIONS && !oldest.done) positions.delete(oldest.value);
   };
   const restoreView = useEffectEvent(() => {
     const node = scroll.current;
-    if (!pdf || !node) return;
+    // A hidden pane cannot scroll; the restore waits until it has a layout.
+    if (!pdf || !node || node.clientHeight <= 0) return;
+    restored.current = true;
     node.scrollTo({
       top: pdfRestoredScrollTop(ratios, width, initialView, savedPosition?.width),
       left: initialView.left,
@@ -527,10 +540,11 @@ export function PdfViewer(props: PdfViewerProps) {
     setScrolled({ top: node.scrollTop, width, pdf });
     saveView(node);
   });
-  // Restore the saved PDF scroll position after the loaded document's page layout commits.
+  // Restore the saved PDF scroll position after the loaded document's page layout commits, or
+  // once a pane that was hidden then gets a size.
   useLayoutEffect(() => {
-    if (pdf) restoreView();
-  }, [pdf]);
+    if (pdf && !restored.current) restoreView();
+  }, [pdf, viewport]);
   const showPage = (index: number) => {
     scroll.current?.scrollTo({ top: pdfPageScrollTop(offsets, index) });
   };
