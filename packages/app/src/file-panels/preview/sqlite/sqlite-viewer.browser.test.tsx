@@ -125,6 +125,11 @@ describe("the SQLite viewer", () => {
 
     await vi.waitFor(() => expect(rangeText()).toBe("1–50 of 120"), { timeout: 10_000 });
     expect(byLabel("Previous rows")?.getAttribute("aria-disabled")).toBe("true");
+    // Next stays disabled until the page's rows arrive, so wait for them before advancing.
+    await vi.waitFor(() => expect(texts(container, "td")[0]).toBe("1"));
+    await vi.waitFor(() =>
+      expect(byLabel("Next rows")?.getAttribute("aria-disabled")).not.toBe("true"),
+    );
     byLabel("Next rows")?.click();
     await vi.waitFor(() => expect(rangeText()).toBe("51–100 of 120"));
     await vi.waitFor(() => expect(texts(container, "td")[0]).toBe("51"));

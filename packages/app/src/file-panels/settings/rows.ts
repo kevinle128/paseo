@@ -41,9 +41,9 @@ export function buildFilePanelSettingsRows<Candidate extends FilePanelCandidate>
 
 /**
  * The panels offered under a key, by the resolver's matching rule. The built-in floor (Source) is
- * offered only when no built-in panel claims the key outright; a built-in with an `accepts` check
- * (SQLite on .db) leaves some files of the key to Source. A remembered panel that does not fit the
- * file when it opens is ignored there.
+ * offered only when no built-in panel claims every file of the key; a built-in whose `accepts`
+ * check needs the file's stat (SQLite on .db) leaves some files of the key to Source. A remembered
+ * panel that does not fit the file when it opens is ignored there.
  */
 function offeredCandidates<Candidate extends FilePanelCandidate>(
   candidates: readonly Candidate[],
@@ -55,9 +55,21 @@ function offeredCandidates<Candidate extends FilePanelCandidate>(
   );
   return candidates.filter((candidate) =>
     candidate.files === "all"
-      ? !claiming.some((claimant) => claimant.builtin && claimant.accepts === undefined)
+      ? !claiming.some((claimant) => claimsEveryFile(claimant, selectorKey))
       : claiming.includes(candidate),
   );
+}
+
+/**
+ * Whether a built-in panel takes every file under the key: it has no `accepts` check, or the check
+ * passes on the name alone (SQLite on .sqlite), without the MIME type a stat reports.
+ */
+function claimsEveryFile(candidate: FilePanelCandidate, selectorKey: string): boolean {
+  if (!candidate.builtin) return false;
+  if (candidate.accepts === undefined) return true;
+  const { kind, value } = parseFilePanelSelectorKey(selectorKey);
+  const path = kind === "name" ? value : `file.${value}`;
+  return candidate.accepts({ path, kind: candidate.fileKind ?? "binary" });
 }
 
 function coalesceById<Candidate extends { id: string }>(
