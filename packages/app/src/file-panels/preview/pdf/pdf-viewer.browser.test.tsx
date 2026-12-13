@@ -85,7 +85,15 @@ describe("pdf viewer", () => {
       const pixels = painted
         .getContext("2d")!
         .getImageData(0, 0, painted.width, painted.height).data;
-      expect(pixels.some((value, index) => index % 4 !== 3 && value < 128)).toBe(true);
+      // A blank canvas reads transparent black, so a painted pixel must be opaque as well as dark.
+      const dark = (index: number) =>
+        pixels[index + 3]! > 0 &&
+        pixels[index]! < 128 &&
+        pixels[index + 1]! < 128 &&
+        pixels[index + 2]! < 128;
+      expect(Array.from({ length: pixels.length / 4 }, (_, i) => dark(i * 4)).some(Boolean)).toBe(
+        true,
+      );
     });
 
     await expect.element(findInput()).not.toBeInTheDocument();

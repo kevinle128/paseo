@@ -517,8 +517,9 @@ export function PdfViewer(props: PdfViewerProps) {
   // Set once the saved place is restored into a laid-out pane; nothing is saved before that.
   const restored = useRef(false);
   const saveView = (node: HTMLDivElement) => {
-    // A hidden pane reads scrollTop 0, which would overwrite the saved place.
-    if (!pdf || !restored.current || node.clientHeight <= 0) return;
+    // A hidden pane reads scrollTop 0, and a failure view clamps it, so either would overwrite
+    // the saved place.
+    if (!ready || !restored.current || node.clientHeight <= 0) return;
     const page = currentPdfPage(offsets, ratios.length, node.scrollTop);
     const view = {
       page,
@@ -532,6 +533,12 @@ export function PdfViewer(props: PdfViewerProps) {
     const node = scroll.current;
     // A hidden pane cannot scroll; the restore waits until it has a layout.
     if (!pdf || !node || node.clientHeight <= 0) return;
+    // A pane shown in this commit can lay out before ResizeObserver reports its size. Pages sized
+    // for a stale width would clamp the restored offset, so restore once the new size commits.
+    if (node.clientWidth !== viewport.width || node.clientHeight !== viewport.height) {
+      setViewport({ width: node.clientWidth, height: node.clientHeight });
+      return;
+    }
     restored.current = true;
     node.scrollTo({
       top: pdfRestoredScrollTop(ratios, width, initialView, savedPosition?.width),
