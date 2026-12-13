@@ -63,8 +63,20 @@ describe("decodeFileText", () => {
   });
 
   it("keeps valid UTF-8 around a stray byte instead of switching to GB18030", () => {
-    const bytes = Uint8Array.from([0x6c, 0x6f, 0x67, 0x20, 0xc3, 0xa9, 0xe9, 0x78, 0x0a]);
-    expect(decodeFileText(bytes)).toEqual({ ok: true, text: "log \u00e9\ufffdx\n" });
+    const bytes = Uint8Array.from([
+      ...new TextEncoder().encode("log \u00e9t\u00e9 \u00e9"),
+      0xe9,
+      0x78,
+      0x0a,
+    ]);
+    expect(decodeFileText(bytes)).toEqual({ ok: true, text: "log \u00e9t\u00e9 \u00e9\ufffdx\n" });
+  });
+
+  it("keeps GBK after an ASCII prefix when its pairs happen to form a few UTF-8 characters", () => {
+    // "系统提示" in GBK reads as UTF-8 "ϵͳ��ʾ": three valid characters and two replacements.
+    const gbk = [0xcf, 0xb5, 0xcd, 0xb3, 0xcc, 0xe1, 0xca, 0xbe];
+    const bytes = Uint8Array.from([...new TextEncoder().encode("[info] "), ...gbk, 0x0a]);
+    expect(decodeFileText(bytes)).toEqual({ ok: true, text: "[info] 系统提示\n" });
   });
 
   it("strict decoding refuses control-heavy bytes the daemon calls binary", () => {

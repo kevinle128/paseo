@@ -322,7 +322,7 @@ function TruncatedNotice({
 }
 
 type TruncatedRead =
-  | { version: number; text: string }
+  | { version: number; text: string; truncated: boolean }
   | { version: number; failure: "binary" | "notText" }
   | { version: number; error: Error };
 
@@ -368,13 +368,14 @@ export function TruncatedTextFile(
         const range = await file.readRange(0, FILE_TEXT_PREVIEW_MAX_BYTES, {
           signal: controller.signal,
         });
-        const decoded = decodeFileText(range.bytes, {
-          strict: isLegacyText(file),
-          truncated: range.size > range.bytes.length,
-        });
+        // The file can shrink after routing, so the range may hold all of it.
+        const truncated = range.size > range.bytes.length;
+        const decoded = decodeFileText(range.bytes, { strict: isLegacyText(file), truncated });
         if (controller.signal.aborted) return;
         setResult(
-          decoded.ok ? { version, text: decoded.text } : { version, failure: decoded.reason },
+          decoded.ok
+            ? { version, text: decoded.text, truncated }
+            : { version, failure: decoded.reason },
         );
       } catch (cause) {
         if (controller.signal.aborted) return;
@@ -404,7 +405,7 @@ export function TruncatedTextFile(
       view={view}
       onViewChange={onViewChange}
       presentation="plain"
-      truncated
+      truncated={result.truncated}
     />
   );
 }

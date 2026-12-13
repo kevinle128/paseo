@@ -26,8 +26,10 @@ function decodeDetectedLegacy(bytes: Uint8Array, truncated: boolean): string | n
 }
 
 /**
- * UTF-8 text with a few stray bytes: as many valid non-ASCII characters as replacements. Legacy
- * double-byte text rarely forms valid UTF-8 sequences, so it gives far more replacements.
+ * UTF-8 text with a few stray bytes: more than twice as many valid non-ASCII characters as
+ * replacements. Legacy double-byte text rarely forms valid UTF-8 sequences, so it gives far more
+ * replacements; a short run of it can still form a few (GBK "系统提示" gives three valid and two
+ * replacements), so a near tie keeps the legacy decode.
  */
 function isMostlyUtf8(text: string): boolean {
   let valid = 0;
@@ -37,7 +39,7 @@ function isMostlyUtf8(text: string): boolean {
     if (code === 0xfffd) replaced++;
     else if (code >= 0x80 && !(code >= 0xdc00 && code <= 0xdfff)) valid++;
   }
-  return valid >= replaced;
+  return valid > 2 * replaced;
 }
 
 /** The daemon's binary test: a share of control bytes, other than tab and line breaks, past 30%. */
@@ -56,7 +58,7 @@ export type FileTextDecode =
 
 /**
  * Strict UTF-8, else a legacy encoding that decodes strictly. Lenient (the default) keeps UTF-8
- * with U+FFFD when most non-ASCII characters are valid UTF-8, and falls back to it when no legacy
+ * with U+FFFD when nearly all non-ASCII characters are valid UTF-8, and falls back to it when no legacy
  * encoding fits. `strict` is for a file the daemon called binary: a NUL byte or control-heavy
  * bytes give "binary", and text in no supported encoding gives "notText". `truncated` marks bytes
  * that a read cut off, so a character split at the end is dropped, not an error.

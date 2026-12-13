@@ -69,6 +69,8 @@ describe("the first MiB of a large text file", () => {
     mount(file, "a.txt");
 
     await vi.waitFor(() => expect(shownText()).toContain("// 中文"), TIMEOUT);
+    // The range held the whole file, so nothing was cut off.
+    expect(shownText()).not.toContain("Preview limited");
   });
 
   it("offers Download when the read fails", async () => {
