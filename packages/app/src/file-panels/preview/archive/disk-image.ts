@@ -500,6 +500,7 @@ class HfsVolume {
     const volume = new HfsVolume(disk, blockSize, new Map());
     const extentsFork = parseFork(view, 192);
     let overflowExtents = 0;
+    let overflowRecords = 0;
     if (extentsFork.size > 0)
       await volume.walkLeaves(extentsFork, (node, offset, end) => {
         const record = viewOf(node);
@@ -509,6 +510,8 @@ class HfsVolume {
         if (end - offset < 2 + 10 + 64) throw damaged();
         const forkType = node[offset + 2]!;
         const fileId = record.getUint32(offset + 4);
+        // Every record counts, empty ones too, so the lists sorted below stay bounded.
+        if (++overflowRecords > MAX_OVERFLOW_EXTENTS) throw damaged();
         const extents: Extent[] = [];
         for (let index = 0; index < 8; index++) {
           const count = record.getUint32(offset + 12 + index * 8 + 4);
