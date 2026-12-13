@@ -301,13 +301,13 @@ it("unpremultiplies a stored WhiteIsZero sample before inverting it", async () =
 }, 60_000);
 
 it("unpremultiplies 16-bit associated alpha from the full-precision sample", async () => {
-  // Gray 16448 (64 in 8 bits) at half opacity is straight gray 128.
+  // Gray 4240 at alpha 8097 is straight gray 134. Rounding both to 8 bits first gives 129.
   const pixel = await firstPixel(
-    await decodeImagePreview(grayAlphaTiff(16448, 32768, 1, { bits: 16 }), "tiff", {
+    await decodeImagePreview(grayAlphaTiff(4240, 8097, 1, { bits: 16 }), "tiff", {
       signal: SIGNAL,
       attempt: 0,
     }),
   );
-  expect(pixel[3]).toBe(128);
-  expect(Math.abs(pixel[0]! - 128)).toBeLessThanOrEqual(2);
+  expect(pixel[3]).toBe(32);
+  expect(pixel[0]!).toBeGreaterThanOrEqual(132);
 }, 60_000);

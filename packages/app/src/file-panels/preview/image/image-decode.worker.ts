@@ -244,20 +244,21 @@ function tiffRgba(image: TiffIfd) {
     const index = pixel * image.components;
     const value = alpha ? image.data[index + image.components - 1]! : max;
     const opacity = (whiteIsZero && alpha ? max - value : value) / max;
-    const straight = (sample: number) =>
-      associated && opacity > 0 && opacity < 1 ? sample / opacity : sample;
+    // Dividing by the opacity unpremultiplies; opaque and unassociated pixels divide by 1.
+    const divisor = associated && opacity > 0 && opacity < 1 ? opacity : 1;
     const out = pixel * 4;
     if (palette) {
       const color = palette[image.data[index]!] ?? [0, 0, 0];
       for (let channel = 0; channel < 3; channel++)
-        rgba[out + channel] = straight(color[channel]!) / 257;
+        rgba[out + channel] = color[channel]! / divisor / 257;
     } else if (image.type === 2) {
+      const scale = 255 / max / divisor;
       for (let channel = 0; channel < 3; channel++)
-        rgba[out + channel] = (straight(image.data[index + channel]!) * 255) / max;
+        rgba[out + channel] = image.data[index + channel]! * scale;
     } else {
       // Unpremultiply the stored WhiteIsZero sample, then invert it for display.
       const sample = image.data[index]!;
-      const gray = whiteIsZero ? max - straight(max - sample) : straight(sample);
+      const gray = whiteIsZero ? max - (max - sample) / divisor : sample / divisor;
       rgba.fill((gray * 255) / max, out, out + 3);
     }
     rgba[out + 3] = opacity * 255;
