@@ -44,6 +44,18 @@ it("TTML captions advance a sequence by the end of an untimed paragraph's spans"
   );
 });
 
+it("TTML captions advance a sequence past a trailing timed whitespace span", () => {
+  const captions = parseXml(`
+    <tt xmlns="http://www.w3.org/ns/ttml">
+      <body><div timeContainer="seq"><p><span end="1s">One</span><span begin="1s"
+        end="3s"> </span></p><p><span end="1s">Two</span></p></div></body>
+    </tt>
+  `);
+  expect(ttmlCaptions(captions)).toBe(
+    "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nOne\n\n00:00:03.000 --> 00:00:04.000\nTwo\n",
+  );
+});
+
 it("TTML captions stop before the repeated text of many spans grows past the output limit", () => {
   const spans = Array.from(
     { length: 1000 },

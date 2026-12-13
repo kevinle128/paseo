@@ -198,11 +198,12 @@ export function ttmlCaptions(root: XmlNode) {
     if (begin >= finish || full()) return Math.min(end, begin);
     if (node.name === "ttml:p") {
       const segments: Segment[] = [];
-      timedChildren(node, begin, finish, true, segments);
-      // An untimed paragraph whose text all sits in timed spans ends with its last text, so the
-      // next paragraph of a sequence still shows.
+      const spansEnd = timedChildren(node, begin, finish, false, segments);
+      // An untimed paragraph whose text all sits in timed spans ends with its last span or text,
+      // so the next paragraph of a sequence still shows. Bare whitespace does not extend it, but a
+      // timed span does even when it shows nothing.
       const textEnd = Math.max(
-        begin,
+        spansEnd,
         ...segments.filter((segment) => segment.text.trim()).map((segment) => segment.end),
       );
       const paragraphEnd = !interval.timed && textEnd > begin ? textEnd : finish;
