@@ -1,15 +1,15 @@
 # File previews
 
-Built-in panels that show a workspace file as something other than source text. Each format gets one section. The Rich text, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, OpenDocument text, PDF and Font panels open binary files and have no Source.
+Built-in panels that show a workspace file as something other than source text. Each format gets one section. The Rich text, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, OpenDocument text, PDF, Font and Image panels open binary files and have no Source.
 
 ## Preview workers
 
-Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/large-text.js` for CSV and TSV, `workers/office-prepare.js` plus `workers/word-document.js` for Word, and `workers/open-document.js` for OpenDocument text. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
+Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/large-text.js` for CSV and TSV, `workers/office-prepare.js` plus `workers/word-document.js` for Word, `workers/open-document.js` for OpenDocument text, and `workers/image-decode.js` for HEIC, HEIF and TIFF. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
 
 - **Licences.** A worker bundle carries the licence of every package it bundles under `workers/licenses/<pkg>/`. The build fails when a bundled package is not in the worker's `licensePackages` list, so a new dependency of a worker needs a line there. A package that ships no licence file gets its text from `packages/app/src/file-panels/preview/LICENSE.<pkg>` (now `LICENSE.saxes` and `LICENSE.nodable-entities`). Each worker entry carries a `/*! ... */` notice that survives minification and points at `LICENSE.t3code` or `LICENSE.opencode` in the version folder.
 - **Engine imports.** A worker never bundles an `@betteroffice/*` engine. `workerEngineImports` in the copy script maps each engine import to its copied file by relative URL (`../docx/...`): the engine finds its WASM with `new URL(..., import.meta.url)`, and a bundled copy would break that URL and load a second font package.
 
-The parsers, the CSV delimiter detector, the table, the page view, the Office shell and the Mermaid file guard are ported from t3code under its MIT licence; see `packages/app/src/file-panels/preview/LICENSE.t3code`.
+The parsers, the CSV delimiter detector, the table, the page view, the Office shell, the Mermaid file guard and the image decoder are ported from t3code under its MIT licence; see `packages/app/src/file-panels/preview/LICENSE.t3code`.
 
 ## Word (.docx)
 
@@ -106,3 +106,20 @@ Font files open in the Font panel (`builtin:font`). The daemon reports them as b
 - **Limits.** The Preview renders only the first 1 MiB of the text, the read limit of t3code's preview, with a notice that names the file size. Source keeps the whole text. Past 50,000 characters the Preview shows "This diagram is too long to render": Mermaid swaps a longer source for a placeholder diagram and reports success.
 - **Reads.** The Preview reads nothing itself, so the size limits are the Source limits.
 - **Failures.** Every failure view (refused, too long, render failure) offers Download. A render failure also offers Try again.
+
+## Images (.bmp .heic .heif .avif .tif .tiff .ico .jfif)
+
+These eight extensions open in the Image panel (`builtin:image-by-extension`), the same zoomable viewer as `.png .jpg .jpeg .gif .webp .svg` (`builtin:image`). The new entry has no file kind, because a daemon from before these formats were in its image table reports them as binary. The panel picks its decoder by extension and never by the daemon's type.
+
+| Platform                | bmp, avif, ico, jfif | heic, heif                              | tif, tiff                               |
+| ----------------------- | -------------------- | --------------------------------------- | --------------------------------------- |
+| Web (Chromium, Firefox) | Browser draws        | Worker decodes to PNG                   | Worker decodes to PNG                   |
+| Web (Safari)            | Browser draws        | Browser draws                           | Browser draws                           |
+| Electron                | Browser draws        | Worker decodes to PNG                   | Worker decodes to PNG                   |
+| iOS, Android, GPUI      | `expo-image` draws   | `expo-image` draws, if the platform can | `expo-image` draws, if the platform can |
+
+- **Browser first.** On web and Electron the panel reads the bytes, shows them through a `blob:` URL, and starts the worker only when that image fails to load. `workers/image-decode.js` validates the file (metadata, dimensions, strips, a 32 megapixel and 16,384 pixel limit) before it decodes, then returns a PNG. A new worker starts for each decode and closes after it.
+- **Reads.** HEIC, HEIF, TIF and TIFF have a 50 MiB read cap with Load anyway; the desktop app's own local daemon has no cap. The other formats and every format on iOS, Android and GPUI have no cap: the platform draws the file from its URL.
+- **Failures.** Every failure view offers Download. A file that does not draw shows "Unable to load image", and the PNG panel shows it too (before, it stayed blank). A decode failure shows its own text, or "The preview engine could not be loaded" when the worker or the decoder file does not load, with Try again.
+- **HEIC decoder.** `heic-to` is LGPL-3.0 and ships as a separate file, `heic-to/heic-to.js`, copied from the package without a change. The worker imports it by URL at run time, so a user can replace it with another build that exports `heicTo` and `isHeic`. The daemon web UI build writes `.br` and `.gz` copies of it and the daemon serves the folder as immutable, so the replacement steps in `NOTICE` also delete those copies and clear the browser cache; keep them in step with the build. `NOTICE`, `LICENSE` and `COPYING.GPL-3.0` sit next to it (the sources are `preview/NOTICE.heic-to` and `preview/LICENSE.gpl-3.0`). HEIC uses the HEVC codec, which has patent holders; the project accepts that risk and says so in `NOTICE`. The app has no licence page.
+- **Limits.** An Android TIFF, and any format the platform cannot draw, shows the failure view. An older daemon reports a file with only ASCII bytes as text; it opens in this panel and shows the failure view, because it is not an image.

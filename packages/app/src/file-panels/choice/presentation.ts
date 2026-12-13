@@ -8,6 +8,7 @@ import { mermaidPreviewPanel } from "../preview/mermaid/definition";
 import { docxPreviewPanel } from "../preview/docx/definition";
 import { odtPreviewPanel } from "../preview/odt/definition";
 import { pdfPreviewPanel } from "../preview/pdf/definition";
+import { imagePreviewPanel } from "../preview/image/definition";
 import { rtfPreviewPanel } from "../preview/rtf/definition";
 import { videoPreviewPanel } from "../preview/video/definition";
 import { parseFilePanelSelectorKey } from "../resolve";
@@ -16,6 +17,7 @@ const BUILTIN_PRESENTATION = {
   "builtin:markdown": { title: "markdown", icon: "FileText" },
   "builtin:html": { title: "html", icon: "FileCode" },
   "builtin:image": { title: "image", icon: "Image" },
+  "builtin:image-by-extension": imagePreviewPanel.presentation,
   "builtin:pdf": pdfPreviewPanel.presentation,
   "builtin:docx": docxPreviewPanel.presentation,
   "builtin:odt": odtPreviewPanel.presentation,

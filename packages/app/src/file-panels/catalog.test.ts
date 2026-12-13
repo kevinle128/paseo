@@ -145,6 +145,20 @@ describe("built-in file panels", () => {
     },
   );
 
+  describe.each(["image", "binary", "text"] as const)(
+    "an image the daemon reports as %s",
+    (kind) => {
+      it.each(["bmp", "heic", "heif", "avif", "tif", "tiff", "ico", "jfif"])(
+        "opens .%s with the by-extension image panel alone, in any case",
+        (extension) => {
+          for (const path of [`pics/photo.${extension}`, `PHOTO.${extension.toUpperCase()}`]) {
+            expect(candidateIds({ path, kind })).toEqual(["builtin:image-by-extension"]);
+          }
+        },
+      );
+    },
+  );
+
   it.each(["binary", "text"] as const)(
     "opens a PDF the daemon reports as %s with the PDF panel alone",
     (kind) => {

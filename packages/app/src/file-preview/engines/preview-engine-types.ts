@@ -24,6 +24,8 @@ export interface PreviewEngineUrls {
   officePrepareWorker: string;
   wordDocumentWorker: string;
   openDocumentWorker: string;
+  imageDecodeWorker: string;
+  heicDecoder: string;
 }
 
 export interface PreviewEngineHost {

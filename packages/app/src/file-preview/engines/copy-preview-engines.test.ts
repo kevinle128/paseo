@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -91,13 +92,18 @@ describe("copyPreviewEngines", () => {
         appDir: otherDir,
         log: () => {},
         // The loader lists every worker, so the copy needs one file per name.
-        workers: ["rtf", "large-text", "office-prepare", "word-document", "open-document"].map(
-          (name) => ({
-            name,
-            entry,
-            licensePackages: [],
-          }),
-        ),
+        workers: [
+          "rtf",
+          "large-text",
+          "office-prepare",
+          "word-document",
+          "open-document",
+          "image-decode",
+        ].map((name) => ({
+          name,
+          entry,
+          licensePackages: [],
+        })),
       });
 
       expect(other.version).not.toBe(version);
@@ -161,5 +167,35 @@ describe("copyPreviewEngines", () => {
     expect(readFileSync(path.join(dir, "workers/licenses/saxes/LICENSE"), "utf8")).toContain(
       "ISC License",
     );
+  }, 120_000);
+
+  test("ships the image decode worker and the HEIC decoder with their licences", async () => {
+    const { dir } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
+
+    const worker = readFileSync(path.join(dir, "workers/image-decode.js"), "utf8");
+    expect(worker).toContain("Ported from t3code (MIT)");
+    // The worker imports the decoder by URL; the 3 MB library is not inside it.
+    expect(worker.length).toBeLessThan(1024 * 1024);
+    for (const pkg of ["tiff", "fflate", "iobuffer"]) {
+      expect(readdirSync(path.join(dir, "workers/licenses", pkg)).length, pkg).toBeGreaterThan(0);
+    }
+    // The decoder is the package file byte for byte, so a user can swap it for another build.
+    const shipped = readFileSync(path.join(dir, "heic-to/heic-to.js"));
+    const packaged = readFileSync(
+      path.resolve(appDir, "../../node_modules/heic-to/dist/csp/heic-to.js"),
+    );
+    expect(createHash("sha256").update(shipped).digest("hex")).toBe(
+      createHash("sha256").update(packaged).digest("hex"),
+    );
+    expect(readFileSync(path.join(dir, "heic-to/LICENSE"), "utf8")).toContain(
+      "GNU LESSER GENERAL PUBLIC LICENSE",
+    );
+    expect(readFileSync(path.join(dir, "heic-to/NOTICE"), "utf8")).toContain("heic-to 1.5.2");
+    expect(readFileSync(path.join(dir, "heic-to/COPYING.GPL-3.0"), "utf8")).toContain(
+      "GNU GENERAL PUBLIC LICENSE",
+    );
+    const loader = readFileSync(path.join(outputRoot, "loader.js"), "utf8");
+    expect(loader).toContain("workers/image-decode.js");
+    expect(loader).toContain("heic-to/heic-to.js");
   }, 120_000);
 });
