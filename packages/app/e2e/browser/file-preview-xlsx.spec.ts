@@ -1,7 +1,7 @@
 // Ported from t3code (MIT), scripts/scenarios/xlsx-*.e2e.ts @ 5769aab5. See ../../src/file-panels/preview/LICENSE.t3code
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import { installDaemonWebSocketGate } from "../support/helpers/daemon-websocket-gate";
 import { fileReadCount, openWorkspaceFile } from "../support/helpers/file-explorer";
@@ -59,11 +59,22 @@ async function clickAt(page: Page, point: { x: number; y: number }): Promise<voi
   await page.mouse.up();
 }
 
-/** The row and column of a `<grid>-office-cell-<row>-<col>` id. */
-function cellOf(id: string | null): { row: number; col: number } {
+/**
+ * The row and column of the grid's active cell, or null while the grid has no active cell: the grid
+ * names one only after its worker has returned the selected cell, so a read may come first.
+ */
+async function readActiveCell(grid: Locator): Promise<{ row: number; col: number } | null> {
+  const id = await grid.getAttribute("aria-activedescendant");
   const match = /-office-cell-(\d+)-(\d+)$/.exec(id ?? "");
-  if (!match) throw new Error(`Not a cell id: ${id}`);
-  return { row: Number(match[1]), col: Number(match[2]) };
+  return match ? { row: Number(match[1]), col: Number(match[2]) } : null;
+}
+
+/** Waits until the grid has an active cell, then returns it. */
+async function activeCell(grid: Locator): Promise<{ row: number; col: number }> {
+  await expect.poll(() => readActiveCell(grid)).not.toBeNull();
+  const cell = await readActiveCell(grid);
+  if (!cell) throw new Error("The grid has no active cell");
+  return cell;
 }
 
 async function writeWorkbook(repoPath: string, name: string, bytes: Uint8Array): Promise<void> {
@@ -451,12 +462,12 @@ for (const { name, userAgent, modifier } of SHORTCUT_PLATFORMS) {
       await expect(grid).toBeVisible({ timeout: 120_000 });
       await waitForPaintedGrid(page);
       await clickAt(page, await canvasPoint(page, { x: 76, y: 30 }));
-      const start = cellOf(await grid.getAttribute("aria-activedescendant"));
+      const start = await activeCell(grid);
 
       // Paseo binds Cmd+Shift+Arrow to pane focus on macOS; with no pane to move to, the sheet keeps it.
       await page.keyboard.press(`${modifier}+Shift+ArrowDown`);
       await expect
-        .poll(async () => cellOf(await grid.getAttribute("aria-activedescendant")).row)
+        .poll(async () => (await readActiveCell(grid))?.row ?? -1)
         .toBeGreaterThan(start.row);
       await expect(grid).toBeFocused();
     });
@@ -508,39 +519,39 @@ for (const { name, userAgent, modifier } of SHORTCUT_PLATFORMS) {
         await clickAt(page, await canvasPoint(page, { x: 76, y: 30 }));
         await expect(ownerCell.getByTestId("pinned-grid-focus-ring")).toHaveCount(1);
         await expect(grid).toBeFocused();
-        const start = cellOf(await grid.getAttribute("aria-activedescendant"));
+        const start = await activeCell(grid);
 
         // With Ctrl or Cmd held, an arrow still belongs to the sheet: it moves the selection, and the
         // pinned grid keeps its focused cell.
         await page.keyboard.press(`${modifier}+ArrowRight`);
         await expect
-          .poll(async () => cellOf(await grid.getAttribute("aria-activedescendant")).col)
+          .poll(async () => (await readActiveCell(grid))?.col ?? -1)
           .toBeGreaterThan(start.col);
-        const afterRight = cellOf(await grid.getAttribute("aria-activedescendant"));
+        const afterRight = await activeCell(grid);
         await page.keyboard.press(`${modifier}+ArrowDown`);
         await expect
-          .poll(async () => cellOf(await grid.getAttribute("aria-activedescendant")).row)
+          .poll(async () => (await readActiveCell(grid))?.row ?? -1)
           .toBeGreaterThan(start.row);
         // The neighbour sits on one side of the owner, so the two horizontal keys cover both cases.
         await page.keyboard.press(`${modifier}+ArrowLeft`);
         await expect
-          .poll(async () => cellOf(await grid.getAttribute("aria-activedescendant")).col)
+          .poll(async () => (await readActiveCell(grid))?.col ?? Number.MAX_SAFE_INTEGER)
           .toBeLessThan(afterRight.col);
         await expect(grid).toBeFocused();
 
         // Cmd or Ctrl with Shift and an arrow extends the selection; no pane command takes the key.
-        const beforeExtend = cellOf(await grid.getAttribute("aria-activedescendant"));
+        const beforeExtend = await activeCell(grid);
         await page.keyboard.press(`${modifier}+Shift+ArrowUp`);
         await expect
-          .poll(async () => cellOf(await grid.getAttribute("aria-activedescendant")).row)
+          .poll(async () => (await readActiveCell(grid))?.row ?? Number.MAX_SAFE_INTEGER)
           .toBeLessThan(beforeExtend.row);
 
         // Enter belongs to the sheet too. This is a smoke check: the cell shows the sheet with no agent tab
         // docked beside it, so it cannot see a composer take the key. The selector entry is what guards that.
-        const beforeEnter = cellOf(await grid.getAttribute("aria-activedescendant"));
+        const beforeEnter = await activeCell(grid);
         await page.keyboard.press("Enter");
         await expect
-          .poll(async () => cellOf(await grid.getAttribute("aria-activedescendant")).row)
+          .poll(async () => (await readActiveCell(grid))?.row ?? -1)
           .not.toBe(beforeEnter.row);
         await expect(grid).toBeFocused();
         await expect(ownerCell.getByTestId("pinned-grid-focus-ring")).toHaveCount(1);

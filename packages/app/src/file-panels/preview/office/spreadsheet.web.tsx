@@ -117,6 +117,9 @@ export function Spreadsheet(props: SpreadsheetProps) {
     const closeIfTimedOut = (cause: unknown, client: Client) => {
       if (cause instanceof PreviewError && cause.code === "timeout") client.close();
     };
+    // True while this worker opens the sheet a recovery asked for. If it stops there, the fallback to
+    // the default sheet below must run, and a failure view would unmount the sheet before it does.
+    let recoveringSheet = false;
     const open = async () => {
       // A cleanup that runs while the engines load stops a worker that would start late.
       const engines = await ensurePreviewEngines();
@@ -127,7 +130,7 @@ export function Spreadsheet(props: SpreadsheetProps) {
       // Once the workbook is on screen, a sheet switch waiting on this worker, or the restart it asked
       // for, reopens the workbook where the reader was; the failure view would replace that.
       const stopped = (cause: PreviewError) => {
-        if (picking.current || replacing.current === client) return;
+        if (recoveringSheet || picking.current || replacing.current === client) return;
         fail(cause);
       };
       worker.addEventListener("error", () => stopped(new PreviewError("engineStopped")));
@@ -145,11 +148,15 @@ export function Spreadsheet(props: SpreadsheetProps) {
       if (resume?.sheet === value.layout.info.activeSheet)
         opened = { ...opened, target: resume.target };
       else if (resume) {
+        recoveringSheet = true;
         const layout = await client
           .call("show", { sheet: resume.sheet }, { signal: controller.signal })
           .catch((cause: unknown) => {
             closeIfTimedOut(cause, client);
             return undefined;
+          })
+          .finally(() => {
+            recoveringSheet = false;
           });
         if (controller.signal.aborted) return;
         if (layout) opened = { ...opened, layout, target: resume.target };
