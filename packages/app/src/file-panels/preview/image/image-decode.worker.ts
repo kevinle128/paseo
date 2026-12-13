@@ -230,6 +230,13 @@ function validateTiffFormat(metadata: TiffIfd) {
     throw new PreviewError("tiffColorFormat");
 }
 
+// Associated alpha (ExtraSamples 1) stores premultiplied color; ImageData takes straight alpha.
+function unpremultiply(rgba: Uint8ClampedArray, offset: number, opacity: number) {
+  if (opacity === 0 || opacity === 255) return;
+  for (let channel = 0; channel < 3; channel++)
+    rgba[offset + channel] = (rgba[offset + channel]! * 255) / opacity;
+}
+
 function tiffRgba(image: TiffIfd) {
   const rgba = new Uint8ClampedArray(image.width * image.height * 4);
   const scale = image.bitsPerSample === 16 ? 257 : 1;
@@ -237,6 +244,7 @@ function tiffRgba(image: TiffIfd) {
   const alpha = image.alpha;
   // The tiff decoder inverts every WhiteIsZero sample, alpha included.
   const invertAlpha = alpha && image.type === 0;
+  const associated = alpha && image.associatedAlpha;
   for (let pixel = 0; pixel < image.width * image.height; pixel++) {
     const index = pixel * image.components;
     if (palette) {
@@ -251,7 +259,9 @@ function tiffRgba(image: TiffIfd) {
       rgba.fill(gray, pixel * 4, pixel * 4 + 3);
     }
     const value = alpha ? image.data[index + image.components - 1]! / scale : 255;
-    rgba[pixel * 4 + 3] = invertAlpha ? 255 - value : value;
+    const opacity = invertAlpha ? 255 - value : value;
+    rgba[pixel * 4 + 3] = opacity;
+    if (associated) unpremultiply(rgba, pixel * 4, opacity);
   }
   return rgba;
 }

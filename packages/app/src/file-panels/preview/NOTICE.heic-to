@@ -33,7 +33,10 @@ Paseo loads heic-to.js at run time, as a separate module, from the folder
 "preview-engines/<version>/heic-to/" of the web and desktop app. The image worker
 (workers/image-decode.js) imports it by URL and does not contain a copy. To use another build of the
 library, replace heic-to.js in that folder with a build that has the same exports (heicTo and
-isHeic) and restart the app. In the packaged desktop app the folder is part of the application
+isHeic) and restart the app. When the daemon serves the web app, also delete heic-to.js.br and
+heic-to.js.gz from that folder if they exist, because the daemon sends those compressed copies in
+place of heic-to.js, and clear the browser cache, because browsers keep files from that folder for a
+year without asking again. In the packaged desktop app the folder is part of the application
 resources (Resources/app-dist). Whether a replaced file passes the code signature check of a signed
 desktop build depends on the platform.
 
