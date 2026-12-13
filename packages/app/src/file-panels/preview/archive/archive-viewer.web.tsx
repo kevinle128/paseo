@@ -43,6 +43,8 @@ interface OpenEntry {
 
 interface ViewerState {
   readonly archive: readonly ArchiveEntry[] | null;
+  /** The volume name of a disk image; it titles the listing. */
+  readonly volume: string | null;
   readonly entry: OpenEntry | null;
   readonly folder: string;
   readonly selectedPath: string | null;
@@ -60,7 +62,11 @@ type ViewerAction =
   | { readonly type: "settled" }
   | { readonly type: "password"; readonly incorrect: boolean }
   | { readonly type: "unlocking" }
-  | { readonly type: "archive"; readonly entries: readonly ArchiveEntry[] }
+  | {
+      readonly type: "archive";
+      readonly entries: readonly ArchiveEntry[];
+      readonly volume: string | null;
+    }
   | { readonly type: "entry"; readonly entry: OpenEntry }
   | { readonly type: "failure"; readonly failure: PreviewFailure; readonly workerStopped?: true }
   | { readonly type: "openFolder"; readonly folder: string }
@@ -69,6 +75,7 @@ type ViewerAction =
 
 const INITIAL_STATE: ViewerState = {
   archive: null,
+  volume: null,
   entry: null,
   folder: "",
   selectedPath: null,
@@ -91,7 +98,7 @@ function viewerReducer(state: ViewerState, action: ViewerAction): ViewerState {
     case "unlocking":
       return { ...state, incorrectPassword: null };
     case "archive":
-      return { ...state, busy: false, archive: action.entries };
+      return { ...state, busy: false, archive: action.entries, volume: action.volume };
     case "entry":
       return { ...state, busy: false, entry: action.entry };
     case "failure":
@@ -210,7 +217,7 @@ export function ArchiveViewer({ bytes, name, attempt, onRetry, download }: Archi
           const { type: _type, ...failure } = result;
           dispatch({ type: "failure", failure });
         } else if (result.type === "archive") {
-          dispatch({ type: "archive", entries: result.entries });
+          dispatch({ type: "archive", entries: result.entries, volume: result.volume ?? null });
         } else {
           dispatch({ type: "entry", entry: { path: result.path, bytes: result.bytes } });
         }
@@ -265,7 +272,8 @@ export function ArchiveViewer({ bytes, name, attempt, onRetry, download }: Archi
     ? `${t("panels.file.preview.archive.entries", { count, formatted: formatCount })} · ${t(`panels.file.preview.archive.${archiveSize.key}`, { size: archiveSize.size })}`
     : "";
   const title =
-    state.selectedPath ?? (state.folder || t("panels.file.preview.archive.archiveContents"));
+    state.selectedPath ??
+    (state.folder || state.volume || t("panels.file.preview.archive.archiveContents"));
 
   return (
     <View style={styles.container}>

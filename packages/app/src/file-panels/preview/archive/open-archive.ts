@@ -3,8 +3,15 @@ import { BINARY_PREVIEW_MAX_BYTES } from "../limits";
 import { PreviewError } from "../preview-failure";
 import { ARCHIVE_ENTRY_MAX_BYTES, boundedZip } from "../zip/bounded-zip";
 import type { ArchiveEntry, ArchiveFiles } from "./archive-protocol";
+import { bytesSource, listDiskImage, type DiskImageListing } from "./disk-image";
 import { gunzip } from "./gunzip";
 import { startsWithTarHeader, tarEntries } from "./tar";
+
+export interface OpenedArchive {
+  readonly entries: ArchiveEntry[];
+  /** Set when the bytes are a disk image; its files are read on request, not kept in `files`. */
+  readonly diskImage?: DiskImageListing;
+}
 
 /** The bytes of one listed entry. */
 export function readArchiveEntry(files: ArchiveFiles, path: string): Uint8Array<ArrayBuffer> {
@@ -16,15 +23,17 @@ export function readArchiveEntry(files: ArchiveFiles, path: string): Uint8Array<
 }
 
 /**
- * Lists the archive and fills `files`. Throws a PreviewError (a ZipError for ZIP), or the
- * DecompressionStream error for broken gzip.
+ * Lists the archive and fills `files`. A disk image is listed without unpacking its files: the
+ * result holds its listing, and the files are read on request. Throws a PreviewError (a ZipError
+ * for ZIP), or the DecompressionStream error for broken gzip.
  */
 export async function openArchive(
   name: string,
   bytes: ArrayBuffer,
   password: string | undefined,
   files: ArchiveFiles,
-): Promise<ArchiveEntry[]> {
+): Promise<OpenedArchive> {
+  if (/\.dmg$/i.test(name)) return openDiskImage(bytes);
   if (
     /\.(zip|jar)$/i.test(name) ||
     (bytes.byteLength >= 4 &&
@@ -35,7 +44,7 @@ export async function openArchive(
       maxFileBytes: Infinity,
       totalLimit: Math.max(BINARY_PREVIEW_MAX_BYTES, bytes.byteLength),
     });
-    return [...archive].map(([path, file]) => {
+    const entries = [...archive].map(([path, file]) => {
       files.set(path, file.bytes);
       return {
         path,
@@ -50,17 +59,32 @@ export async function openArchive(
             : file.date.toISOString().slice(0, -1),
       };
     });
+    return { entries };
   }
   if (
     /\.(gz|tgz)$/i.test(name) ||
     (bytes.byteLength >= 2 && new DataView(bytes).getUint16(0) === 0x1f8b)
   ) {
     const inflated = await gunzip(bytes);
-    if (/\.(tar\.gz|tgz)$/i.test(name)) return tarEntries(inflated, files);
+    if (/\.(tar\.gz|tgz)$/i.test(name)) return { entries: tarEntries(inflated, files) };
     const path = name.replace(/\.gz$/i, "") || "contents";
-    if (/\.tar$/i.test(path) || startsWithTarHeader(inflated)) return tarEntries(inflated, files);
+    if (/\.tar$/i.test(path) || startsWithTarHeader(inflated))
+      return { entries: tarEntries(inflated, files) };
     files.set(path, inflated);
-    return [{ path, size: inflated.length, directory: false, modified: null }];
+    return { entries: [{ path, size: inflated.length, directory: false, modified: null }] };
   }
-  return tarEntries(new Uint8Array(bytes), files);
+  // A disk image whose name did not say so ends in a UDIF "koly" trailer. A TAR with no end blocks
+  // can end in a payload block that starts with the same bytes, so a valid first TAR header wins.
+  if (
+    bytes.byteLength >= 512 &&
+    new DataView(bytes, bytes.byteLength - 512).getUint32(0) === 0x6b6f6c79 &&
+    !startsWithTarHeader(new Uint8Array(bytes))
+  )
+    return openDiskImage(bytes);
+  return { entries: tarEntries(new Uint8Array(bytes), files) };
+}
+
+async function openDiskImage(bytes: ArrayBuffer): Promise<OpenedArchive> {
+  const diskImage = await listDiskImage(bytesSource(new Uint8Array(bytes)));
+  return { entries: diskImage.entries, diskImage };
 }

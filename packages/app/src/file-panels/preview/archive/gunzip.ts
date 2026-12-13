@@ -6,11 +6,13 @@ import { ARCHIVE_MAX_RATIO } from "../zip/bounded-zip";
 /** Compressed bytes fed to the decoder per step, so one step expands to at most ~1032 times this. */
 export const GZIP_INPUT_CHUNK_BYTES = 16 * 1024;
 
-async function gunzipMember(bytes: Uint8Array<ArrayBuffer>, limit: number) {
-  // A stream over the view, not a Blob, so each attempt does not copy the rest of the file. The
-  // input is pulled in small chunks: a decoder inflates a whole chunk before the limit check runs.
+/**
+ * A stream over the view, not a Blob, so each attempt does not copy the rest of the file. The
+ * input is pulled in small chunks: a decoder inflates a whole chunk before a limit check runs.
+ */
+export function inputInPieces(bytes: Uint8Array<ArrayBuffer>) {
   let offset = 0;
-  const reader = new ReadableStream<Uint8Array<ArrayBuffer>>(
+  return new ReadableStream<Uint8Array<ArrayBuffer>>(
     {
       pull(controller) {
         if (offset >= bytes.length) {
@@ -23,9 +25,11 @@ async function gunzipMember(bytes: Uint8Array<ArrayBuffer>, limit: number) {
       },
     },
     { highWaterMark: 0 },
-  )
-    .pipeThrough(new DecompressionStream("gzip"))
-    .getReader();
+  );
+}
+
+async function gunzipMember(bytes: Uint8Array<ArrayBuffer>, limit: number) {
+  const reader = inputInPieces(bytes).pipeThrough(new DecompressionStream("gzip")).getReader();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let length = 0;
   try {

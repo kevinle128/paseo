@@ -121,6 +121,15 @@ export const PREVIEW_FAILURE_CODES = [
   "archiveEntryNotPreviewable",
   "archiveNativeUnsupported",
   "archiveSaveUnavailable",
+  "diskImageDamaged",
+  "diskImageUnsupported",
+  "diskImageApfs",
+  "diskImageEncrypted",
+  "diskImageTooLarge",
+  "diskImageTooManyEntries",
+  "diskImageCompressionUnsupported",
+  "diskImageEntryCompressed",
+  "diskImageTooMuchWork",
 ] as const;
 
 export type PreviewFailureCode = (typeof PREVIEW_FAILURE_CODES)[number];

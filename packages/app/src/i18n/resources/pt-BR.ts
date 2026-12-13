@@ -2745,6 +2745,19 @@ export const ptBR: TranslationResources = {
           archiveNativeUnsupported: "Este arquivo abre em outro app neste dispositivo.",
           archiveSaveUnavailable:
             "Este arquivo não pode ser aberto aqui. Salve uma cópia para abri-lo em outro app.",
+          diskImageDamaged: "Esta imagem de disco está danificada.",
+          diskImageUnsupported:
+            "A visualização é compatível com imagens de disco que têm um volume HFS+.",
+          diskImageApfs: "Esta imagem de disco usa APFS, que ainda não pode ser visualizado.",
+          diskImageEncrypted: "Esta imagem de disco está criptografada.",
+          diskImageTooLarge: "Listar esta imagem de disco exige mais de 128 MB de dados.",
+          diskImageTooManyEntries: "Esta imagem de disco contém mais de 100.000 itens.",
+          diskImageCompressionUnsupported:
+            "Esta imagem de disco usa um formato de compactação que não pode ser visualizado. Imagens Zlib e ADC são compatíveis.",
+          diskImageEntryCompressed:
+            "Este arquivo está armazenado compactado e não pode ser visualizado.",
+          diskImageTooMuchWork:
+            "Esta imagem de disco exige processamento demais para ser visualizada.",
         },
         archive: {
           backToArchive: "Voltar ao arquivo",
@@ -2862,6 +2875,12 @@ export const ptBR: TranslationResources = {
           nativeUnavailable: "Bancos de dados SQLite abrem em outro app neste dispositivo.",
           saveUnavailable:
             "Bancos de dados SQLite não podem ser exibidos aqui. Salve uma cópia para abri-lo.",
+        },
+        diskImage: {
+          nativeUnavailable:
+            "Nenhum app neste dispositivo consegue mostrar este formato. Salve ou compartilhe para abri-lo em outro lugar.",
+          saveUnavailable:
+            "Imagens de disco não podem ser mostradas aqui. Salve uma cópia para abri-la.",
         },
       },
       editor: {
