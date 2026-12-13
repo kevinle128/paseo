@@ -109,6 +109,7 @@ export const PREVIEW_FAILURE_CODES = [
   "textNotUtf8",
   "textFileChanged",
   "textCopyBeforeLoaded",
+  "presentationNoWorkerFonts",
 ] as const;
 
 export type PreviewFailureCode = (typeof PREVIEW_FAILURE_CODES)[number];

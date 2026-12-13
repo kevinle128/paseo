@@ -2549,6 +2549,7 @@ export const es: TranslationResources = {
           pdf: "PDF",
           docx: "Word",
           odt: "Texto OpenDocument",
+          pptx: "PowerPoint",
           audio: "Audio",
           video: "Vídeo",
           rtf: "Texto enriquecido",
@@ -2578,6 +2579,17 @@ export const es: TranslationResources = {
         pageCount: "{{count}} páginas",
         pageCount_one: "{{count}} página",
         pageCount_other: "{{count}} páginas",
+        previousSlide: "Diapositiva anterior",
+        nextSlide: "Diapositiva siguiente",
+        slidePosition: "Diapositiva {{page}} de {{count}}",
+        slideCount: "{{count}} diapositivas",
+        slideCount_one: "{{count}} diapositiva",
+        slideCount_other: "{{count}} diapositivas",
+        slideNotDrawn: "No se pudo dibujar esta diapositiva.",
+        hiddenSlide: "Diapositiva oculta",
+        speakerNotes: "Notas del orador",
+        tooManySlides: "La vista previa se limita a presentaciones de 1 a 500 diapositivas.",
+        cannotDrawSlides: "Este navegador no puede dibujar diapositivas.",
         pagesLoading: "{{count}}+ páginas",
         fitToWidth: "Ajustar al ancho",
         previewLimited:
@@ -2739,6 +2751,7 @@ export const es: TranslationResources = {
             "La vista previa admite cuadernos de la versión 4 con hasta 500 celdas.",
           notebookTooManyOutputs:
             "Una celda del cuaderno tiene demasiadas salidas para la vista previa.",
+          presentationNoWorkerFonts: "Este navegador no tiene fuentes en los workers",
         },
         document: {
           notice:

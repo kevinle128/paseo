@@ -2521,6 +2521,7 @@ export const en = {
           pdf: "PDF",
           docx: "Word",
           odt: "OpenDocument text",
+          pptx: "PowerPoint",
           audio: "Audio",
           video: "Video",
           rtf: "Rich text",
@@ -2550,6 +2551,17 @@ export const en = {
         pageCount: "{{count}} pages",
         pageCount_one: "{{count}} page",
         pageCount_other: "{{count}} pages",
+        previousSlide: "Previous slide",
+        nextSlide: "Next slide",
+        slidePosition: "Slide {{page}} of {{count}}",
+        slideCount: "{{count}} slides",
+        slideCount_one: "{{count}} slide",
+        slideCount_other: "{{count}} slides",
+        slideNotDrawn: "This slide could not be drawn.",
+        hiddenSlide: "Hidden slide",
+        speakerNotes: "Speaker notes",
+        tooManySlides: "Preview limited to presentations with 1 to 500 slides.",
+        cannotDrawSlides: "This browser cannot draw slides.",
         pagesLoading: "{{count}}+ pages",
         fitToWidth: "Fit to width",
         previewLimited:
@@ -2695,6 +2707,7 @@ export const en = {
           notebookCellTooLarge: "A notebook cell is too large to preview.",
           notebookUnsupported: "Preview supports version 4 notebooks with up to 500 cells.",
           notebookTooManyOutputs: "A notebook cell has too many outputs to preview.",
+          presentationNoWorkerFonts: "This browser has no fonts in workers",
         },
         document: {
           notice: "Text and images. Layout and embedded objects may differ from the original.",
@@ -4336,7 +4349,7 @@ export type TranslationResources = TranslationResourcesBase & {
           Partial<Record<`status_${PluralCategory}`, string>>;
       };
       office: TranslationResourcesBase["panels"]["file"]["office"] &
-        Partial<Record<`pageCount_${PluralCategory}`, string>>;
+        Partial<Record<`pageCount_${PluralCategory}` | `slideCount_${PluralCategory}`, string>>;
       pdf: TranslationResourcesBase["panels"]["file"]["pdf"] &
         Partial<Record<`pageCount_${PluralCategory}`, string>>;
     };

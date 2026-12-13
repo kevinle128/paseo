@@ -4,6 +4,7 @@ import { panelFileKind } from "./choice/legacy-text";
 import { tablePreviewPanel } from "./preview/delimited/definition";
 import { docxPreviewPanel } from "./preview/docx/definition";
 import { odtPreviewPanel } from "./preview/odt/definition";
+import { pptxPreviewPanel } from "./preview/pptx/definition";
 import { resolveFilePanel, type FilePanelCandidate, type FilePanelFile } from "./resolve";
 
 const markdown: FilePanelCandidate = {
@@ -199,6 +200,24 @@ describe("Word files", () => {
   it("opens a .docx that an old daemon reports as text with Source", () => {
     const candidates = [docxPreviewPanel.catalog, sourceFilePanel];
     const empty: FilePanelFile = { path: "/workspace/empty.docx", kind: "text" };
+    expect(resolveFilePanel({ file: empty, candidates, associations: {} }).panel?.id).toBe(
+      "builtin:source",
+    );
+  });
+});
+
+describe("PowerPoint files", () => {
+  it("opens a binary .pptx with the PowerPoint panel", () => {
+    const candidates = [pptxPreviewPanel.catalog, sourceFilePanel];
+    const pptx: FilePanelFile = { path: "/workspace/deck.PPTX", kind: "binary" };
+    expect(resolveFilePanel({ file: pptx, candidates, associations: {} }).panel?.id).toBe(
+      "builtin:pptx",
+    );
+  });
+
+  it("opens a .pptx that an old daemon reports as text with Source", () => {
+    const candidates = [pptxPreviewPanel.catalog, sourceFilePanel];
+    const empty: FilePanelFile = { path: "/workspace/empty.pptx", kind: "text" };
     expect(resolveFilePanel({ file: empty, candidates, associations: {} }).panel?.id).toBe(
       "builtin:source",
     );

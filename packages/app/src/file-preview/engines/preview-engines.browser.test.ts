@@ -2,6 +2,8 @@ import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { commands } from "vitest/browser";
 import type { RecordedRequests } from "../../../test-stubs/browser-request-recording";
+import { darkPixels } from "../../file-panels/preview/office/test-fixtures/dark-pixels";
+import { buildDeck } from "../../file-panels/preview/office/test-fixtures/deck";
 import { EngineLoadError } from "./engine-load-error";
 import { ensurePreviewEngines, loadSqlJs } from "./preview-engines";
 
@@ -221,6 +223,39 @@ describe("preview engine assets", () => {
       true,
     );
     expect(external).toEqual([]);
+  });
+
+  test("pptx paints a slide from a JSZip deck without leaving the origin", async () => {
+    const engines = await ensurePreviewEngines();
+    const pptx = await engines.load("pptx");
+    await pptx.initWasm(engines.urls.pptxWasm);
+
+    const deck = pptx.openPresentation(await buildDeck());
+    let dark: number;
+    try {
+      const snapshot = deck.snapshot();
+      expect(snapshot.slides).toHaveLength(2);
+      expect(snapshot.widthEmu / 9525).toBe(960);
+      const canvas = new OffscreenCanvas(960, 540);
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("2d canvas is unavailable");
+      await pptx.paintSlide(
+        context as unknown as CanvasRenderingContext2D,
+        deck.layoutSlide(0),
+        1,
+        1,
+        { resolveImage: async () => null },
+      );
+      dark = darkPixels(canvas);
+    } finally {
+      deck.dispose();
+    }
+    const { sameOrigin, external, failed } = await stopRecording();
+
+    expect(dark).toBeGreaterThan(20_000);
+    expect(sameOrigin.some((url) => url.endsWith("/pptx/generated/pptx_wasm_bg.wasm"))).toBe(true);
+    expect(external).toEqual([]);
+    expect(failed.filter((url) => url.includes("/preview-engines/"))).toEqual([]);
   });
 
   test("pdf.js renders page 1 and extracts its text", async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { filePanelCatalog } from "./catalog";
+import { pptxPreviewPanel } from "./preview/pptx/definition";
 import {
   asksForFilePanel,
   resolveFilePanel,
@@ -399,5 +400,46 @@ describe("SQLite panel", () => {
       "builtin:sqlite",
       pluginDb.id,
     ]);
+  });
+});
+
+describe("PowerPoint panel", () => {
+  it("is listed once, after the OpenDocument text panel and before the audio panel", () => {
+    const ids = builtins.map((candidate) => candidate.id);
+    expect(ids.filter((id) => id === "builtin:pptx")).toHaveLength(1);
+    expect(ids.indexOf("builtin:pptx")).toBe(ids.indexOf("builtin:odt") + 1);
+    expect(ids.indexOf("builtin:pptx")).toBeLessThan(ids.indexOf("builtin:audio"));
+    expect(builtins.find((candidate) => candidate.id === "builtin:pptx")).toEqual(
+      pptxPreviewPanel.catalog,
+    );
+  });
+
+  it("opens a binary .pptx, in any case, with the PowerPoint panel alone", () => {
+    for (const path of ["deck.pptx", "docs/DECK.PPTX"]) {
+      expect(candidateIds(binaryFile(path))).toEqual(["builtin:pptx"]);
+      expect(panelId(binaryFile(path))).toBe("builtin:pptx");
+    }
+  });
+
+  it("keeps an empty .pptx that an old daemon reports as text on Source", () => {
+    expect(candidateIds(textFile("empty.pptx"))).toEqual(["builtin:source"]);
+  });
+
+  it("offers a plugin PowerPoint panel after the built-in one and asks which to open", () => {
+    const pluginPptx: FilePanelCandidate = {
+      id: "plugin:slides-panel/slides",
+      builtin: false,
+      files: { extensions: ["pptx"] },
+    };
+    const resolved = resolveFilePanel({
+      file: binaryFile("deck.pptx"),
+      candidates: filePanelCatalog([pluginPptx]),
+      associations: {},
+    });
+    expect(resolved.candidates.map((candidate) => candidate.id)).toEqual([
+      "builtin:pptx",
+      pluginPptx.id,
+    ]);
+    expect(asksForFilePanel(resolved.candidates)).toBe(true);
   });
 });

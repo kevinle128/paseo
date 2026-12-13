@@ -2531,6 +2531,7 @@ export const ru: TranslationResources = {
           pdf: "PDF",
           docx: "Word",
           odt: "Текст OpenDocument",
+          pptx: "PowerPoint",
           audio: "Аудио",
           video: "Видео",
           rtf: "Форматированный текст",
@@ -2562,6 +2563,19 @@ export const ru: TranslationResources = {
         pageCount_few: "Страниц: {{count}}",
         pageCount_many: "Страниц: {{count}}",
         pageCount_other: "Страниц: {{count}}",
+        previousSlide: "Предыдущий слайд",
+        nextSlide: "Следующий слайд",
+        slidePosition: "Слайд {{page}} из {{count}}",
+        slideCount: "Слайдов: {{count}}",
+        slideCount_one: "Слайдов: {{count}}",
+        slideCount_few: "Слайдов: {{count}}",
+        slideCount_many: "Слайдов: {{count}}",
+        slideCount_other: "Слайдов: {{count}}",
+        slideNotDrawn: "Не удалось нарисовать этот слайд.",
+        hiddenSlide: "Скрытый слайд",
+        speakerNotes: "Заметки докладчика",
+        tooManySlides: "Просмотр ограничен презентациями от 1 до 500 слайдов.",
+        cannotDrawSlides: "Этот браузер не может рисовать слайды.",
         pagesLoading: "Страниц: {{count}}+",
         fitToWidth: "По ширине",
         previewLimited:
@@ -2721,6 +2735,7 @@ export const ru: TranslationResources = {
           notebookUnsupported:
             "Предпросмотр поддерживает блокноты версии 4 не более чем с 500 ячейками.",
           notebookTooManyOutputs: "У ячейки блокнота слишком много результатов для предпросмотра.",
+          presentationNoWorkerFonts: "В этом браузере нет шрифтов в воркерах",
         },
         document: {
           notice:

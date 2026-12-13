@@ -1,10 +1,10 @@
 # File previews
 
-Built-in panels that show a workspace file as something other than source text. Each format gets one section; [Large text](#large-text) covers plain text files that are too big for the Source view. The Rich text, Notebook, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, OpenDocument text, PDF, Font, Image and SQLite panels open binary files and have no Source.
+Built-in panels that show a workspace file as something other than source text. Each format gets one section; [Large text](#large-text) covers plain text files that are too big for the Source view. The Rich text, Notebook, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, PowerPoint, OpenDocument text, PDF, Font, Image and SQLite panels open binary files and have no Source.
 
 ## Preview workers
 
-Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/notebook.js` for Jupyter notebooks, `workers/large-text.js` for CSV, TSV and large text, `workers/office-prepare.js` plus `workers/word-document.js` for Word, `workers/open-document.js` for OpenDocument text, `workers/image-decode.js` for HEIC, HEIF and TIFF, and `workers/sqlite.js` for SQLite. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
+Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/notebook.js` for Jupyter notebooks, `workers/large-text.js` for CSV, TSV and large text, `workers/office-prepare.js` plus `workers/word-document.js` for Word, `workers/office-prepare.js` plus `workers/presentation.js` for PowerPoint, `workers/open-document.js` for OpenDocument text, `workers/image-decode.js` for HEIC, HEIF and TIFF, and `workers/sqlite.js` for SQLite. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
 
 - **Licences.** A worker bundle carries the licence of every package it bundles under `workers/licenses/<pkg>/`. The build fails when a bundled package is not in the worker's `licensePackages` list, so a new dependency of a worker needs a line there. A package that ships no licence file gets its text from `packages/app/src/file-panels/preview/LICENSE.<pkg>` (now `LICENSE.saxes` and `LICENSE.nodable-entities`). Each worker entry carries a `/*! ... */` notice that survives minification and points at `LICENSE.t3code` or `LICENSE.opencode` in the version folder.
 - **Engine imports.** A worker never bundles an `@betteroffice/*` engine. `workerEngineImports` in the copy script maps each engine import to its copied file by relative URL (`../docx/...`): the engine finds its WASM with `new URL(..., import.meta.url)`, and a bundled copy would break that URL and load a second font package.
@@ -27,6 +27,22 @@ The parsers, the CSV delimiter detector, the table, the page view, the Office sh
 - **Zip patch.** `@zip.js/zip.js` runs with a patch (`patches/@zip.js+zip.js+2.25.0.patch`, applied by `scripts/postinstall-patches.mjs`). It refuses to import a codec from a URL, so a worker never loads code the app did not bundle, and it makes `entry.arrayBuffer` return the read promise directly.
 - **Failures.** Every failure view offers Download.
 - **Limits.** A paragraph that mixes Hangul and Chinese shows boxes for the Chinese glyphs, because the engine's font fallback picks only the Korean face.
+
+## PowerPoint (.pptx)
+
+`.pptx` opens in the PowerPoint panel (`builtin:pptx`). `.ppsx`, `.potx`, `.pptm` and `.ppt` are not previewed. The engine is `@betteroffice/pptx` 0.6.1.
+
+| Platform      | Result                                                                                                   |
+| ------------- | -------------------------------------------------------------------------------------------------------- |
+| Web, Electron | Column of slides with "Slide N of M", Previous and Next, speaker notes, hidden-slide mark, password form |
+| iOS, Android  | "Open in another app" through the share sheet                                                            |
+| GPUI          | "Save a copy" through the Save dialog                                                                    |
+
+- **Workers.** `office-prepare` bounds the archive and opens an encrypted container. `presentation` opens the deck, loads its fonts and paints one slide per call to an `ImageBitmap`. An SVG picture is rasterized in the window and sent back to the worker, which paints the slide again. The worker bundles `zod` to read the engine's inspection; the engine and the fonts stay the copied files.
+- **Reads.** The panel reads the bytes with a 50 MiB cap and Load anyway. The desktop app's own local daemon has no cap. Load anyway lifts the read cap only: a deck whose expanded entries pass 50 MiB still fails with "The expanded document is too large to preview safely".
+- **Limits.** A slide bitmap is at most 3840 × 2160 pixels and 16384 on a side. A deck of 0 or more than 500 slides shows "Preview limited to presentations with 1 to 500 slides."
+- **New versions.** The panel mounts the viewer under `bytesKey(bytes)`, so a new file version never shows the error, password prompt or slides of the old one.
+- **Failures.** Every failure view offers Download. A browser with no fonts in workers shows "This browser has no fonts in workers".
 
 ## OpenDocument text (.odt)
 

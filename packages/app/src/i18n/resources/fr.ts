@@ -2546,6 +2546,7 @@ export const fr: TranslationResources = {
           pdf: "PDF",
           docx: "Word",
           odt: "Texte OpenDocument",
+          pptx: "PowerPoint",
           audio: "Audio",
           video: "Vidéo",
           rtf: "Texte enrichi",
@@ -2576,6 +2577,17 @@ export const fr: TranslationResources = {
         pageCount: "{{count}} pages",
         pageCount_one: "{{count}} page",
         pageCount_other: "{{count}} pages",
+        previousSlide: "Diapositive précédente",
+        nextSlide: "Diapositive suivante",
+        slidePosition: "Diapositive {{page}} sur {{count}}",
+        slideCount: "{{count}} diapositives",
+        slideCount_one: "{{count}} diapositive",
+        slideCount_other: "{{count}} diapositives",
+        slideNotDrawn: "Cette diapositive n'a pas pu être dessinée.",
+        hiddenSlide: "Diapositive masquée",
+        speakerNotes: "Notes du présentateur",
+        tooManySlides: "L'aperçu est limité aux présentations de 1 à 500 diapositives.",
+        cannotDrawSlides: "Ce navigateur ne peut pas dessiner les diapositives.",
         pagesLoading: "{{count}}+ pages",
         fitToWidth: "Ajuster à la largeur",
         previewLimited:
@@ -2731,6 +2743,7 @@ export const fr: TranslationResources = {
           notebookUnsupported:
             "L'aperçu prend en charge les notebooks de version 4 jusqu'à 500 cellules.",
           notebookTooManyOutputs: "Une cellule du notebook a trop de sorties pour l'aperçu.",
+          presentationNoWorkerFonts: "Ce navigateur n'a pas de polices dans les workers",
         },
         document: {
           notice:

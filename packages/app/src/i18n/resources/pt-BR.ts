@@ -2531,6 +2531,7 @@ export const ptBR: TranslationResources = {
           pdf: "PDF",
           docx: "Word",
           odt: "Texto OpenDocument",
+          pptx: "PowerPoint",
           audio: "Áudio",
           video: "Vídeo",
           rtf: "Texto formatado",
@@ -2560,6 +2561,17 @@ export const ptBR: TranslationResources = {
         pageCount: "{{count}} páginas",
         pageCount_one: "{{count}} página",
         pageCount_other: "{{count}} páginas",
+        previousSlide: "Slide anterior",
+        nextSlide: "Próximo slide",
+        slidePosition: "Slide {{page}} de {{count}}",
+        slideCount: "{{count}} slides",
+        slideCount_one: "{{count}} slide",
+        slideCount_other: "{{count}} slides",
+        slideNotDrawn: "Não foi possível desenhar este slide.",
+        hiddenSlide: "Slide oculto",
+        speakerNotes: "Notas do orador",
+        tooManySlides: "A visualização se limita a apresentações com 1 a 500 slides.",
+        cannotDrawSlides: "Este navegador não consegue desenhar slides.",
         pagesLoading: "{{count}}+ páginas",
         fitToWidth: "Ajustar à largura",
         previewLimited:
@@ -2717,6 +2729,7 @@ export const ptBR: TranslationResources = {
           notebookUnsupported:
             "A visualização oferece suporte a notebooks da versão 4 com até 500 células.",
           notebookTooManyOutputs: "Uma célula do notebook tem saídas demais para a visualização.",
+          presentationNoWorkerFonts: "Este navegador não tem fontes em workers",
         },
         document: {
           notice: "Texto e imagens. O layout e os objetos incorporados podem diferir do original.",
