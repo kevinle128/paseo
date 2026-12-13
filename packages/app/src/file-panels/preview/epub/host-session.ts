@@ -117,6 +117,8 @@ export function createEpubHostSession(input: EpubHostSessionInput): EpubHostSess
           return;
         case "chunk-ack":
           if (event.seq !== lastSent) return;
+          // Each acknowledgement is consumed once, so a repeated final one cannot send `open` again.
+          lastSent = -1;
           if (paused) {
             deadlines.clear();
             keptAck = event.seq;

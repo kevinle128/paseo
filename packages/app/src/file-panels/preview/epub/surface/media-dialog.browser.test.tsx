@@ -89,6 +89,25 @@ describe("MediaDialog", () => {
     expect(onClose).toHaveBeenCalledTimes(3);
   });
 
+  it("keeps Tab inside the dialog and reaches the player in both directions", async () => {
+    open(() => {});
+    const close = host.querySelector<HTMLButtonElement>('[aria-label="Close media"]')!;
+    const player = host.querySelector("audio")!;
+    const dialog = host.querySelector('[role="dialog"]')!;
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(document.activeElement).toBe(player);
+    // Tab walks the player's own controls before it wraps back to Close.
+    let wrapped = false;
+    for (let step = 0; step < 20 && !wrapped; step += 1) {
+      await userEvent.keyboard("{Tab}");
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      wrapped = document.activeElement === close;
+    }
+    expect(wrapped).toBe(true);
+    await userEvent.keyboard("{Tab}");
+    expect(document.activeElement).toBe(player);
+  });
+
   it("plays only blob sources", () => {
     open(
       () => {},

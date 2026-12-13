@@ -660,7 +660,8 @@ const urls = ${JSON.stringify(urls, null, 2)};
 // entry URL until the window reloads.
 const loaded = {};
 const failures = {};
-globalThis.__previewEngines = {
+// A load that timed out can still evaluate after a retry installed its host: the first host stays.
+globalThis.__previewEngines ??= {
   version: ${JSON.stringify(version)},
   base: ${JSON.stringify(`${base}/`)},
   urls,

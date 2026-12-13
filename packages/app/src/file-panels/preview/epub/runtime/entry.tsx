@@ -110,8 +110,14 @@ function receive(value: unknown): void {
       return;
     case "begin":
       size = command.size;
-      buffer = new Uint8Array(size);
       offset = 0;
+      try {
+        buffer = new Uint8Array(size);
+      } catch {
+        // A book past the WebView's memory (Load anyway lifts the read cap) fails now, not by timeout.
+        buffer = null;
+        post({ type: "error", code: "previewFailed", message: "previewFailed" });
+      }
       return;
     case "chunk": {
       const written = buffer ? decode(command.data, buffer, offset) : -1;

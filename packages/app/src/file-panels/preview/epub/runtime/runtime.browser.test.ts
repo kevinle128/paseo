@@ -148,6 +148,17 @@ function chapterFrame(runtime: Runtime): HTMLIFrameElement {
   return found;
 }
 
+// The runtime posts `page` before React commits the frame, and `srcdoc` replaces the frame's first
+// document: wait for the frame and the document that holds the chapter text.
+async function loadedChapter(runtime: Runtime, text: string) {
+  return vi.waitFor(() => {
+    const frame = chapterFrame(runtime);
+    const doc = frame.contentDocument;
+    expect(doc?.body?.textContent).toContain(text);
+    return { frame, doc: doc! };
+  });
+}
+
 async function show(runtime: Runtime, index: number, anchor?: string) {
   runtime.send({
     type: "show",
@@ -173,12 +184,9 @@ describe("the EPUB runtime page", () => {
     expect((await runtime.next("book")).book.chapters).toHaveLength(2);
     const page = await show(runtime, 0);
     expect(page.failure).toBeUndefined();
-    const frame = chapterFrame(runtime);
+    const { frame, doc } = await loadedChapter(runtime, "First words");
     expect(frame.getAttribute("sandbox")).toBe("allow-same-origin");
-    await vi.waitFor(() =>
-      expect(frame.contentDocument?.body?.textContent).toContain("First words"),
-    );
-    const image = frame.contentDocument!.querySelector("img")!;
+    const image = doc.querySelector("img")!;
     await vi.waitFor(() => expect(image.naturalWidth).toBe(2));
     const policy = runtime.frame.contentDocument!.querySelector(
       'meta[http-equiv="Content-Security-Policy"]',
@@ -195,7 +203,7 @@ describe("the EPUB runtime page", () => {
     await sendBook(runtime, bytes);
     await runtime.next("book");
     await show(runtime, 0);
-    const frame = chapterFrame(runtime);
+    const { frame } = await loadedChapter(runtime, "One");
     await vi.waitFor(() => expect(frame.hasAttribute("inert")).toBe(false));
     const links = Array.from(frame.contentDocument!.querySelectorAll("a"));
     links.find((link) => link.textContent === "Site")!.click();
@@ -206,7 +214,7 @@ describe("the EPUB runtime page", () => {
 
   it("keeps a chapter free of script and requests", async () => {
     const bytes = await book([
-      '<p>Plain</p><script>parent.postMessage("ran","*")</script><img src="https://example.com/t.png"/><style>@import "https://example.com/s.css";</style>',
+      '<p>Plain</p><script>top.postMessage("ran","*")</script><img src="https://example.com/t.png"/><style>@import "https://example.com/s.css";</style>',
     ]);
     const ran: unknown[] = [];
     const listen = (event: MessageEvent) => {
@@ -218,8 +226,7 @@ describe("the EPUB runtime page", () => {
       await sendBook(runtime, bytes);
       await runtime.next("book");
       await show(runtime, 0);
-      const doc = chapterFrame(runtime).contentDocument!;
-      await vi.waitFor(() => expect(doc.body?.textContent).toContain("Plain"));
+      const { doc } = await loadedChapter(runtime, "Plain");
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(doc.querySelector("script")).toBeNull();
       expect(doc.documentElement.outerHTML).not.toContain("example.com");

@@ -20,6 +20,18 @@ it("TTML captions show only caption text, not metadata or foreign elements", () 
   expect(ttmlCaptions(captions)).toBe("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nDoor closes\n");
 });
 
+it("TTML captions keep the timing of successive spans in one paragraph", () => {
+  const captions = parseXml(`
+    <tt xmlns="http://www.w3.org/ns/ttml">
+      <body><div><p begin="1s" end="5s"><span begin="0s" end="2s">First line</span><br/><span
+        begin="2s" end="4s">Second line</span></p></div></body>
+    </tt>
+  `);
+  expect(ttmlCaptions(captions)).toBe(
+    "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nFirst line\n\n00:00:03.000 --> 00:00:05.000\nSecond line\n",
+  );
+});
+
 it("DFXP captions in the October 2006 namespace convert with their frame rate", () => {
   const captions = parseXml(`
     <tt xmlns="http://www.w3.org/2006/10/ttaf1" xmlns:ttp="http://www.w3.org/2006/10/ttaf1#parameter"

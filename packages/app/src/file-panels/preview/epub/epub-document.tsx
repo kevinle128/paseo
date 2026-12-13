@@ -87,6 +87,10 @@ export function EpubDocument(props: EpubDocumentProps): ReactElement {
       if (state === "active") created.resume();
       else created.pause();
     });
+    // A session created while the app is already in the background starts paused.
+    if (AppState.currentState === "background" || AppState.currentState === "inactive") {
+      created.pause();
+    }
     return () => {
       subscription.remove();
       created.dispose();

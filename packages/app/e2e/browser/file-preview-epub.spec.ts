@@ -89,6 +89,12 @@ test.describe("EPUB preview", () => {
     await expect(pane.frameLocator("iframe").getByText("Chapter one text")).toBeVisible({
       timeout: 60_000,
     });
+    // The destination is served locally, so the test does not depend on the network.
+    await page
+      .context()
+      .route("https://example.com/epub-link", (route) =>
+        route.fulfill({ status: 200, contentType: "text/html", body: "<p>Linked site</p>" }),
+      );
     const popup = page.waitForEvent("popup");
     await pane.frameLocator("iframe").getByRole("link", { name: "Site" }).click();
     expect((await popup).url()).toBe("https://example.com/epub-link");

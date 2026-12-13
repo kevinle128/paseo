@@ -824,7 +824,7 @@ export async function openEpub(archive: JSZip) {
       let result = "";
       let end = 0;
       for (const match of css.matchAll(
-        /\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\burl\(\s*(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|((?:\\(?:[\da-f]{6}|[\da-f]{1,5}(?![\da-f]))(?:\r\n|[ \t\r\n\f])?|\\[^\da-f]|[^\s()\\])*))\s*\)/gi,
+        /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\burl\(\s*(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|((?:\\(?:[\da-f]{6}|[\da-f]{1,5}(?![\da-f]))(?:\r\n|[ \t\r\n\f])?|\\[^\da-f]|[^\s()\\])*))\s*\)/gi,
       )) {
         const raw = match[1] ?? match[2] ?? match[3];
         if (raw === undefined) continue;
@@ -851,6 +851,15 @@ export async function openEpub(archive: JSZip) {
     const stylePaths = new Set<string>();
     let styleBytes = 0;
     let anonymousLayers = 0;
+    function styleBudgetSpent(depth: number) {
+      return depth >= 8 || styleBytes > 1024 * 1024 || styles.length >= 64;
+    }
+    // The budgets are checked before an entry is decoded, so repeated references to a large
+    // stylesheet stop costing a decode once the budget is spent.
+    async function readStyle(target: string, depth = 0): Promise<string | null> {
+      if (styleBudgetSpent(depth)) return null;
+      return archive.file(target)!.async("string");
+    }
     // Media queries cannot be joined with "and" ("screen and print" is invalid), so an import's
     // media under an outer query, and any supports(), nest as blocks around the imported sheet.
     async function addStyle(
@@ -861,7 +870,7 @@ export async function openEpub(archive: JSZip) {
       nested: readonly string[] = [],
     ): Promise<void> {
       styleBytes += css.length;
-      if (depth >= 8 || styleBytes > 1024 * 1024 || styles.length >= 64) return;
+      if (styleBudgetSpent(depth)) return;
       css = css.replace(/^\uFEFF/, "").replace(/^\s*@charset\s+["'][^"']+["']\s*;/i, "");
       // `@layer a, b;` may precede `@import`, so it waits here until the first import that runs.
       let layers =
@@ -871,7 +880,7 @@ export async function openEpub(archive: JSZip) {
       css = css.slice(layers.length);
       // `(?=(x))\1` makes the target and the tail atomic; backtracking into them is quadratic.
       const prelude =
-        /^\s*(?:\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/\s*)*@import\s+(?:url\(\s*)?(?:"(?=((?:\\[\s\S]|[^"\\])+))\1"|'(?=((?:\\[\s\S]|[^'\\])+))\2'|(?=((?:\\(?:[\da-f]{6}|[\da-f]{1,5}(?![\da-f]))(?:\r\n|[ \t\r\n\f])?|\\[^\da-f]|[^\s;)\\])+))\3)(?=(\s*\)?\s*([^;]*)))\4;/i;
+        /^\s*(?:\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/\s*)*@import(?:\s+|(?=["']))(?:url\(\s*)?(?:"(?=((?:\\[\s\S]|[^"\\])+))\1"|'(?=((?:\\[\s\S]|[^'\\])+))\2'|(?=((?:\\(?:[\da-f]{6}|[\da-f]{1,5}(?![\da-f]))(?:\r\n|[ \t\r\n\f])?|\\[^\da-f]|[^\s;)\\])+))\3)(?=(\s*\)?\s*([^;]*)))\4;/i;
       for (let match = prelude.exec(css); match; match = prelude.exec(css)) {
         css = css.slice(match[0].length);
         const target = localPath(
@@ -881,13 +890,14 @@ export async function openEpub(archive: JSZip) {
         );
         const { layer, supports, media } = importCondition(match[5]?.trim() ?? "");
         if (target && !stylePaths.has(target)) {
+          const imported = await readStyle(target, depth + 1);
+          if (imported === null) continue;
           if (layers) {
             const block = nested.reduceRight((inner, prelude) => `${prelude}{${inner}}`, layers);
             styles.push({ css: block.replaceAll(/<(?=\/style)/gi, "\\3c "), media: query });
             layers = "";
           }
           stylePaths.add(target);
-          const imported = await archive.file(target)!.async("string");
           await addStyle(imported, target, query || media, depth + 1, [
             ...nested,
             ...(supports === undefined ? [] : [`@supports (${supports})`]),
@@ -1105,12 +1115,8 @@ export async function openEpub(archive: JSZip) {
         for (const instruction of root.children) {
           if (instruction.name !== "?xml-stylesheet") continue;
           const target = localPath(archive, path, instruction.attrs.href ?? "");
-          if (target)
-            await addStyle(
-              await archive.file(target)!.async("string"),
-              target,
-              instruction.attrs.media,
-            );
+          const css = target && (await readStyle(target));
+          if (target && css !== null) await addStyle(css, target, instruction.attrs.media);
         }
         for (const node of find(svg, "svg:style"))
           await addStyle(text(node), path, node.attrs.media);
@@ -1137,8 +1143,8 @@ export async function openEpub(archive: JSZip) {
           const rel = node.attrs.rel?.toLowerCase().split(/\s+/) ?? [];
           if (node.name === "link" && rel.includes("stylesheet") && !rel.includes("alternate")) {
             const target = localPath(archive, path, node.attrs.href ?? "");
-            if (target)
-              await addStyle(await archive.file(target)!.async("string"), target, node.attrs.media);
+            const css = target && (await readStyle(target));
+            if (target && css !== null) await addStyle(css, target, node.attrs.media);
           } else if (node.name === "style") await addStyle(text(node), path, node.attrs.media);
         }
       }

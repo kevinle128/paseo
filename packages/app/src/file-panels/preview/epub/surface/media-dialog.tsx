@@ -31,18 +31,6 @@ export function MediaDialog(props: {
         onClose.current();
         return;
       }
-      if (event.key !== "Tab" || !panel.current) return;
-      const items = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE));
-      const first = items[0];
-      const last = items.at(-1);
-      if (!first || !last) return;
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => {
@@ -50,6 +38,13 @@ export function MediaDialog(props: {
       opener?.focus();
     };
   }, []);
+
+  // Focus wraps through sentinels around the panel, so Tab first walks the native media controls:
+  // inside them `document.activeElement` is still the media element.
+  const wrapFocus = (edge: "first" | "last") => {
+    const items = Array.from(panel.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
+    (edge === "first" ? items[0] : items.at(-1))?.focus();
+  };
 
   const src = localBlob(media.getAttribute("src"));
   const sources = Array.from(media.querySelectorAll("source"), (source) => (
@@ -101,6 +96,7 @@ export function MediaDialog(props: {
           pointerEvents: "none",
         }}
       />
+      <span tabIndex={0} data-focus-sentinel="start" onFocus={() => wrapFocus("last")} />
       <div
         ref={panel}
         role="dialog"
@@ -176,6 +172,7 @@ export function MediaDialog(props: {
           )}
         </div>
       </div>
+      <span tabIndex={0} data-focus-sentinel="end" onFocus={() => wrapFocus("first")} />
     </div>
   );
 }

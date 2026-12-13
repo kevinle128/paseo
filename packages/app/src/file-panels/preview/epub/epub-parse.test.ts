@@ -1,6 +1,6 @@
 // Ported from t3code (MIT), apps/web/src/components/files/FilePreviewPanel.test.ts @ 5769aab5. See ../LICENSE.t3code
 import JSZip from "jszip";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { openEpub } from "./epub-parse";
 
 describe("openEpub", () => {
@@ -285,6 +285,7 @@ describe("openEpub", () => {
   it("cuts long EPUB titles before a flag or joined emoji that crosses the limit", async () => {
     const flagged = `${"a".repeat(118)}🇯🇵 tail`;
     const family = `${"b".repeat(117)}👨‍👩‍👧 tail`;
+    const prepended = `${"c".repeat(119)}\u06001 tail`;
     const archive = new JSZip()
       .file(
         "META-INF/container.xml",
@@ -302,12 +303,16 @@ describe("openEpub", () => {
         "nav.xhtml",
         `<html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>
           <li><a href="a.xhtml">${flagged}</a></li>
+          <li><a href="b.xhtml">${prepended}</a></li>
         </ol></nav></body></html>`,
       )
       .file("a.xhtml", "<html><body><p>First.</p></body></html>")
       .file("b.xhtml", `<html><body><h1>${family}</h1></body></html>`);
     const book = await openEpub(archive);
-    expect(book.contents).toEqual([{ index: 0, title: "a".repeat(118) }]);
+    expect(book.contents).toEqual([
+      { index: 0, title: "a".repeat(118) },
+      { index: 1, title: "c".repeat(119) },
+    ]);
     expect((await book.page(1)).title).toBe("b".repeat(117));
   });
 
@@ -750,9 +755,54 @@ describe("openEpub", () => {
     const archive = bookWith(
       "application/xhtml+xml",
       "one.xhtml",
-      "<html><body><p>Open <b>tag</p></body></html>",
+      '<html><body><p onclick="alert(1)">Open <b>tag</p><script>alert(2)</script><iframe src="x.html"></iframe></body></html>',
     );
     const page = await (await openEpub(archive)).page(0);
-    expect(page.html).toContain("Open");
+    expect(page.html).toContain("Open <b>tag</b>");
+    expect(page.html).not.toMatch(/onclick|<script|alert|<iframe/i);
+  });
+
+  const styledBook = (css: Record<string, string>) => {
+    const archive = bookWith(
+      "application/xhtml+xml",
+      "one.xhtml",
+      '<html><head><link rel="stylesheet" href="book.css"/></head><body><p>Text</p></body></html>',
+    );
+    for (const [name, content] of Object.entries(css)) archive.file(name, content);
+    return archive;
+  };
+
+  it("resolves a minified EPUB @import with no space before its URL", async () => {
+    const archive = styledBook({
+      "book.css": "@import\"a.css\";@import'b.css';p{color:blue}",
+      "a.css": "h1{color:red}",
+      "b.css": "h2{color:green}",
+    });
+    const page = await (await openEpub(archive)).page(0);
+    expect(page.styles).toEqual([
+      { css: "h1{color:red}", media: "" },
+      { css: "h2{color:green}", media: "" },
+      { css: "p{color:blue}", media: "" },
+    ]);
+  });
+
+  it("reads EPUB stylesheets with many unterminated comments in linear time", async () => {
+    const css = `p{color:red}${"/* ".repeat(200_000)}`;
+    const archive = styledBook({ "book.css": css });
+    const started = performance.now();
+    const page = await (await openEpub(archive)).page(0);
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(page.styles).toEqual([{ css, media: "" }]);
+  });
+
+  it("stops decoding imported EPUB stylesheets once the style budget is spent", async () => {
+    const archive = styledBook({
+      "book.css": '@import "big.css";'.repeat(50),
+      "big.css": `p{color:red}${" ".repeat(1024 * 1024)}`,
+    });
+    const big = archive.file("big.css")!;
+    const decode = vi.spyOn(big, "async");
+    await (await openEpub(archive)).page(0);
+    expect(decode).toHaveBeenCalledTimes(1);
   });
 });

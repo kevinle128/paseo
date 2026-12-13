@@ -81,7 +81,9 @@ describe("createEpubHostSession", () => {
     receive({ type: "chunk-ack", seq: 1 });
     expect(types(sent)).toEqual(["init", "begin", "chunk", "chunk", "chunk"]);
     receive({ type: "chunk-ack", seq: 2 });
+    receive({ type: "chunk-ack", seq: 2 });
     expect(types(sent).at(-1)).toBe("open");
+    expect(types(sent).filter((type) => type === "open")).toHaveLength(1);
     const chunks = sent.filter((command) => command.type === "chunk");
     const decoded = Buffer.concat(
       chunks.map((command) => Buffer.from(command.type === "chunk" ? command.data : "", "base64")),

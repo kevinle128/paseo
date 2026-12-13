@@ -40,10 +40,14 @@ export function epubSource(page: EpubPage, dark: boolean) {
   const media = page.fixed
     ? ""
     : "@media(max-width:600px){audio,video{max-width:100%}video{height:auto}}";
+  // WebKit before iOS 15.4 drops a whole `@layer` block. The unlayered copy keeps motion off there;
+  // the layered copy also beats an author `!important` where layers work.
+  const motion =
+    "*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}";
   const narration = page.narration?.length
     ? ".t3-epub-narration-active{outline:2px solid #3195ac!important;outline-offset:2px}"
     : "";
-  return `<!doctype html><html${page.htmlAttrs ?? ""}><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; font-src data:; media-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>@layer preview{*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}${media}}:root{color-scheme:${dark ? "dark" : "light"}}${layout}${narration}</style>${styles}</head><body${page.bodyAttrs ?? ""}>${holdLinks(page.html)}</body></html>`;
+  return `<!doctype html><html${page.htmlAttrs ?? ""}><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; font-src data:; media-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>${motion}${media}@layer preview{${motion}}:root{color-scheme:${dark ? "dark" : "light"}}${layout}${narration}</style>${styles}</head><body${page.bodyAttrs ?? ""}>${holdLinks(page.html)}</body></html>`;
 }
 
 export function prepareEpubDocument(doc: Document) {

@@ -132,33 +132,91 @@ export function ttmlCaptions(root: XmlNode) {
   }
 
   const cues: string[] = [];
-  function captionText(node: XmlNode): string {
-    if (node.name === "ttml:br") return "\n";
-    if (node.name === "#text") return node.text.replace(/\s+/g, " ");
-    if (node.name !== "ttml:p" && node.name !== "ttml:span") return "";
-    return node.children.map(captionText).join("");
-  }
-  function visit(node: XmlNode, start: number, end: number): number {
+  function timing(node: XmlNode, start: number, end: number) {
     const [offset, until, duration] = [node.attrs.begin, node.attrs.end, node.attrs.dur].map(
       (value) => (value === undefined ? null : captionTime(value)),
     );
-    if (offset === undefined || until === undefined || duration === undefined) return start;
+    if (offset === undefined || until === undefined || duration === undefined) return null;
     const begin = start + (offset ?? 0);
     const finish = Math.min(end, start + (until ?? Infinity), begin + (duration ?? Infinity));
+    return { begin, finish, timed: until !== null || duration !== null };
+  }
+  // A caption's text with the interval each piece is shown in, so timed spans keep their timing.
+  interface Segment {
+    text: string;
+    begin: number;
+    end: number;
+  }
+  function captionSegments(node: XmlNode, start: number, end: number, out: Segment[]): number {
+    if (node.name === "ttml:br" || node.name === "#text") {
+      if (out.length < 1024) {
+        const text = node.name === "ttml:br" ? "\n" : node.text.replace(/\s+/g, " ");
+        out.push({ text, begin: start, end });
+      }
+      return start;
+    }
+    if (node.name !== "ttml:span") return start;
+    const span = timing(node, start, end);
+    if (!span) return start;
+    if (span.begin >= span.finish) return Math.min(end, span.begin);
+    return timedChildren(node, span.begin, span.finish, span.timed, out);
+  }
+  function timedChildren(
+    node: XmlNode,
+    begin: number,
+    finish: number,
+    timed: boolean,
+    out: Segment[],
+  ): number {
+    const sequential = node.attrs.timeContainer === "seq";
+    let childrenEnd = begin;
+    for (const child of node.children) {
+      const childEnd = captionSegments(child, sequential ? childrenEnd : begin, finish, out);
+      childrenEnd = Math.max(childrenEnd, childEnd);
+    }
+    return timed ? finish : childrenEnd;
+  }
+  function pushCue(from: number, to: number, payload: string) {
+    if (cues.length < 4096) cues.push(`${vttTime(from)} --> ${vttTime(to)}\n${payload}`);
+  }
+  function visit(node: XmlNode, start: number, end: number): number {
+    const interval = timing(node, start, end);
+    if (!interval) return start;
+    const { begin, finish } = interval;
     if (begin >= finish || cues.length >= 4096) return Math.min(end, begin);
     if (node.name === "ttml:p") {
-      const content = captionText(node)
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean);
-      if (Number.isFinite(finish) && finish > begin && content.length) {
-        const payload = content
+      const segments: Segment[] = [];
+      timedChildren(node, begin, finish, true, segments);
+      const times = [
+        ...new Set([begin, finish, ...segments.flatMap((segment) => [segment.begin, segment.end])]),
+      ]
+        .filter((time) => time >= begin && time <= finish)
+        .sort((a, b) => a - b);
+      // One cue per stretch with the same text: a new cue starts when a span starts or ends.
+      let pending: { from: number; to: number; payload: string } | null = null;
+      for (let i = 0; i + 1 < times.length; i += 1) {
+        const from = times[i]!;
+        const to = times[i + 1]!;
+        if (!Number.isFinite(to)) break;
+        const payload = segments
+          .filter((segment) => segment.begin <= from && segment.end >= to)
+          .map((segment) => segment.text)
+          .join("")
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean)
           .join("\n")
           .replaceAll("&", "&amp;")
           .replaceAll("<", "&lt;")
           .replaceAll(">", "&gt;");
-        cues.push(`${vttTime(begin)} --> ${vttTime(finish)}\n${payload}`);
+        if (pending && pending.payload === payload && pending.to === from) {
+          pending.to = to;
+          continue;
+        }
+        if (pending?.payload) pushCue(pending.from, pending.to, pending.payload);
+        pending = { from, to, payload };
       }
+      if (pending?.payload) pushCue(pending.from, pending.to, pending.payload);
       return finish;
     }
     const sequential = node.attrs.timeContainer === "seq";
@@ -168,7 +226,7 @@ export function ttmlCaptions(root: XmlNode) {
       const childEnd = visit(child, sequential ? childrenEnd : begin, finish);
       childrenEnd = Math.max(childrenEnd, childEnd);
     }
-    return until === null && duration === null ? childrenEnd : finish;
+    return interval.timed ? finish : childrenEnd;
   }
   visit(root, 0, Infinity);
   return cues.length ? `WEBVTT\n\n${cues.join("\n\n")}\n` : "";
