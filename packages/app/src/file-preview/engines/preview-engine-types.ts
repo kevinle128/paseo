@@ -29,6 +29,7 @@ export interface PreviewEngineUrls {
   heicDecoder: string;
   sqliteWorker: string;
   presentationWorker: string;
+  archiveWorker: string;
 }
 
 export interface PreviewEngineHost {

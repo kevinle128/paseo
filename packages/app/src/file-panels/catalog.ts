@@ -1,3 +1,4 @@
+import { archivePreviewPanel } from "./preview/archive/definition";
 import { audioPreviewPanel } from "./preview/audio/definition";
 import { tablePreviewPanel } from "./preview/delimited/definition";
 import { fontPreviewPanel } from "./preview/font/definition";
@@ -47,6 +48,7 @@ const renderingPanels = [
   fontPreviewPanel.catalog,
   mermaidPreviewPanel.catalog,
   sqlitePreviewPanel.catalog,
+  archivePreviewPanel.catalog,
 ] as const satisfies readonly FilePanelCandidate[];
 
 /**

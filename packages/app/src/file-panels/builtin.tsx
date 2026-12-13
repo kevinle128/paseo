@@ -8,6 +8,7 @@ import { useWorkspaceDirectory } from "@/stores/session-store-hooks";
 import { FileHtmlPreview } from "./html-preview";
 import { FilePanelLoading } from "./loading";
 import { FileMarkdownPreview } from "./markdown-preview";
+import { ArchivePanel } from "./preview/archive/archive-panel";
 import { AudioPanel } from "./preview/audio/audio-panel";
 import { DelimitedTablePreview } from "./preview/delimited/table-preview";
 import { FontPanel } from "./preview/font/font-panel";
@@ -135,6 +136,7 @@ const components = {
   "builtin:font": FontPanel,
   "builtin:mermaid": MermaidPanel,
   "builtin:sqlite": SqliteFilePanel,
+  "builtin:archive": ArchivePanel,
   "builtin:source": SourcePanel,
 };
 
