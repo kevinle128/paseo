@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { i18n } from "@/i18n/i18next";
 import { sourceFileBudgets } from "@/constants/resource-budget";
+import type { PluginFile, PluginFileEvent } from "@getpaseo/plugin/client";
 import { DelimitedTablePreview } from "../preview/delimited/table-preview.web";
+import { LARGE_TEXT_MAX_BYTES } from "../preview/limits";
 import { LargeTextFile } from "./large-text-file.web";
 import { TextFilePanel, type TextFilePanelProps } from "./panel";
 import type { TextFileView } from "./toolbar";
@@ -121,6 +123,42 @@ describe("the windowed viewer of the text panel", () => {
         .toHaveTextContent("This file contains binary data.");
       await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
       await expect.element(page.getByTestId("file-preview-download")).toBeVisible();
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "reloads a file refused for its size once a later stat shows it under the cap",
+    async () => {
+      const session = new CountingSession();
+      const real = openFile(session, "big.log", logBytes(30_000));
+      // The stat claims a file past the cap until the test delivers the shrink, after the refusal.
+      let size = LARGE_TEXT_MAX_BYTES + 1;
+      const listeners = new Set<(event: PluginFileEvent) => void>();
+      const file = new Proxy(real, {
+        get(target, key) {
+          if (key === "size") return size;
+          if (key === "watch") {
+            return (listener: (event: PluginFileEvent) => void) => {
+              listeners.add(listener);
+              return () => listeners.delete(listener);
+            };
+          }
+          return Reflect.get(target, key);
+        },
+      }) as PluginFile;
+      harness.render(<WindowedPanel {...panelProps(file, "big.log")} />);
+
+      await expect
+        .element(page.getByRole("button", { name: "Load anyway" }), COLD_WORKER_TIMEOUT)
+        .toBeVisible();
+      expect(session.rangeReads).toBe(0);
+
+      size = real.size;
+      for (const listener of Array.from(listeners)) listener({ type: "changed" });
+
+      await rowVisible(0, "Entry 1:");
+      expect(harness.container.textContent).not.toContain("Load anyway");
     },
     TEST_TIMEOUT,
   );

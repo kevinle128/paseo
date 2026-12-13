@@ -35,14 +35,27 @@ function LargeTextFileView({
   // `latest` counts disk changes, `applied` the one the current load started with. A change that
   // arrives during a load is applied once the load succeeds; after a failure nothing reloads
   // until the user presses Try again or Load anyway, so a file that is written every second does
-  // not fail, reload and flicker in a loop.
-  const versions = useRef({ latest: 0, applied: 0, settled: false, failed: false, size: 0 });
+  // not fail, reload and flicker in a loop. A size refusal is the exception: a stat newer than the
+  // refused load that is under the cap reloads it, whether the stat came before or after the
+  // refusal. Each reload needs a new stat, so it cannot loop on its own.
+  const versions = useRef({
+    latest: 0,
+    applied: 0,
+    settled: false,
+    failed: false,
+    tooLarge: false,
+  });
   useEffect(
     () =>
       file.watch(() => {
         const state = versions.current;
         state.latest += 1;
-        if (state.failed || !state.settled) return;
+        if (!state.settled) return;
+        if (state.failed) {
+          if (!state.tooLarge || file.size > LARGE_TEXT_MAX_BYTES) return;
+          state.failed = false;
+          state.settled = false;
+        }
         setShown((n) => n + 1);
       }),
     [file],
@@ -52,25 +65,20 @@ function LargeTextFileView({
     state.applied = state.latest;
     state.settled = false;
     state.failed = false;
+    state.tooLarge = false;
   }, []);
   const handleSettled = useCallback(
-    (ok: boolean) => {
+    (ok: boolean, tooLarge = false) => {
       const state = versions.current;
       state.settled = true;
       if (!ok) {
-        // A load refused for its size, of a file that shrank under the cap while it started, reloads
-        // once with the new stat; the reload's size is under the cap, so it cannot refuse it again.
-        if (
-          !allowLargeFile &&
-          state.latest > state.applied &&
-          state.size > LARGE_TEXT_MAX_BYTES &&
-          file.size <= LARGE_TEXT_MAX_BYTES
-        ) {
+        if (tooLarge && state.latest > state.applied && file.size <= LARGE_TEXT_MAX_BYTES) {
           state.settled = false;
           setShown((n) => n + 1);
           return;
         }
         state.failed = true;
+        state.tooLarge = tooLarge;
         return;
       }
       if (state.latest > state.applied) {
@@ -78,7 +86,7 @@ function LargeTextFileView({
         setShown((n) => n + 1);
       }
     },
-    [allowLargeFile, file],
+    [file],
   );
   // The handle keeps one file object per tab, so each load reads the size anew: a file that shrank
   // must not keep the size it had when the tab opened. A stat between loads keeps the load's size,
@@ -87,9 +95,6 @@ function LargeTextFileView({
   const [loaded, setLoaded] = useState(() => ({ key: loadKey, sizeBytes: file.size }));
   if (loaded.key !== loadKey) setLoaded({ key: loadKey, sizeBytes: file.size });
   const sizeBytes = loaded.key === loadKey ? loaded.sizeBytes : file.size;
-  useEffect(() => {
-    versions.current.size = sizeBytes;
-  }, [sizeBytes]);
   const source = useMemo(() => ({ file, sizeBytes }), [file, sizeBytes]);
   const failureActions = useMemo(
     () => (

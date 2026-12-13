@@ -224,8 +224,9 @@ export interface LargeTextViewerProps {
   /**
    * Called once when a load ends: `true` when indexing completed, `false` when it failed. The
    * owner applies a pending disk change after a success and reloads nothing after a failure.
+   * `tooLarge` marks a failure that refused the file for its size.
    */
-  readonly onSettled?: (ok: boolean) => void;
+  readonly onSettled?: (ok: boolean, tooLarge?: boolean) => void;
   readonly revealLine?: number | null;
   readonly revealRequestId?: number;
 }
@@ -250,7 +251,9 @@ export function LargeTextViewer(props: LargeTextViewerProps) {
     reject: (cause: Error) => void;
   } | null>(null);
   const announceLoadStart = useEffectEvent(() => props.onLoadStart?.());
-  const announceSettled = useEffectEvent((ok: boolean) => props.onSettled?.(ok));
+  const announceSettled = useEffectEvent((ok: boolean, tooLarge: boolean) =>
+    props.onSettled?.(ok, tooLarge),
+  );
   const sourceFile = props.source?.file;
   const sourceSize = props.source?.sizeBytes;
   // Own the range feed and indexing worker, discarding their replies when the input changes or the
@@ -270,15 +273,15 @@ export function LargeTextViewer(props: LargeTextViewerProps) {
     let feeding = true;
     let rangeFeed: RangeFeed | null = null;
     let firstSent = false;
-    const settle = (ok: boolean) => {
+    const settle = (ok: boolean, tooLarge = false) => {
       if (settled || signal.aborted) return;
       settled = true;
-      announceSettled(ok);
+      announceSettled(ok, tooLarge);
     };
     const fail = (failure: PreviewFailure) => {
       if (signal.aborted) return;
       feeding = false;
-      settle(false);
+      settle(false, failure.code === "documentTooLarge");
       // A copy waiting for the index would never get it.
       copyPending.current?.reject(new Error(failure.message));
       copyPending.current = null;
