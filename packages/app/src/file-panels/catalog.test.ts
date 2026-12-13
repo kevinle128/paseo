@@ -239,6 +239,26 @@ describe("rich text panel", () => {
   });
 });
 
+describe("notebook panel", () => {
+  it("opens a text .ipynb, in any case, with the notebook panel alone", () => {
+    expect(candidateIds(textFile("analysis.ipynb"))).toEqual(["builtin:notebook"]);
+    expect(candidateIds(textFile("NB/RUN.IPYNB"))).toEqual(["builtin:notebook"]);
+  });
+
+  it("ignores a remembered Source for .ipynb, since the panel keeps Source one click away", () => {
+    const resolved = resolveFilePanel({
+      file: textFile("analysis.ipynb"),
+      candidates: builtins,
+      associations: { "ext:ipynb": "builtin:source" },
+    });
+    expect(resolved.panel?.id).toBe("builtin:notebook");
+  });
+
+  it("gives a binary .ipynb no panel", () => {
+    expect(candidateIds(binaryFile("analysis.ipynb"))).toEqual([]);
+  });
+});
+
 describe("font panel", () => {
   it("opens font files with the Font panel alone", () => {
     for (const path of ["face.ttf", "face.otf", "face.woff", "face.woff2", "FONTS/FACE.TTF"]) {

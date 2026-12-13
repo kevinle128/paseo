@@ -2467,6 +2467,7 @@ export const zhCN: TranslationResources = {
           rtf: "富文本",
           font: "字体",
           mermaid: "Mermaid",
+          notebook: "笔记本",
           source: "源代码",
           table: "表格",
           sqlite: "SQLite",
@@ -2617,6 +2618,9 @@ export const zhCN: TranslationResources = {
           tiffNoImage: "此 TIFF 没有可读取的图像",
           tiffOrientation: "不支持此 TIFF 方向",
           tiffColorFormat: "不支持此 TIFF 颜色格式",
+          notebookCellTooLarge: "笔记本中的某个单元格过大，无法预览。",
+          notebookUnsupported: "预览支持版本 4 的笔记本，最多 500 个单元格。",
+          notebookTooManyOutputs: "笔记本中的某个单元格输出过多，无法预览。",
         },
         document: {
           notice: "文本和图片。版式和嵌入对象可能与原文档不同。",
@@ -2649,6 +2653,17 @@ export const zhCN: TranslationResources = {
         mermaid: {
           refused: "该图表包含资源 URL、标记、节点元数据或自定义配置。请打开源代码以安全地检查。",
           limited: "预览仅限文件的前 1 MB（文件共 {{size}} 字节）。",
+        },
+        notebook: {
+          status: "{{count}} 个单元格 · {{language}}",
+          status_one: "{{count}} 个单元格 · {{language}}",
+          status_other: "{{count}} 个单元格 · {{language}}",
+          savedOnly: "仅显示已保存的输出。代码从不会被执行。",
+          empty: "此笔记本为空。",
+          showMore: "显示更多单元格（剩余 {{count}} 个）",
+          cell: "单元格 {{number}}",
+          cellOutput: "单元格 {{number}} 的输出",
+          cellHtmlOutput: "单元格 {{number}} 的 HTML 输出",
         },
         audio: {
           play: "播放",

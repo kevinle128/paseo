@@ -2526,6 +2526,7 @@ export const en = {
           rtf: "Rich text",
           font: "Font",
           mermaid: "Mermaid",
+          notebook: "Notebook",
           source: "Source",
           table: "Table",
           sqlite: "SQLite",
@@ -2685,6 +2686,9 @@ export const en = {
           tiffNoImage: "This TIFF has no readable image",
           tiffOrientation: "This TIFF orientation is not supported",
           tiffColorFormat: "This TIFF color format is not supported",
+          notebookCellTooLarge: "A notebook cell is too large to preview.",
+          notebookUnsupported: "Preview supports version 4 notebooks with up to 500 cells.",
+          notebookTooManyOutputs: "A notebook cell has too many outputs to preview.",
         },
         document: {
           notice: "Text and images. Layout and embedded objects may differ from the original.",
@@ -2718,6 +2722,17 @@ export const en = {
           refused:
             "This diagram contains resource URLs, markup, node metadata, or custom configuration. Open Source to inspect it safely.",
           limited: "Preview limited to the first 1 MB of a {{size}} byte file.",
+        },
+        notebook: {
+          status: "{{count}} cells · {{language}}",
+          status_one: "{{count}} cell · {{language}}",
+          status_other: "{{count}} cells · {{language}}",
+          savedOnly: "Saved outputs only. Code is never executed.",
+          empty: "This notebook is empty.",
+          showMore: "Show more cells ({{count}} remaining)",
+          cell: "Cell {{number}}",
+          cellOutput: "Cell {{number}} output",
+          cellHtmlOutput: "Cell {{number}} HTML output",
         },
         audio: {
           play: "Play",
@@ -4305,6 +4320,8 @@ export type TranslationResources = TranslationResourcesBase & {
           Partial<Record<TableCountPluralKey, string>>;
         sqlite: TranslationResourcesBase["panels"]["file"]["preview"]["sqlite"] &
           Partial<Record<`${"rowCount" | "columnCount"}_${PluralCategory}`, string>>;
+        notebook: TranslationResourcesBase["panels"]["file"]["preview"]["notebook"] &
+          Partial<Record<`status_${PluralCategory}`, string>>;
       };
       office: TranslationResourcesBase["panels"]["file"]["office"] &
         Partial<Record<`pageCount_${PluralCategory}`, string>>;

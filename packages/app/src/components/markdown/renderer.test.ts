@@ -1461,6 +1461,56 @@ describe("https-only destinations Markdown", () => {
   });
 });
 
+describe("no-destination Markdown", () => {
+  const inert = (source: string) =>
+    prepareMarkdownSource(source, "/repo", { destinations: "none" });
+
+  it("turns links and images into their text and keeps the rest", () => {
+    const prepared = inert(
+      "[a](https://x.dev) ![b](https://x.dev/i.png) `c` <img src=y>\n\n```mermaid\nA\n```",
+    );
+    expect(prepared.images).toEqual([]);
+    const rendered = prepared.render();
+    expect(rendered).toContain("a b `c`");
+    expect(rendered).not.toContain("](");
+    expect(rendered).not.toContain("https://x.dev");
+    expect(rendered).toContain("```mermaid\nA\n```");
+  });
+
+  it("keeps no raw media tag, whatever its source", () => {
+    const rendered = inert(
+      [
+        '<video src="https://x.dev/v.mp4" controls></video>',
+        '<audio src="https://x.dev/a.mp3"></audio>',
+        '<img src="https://x.dev/i.png">',
+        "Text<br>after",
+      ].join("\n\n"),
+    ).render();
+
+    expect(rendered).not.toContain("x.dev");
+    expect(rendered).not.toMatch(/<(video|audio|img)/i);
+    // A line break stays a line break.
+    expect(rendered).toMatch(/Text\s*\n\s*after/);
+  });
+
+  it("recognizes no link in prose or inline code", () => {
+    const { linkRecognition } = inert("see https://x.dev and `src/app.ts` or #12");
+    expect("see https://x.dev and src/app.ts or #12".match(linkRecognition.text)).toBeNull();
+    expect(linkRecognition.inlineCode.test("https://x.dev")).toBe(false);
+    expect(linkRecognition.inlineCode.test("src/app.ts")).toBe(false);
+  });
+
+  it("drops the destination of a reference link and of an autolink", () => {
+    expect(inert("[a][r]\n\n[r]: https://x.dev").render()).toBe("a\n\n[r]: https://x.dev");
+    expect(inert("<https://x.dev> and [m](mailto:a@b.c)").render()).not.toContain("](");
+  });
+
+  it("does not read workspace files for an image", () => {
+    expect(inert("![shot](media/shot.png)").images).toEqual([]);
+    expect(inert("![shot](media/shot.png)").render()).toBe("shot");
+  });
+});
+
 describe("web Markdown parser preload", () => {
   it("marks the WASM parser ready and enables synchronous parsing after preload", async () => {
     await preloadMarkdownParser();

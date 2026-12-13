@@ -927,6 +927,26 @@ describe("translation resources", () => {
     );
   });
 
+  it("shows notebook cell counts in Russian and Arabic for every plural category", async () => {
+    const i18n = createInstance();
+    await i18n.init({
+      lng: "ru",
+      fallbackLng: "en",
+      resources: { en: { translation: en }, ru: { translation: ru }, ar: { translation: ar } },
+    });
+    const status = (lng: string, count: number) =>
+      i18n.t("panels.file.preview.notebook.status", { lng, count, language: "python" });
+
+    expect([0, 1, 2, 5, 21].map((count) => status("ru", count))).toEqual(
+      [0, 1, 2, 5, 21].map((count) => `Ячеек: ${count} · python`),
+    );
+    expect([0, 1, 2, 3, 11, 100].map((count) => status("ar", count))).toEqual(
+      [0, 1, 2, 3, 11, 100].map((count) => `الخلايا: ${count} · python`),
+    );
+    expect(status("en", 1)).toBe("1 cell · python");
+    expect(status("en", 3)).toBe("3 cells · python");
+  });
+
   it("includes remaining local wrapper keys for the Batch 4W migration", () => {
     expect(en.workspace.header.toasts.branchNameUnavailable).toBe("Branch name not available");
     expect(en.startup.logs.loading).toBe("Loading daemon logs...");

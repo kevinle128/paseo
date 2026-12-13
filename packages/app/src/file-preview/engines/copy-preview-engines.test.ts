@@ -72,7 +72,7 @@ describe("copyPreviewEngines", () => {
     const { dir, version } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
 
     const loader = readFileSync(path.join(outputRoot, "loader.js"), "utf8");
-    for (const name of ["rtf", "large-text"]) {
+    for (const name of ["rtf", "notebook", "large-text"]) {
       expect(readFileSync(path.join(dir, `workers/${name}.js`), "utf8")).toContain(
         "Ported from t3code (MIT)",
       );
@@ -95,6 +95,7 @@ describe("copyPreviewEngines", () => {
         // The loader lists every worker, so the copy needs one file per name.
         workers: [
           "rtf",
+          "notebook",
           "large-text",
           "office-prepare",
           "word-document",

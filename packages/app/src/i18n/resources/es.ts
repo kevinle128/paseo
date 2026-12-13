@@ -2554,6 +2554,7 @@ export const es: TranslationResources = {
           rtf: "Texto enriquecido",
           font: "Fuente",
           mermaid: "Mermaid",
+          notebook: "Cuaderno",
           source: "Código fuente",
           table: "Tabla",
           sqlite: "SQLite",
@@ -2727,6 +2728,11 @@ export const es: TranslationResources = {
           tiffNoImage: "Este TIFF no tiene ninguna imagen legible",
           tiffOrientation: "Esta orientación TIFF no es compatible",
           tiffColorFormat: "Este formato de color TIFF no es compatible",
+          notebookCellTooLarge: "Una celda del cuaderno es demasiado grande para la vista previa.",
+          notebookUnsupported:
+            "La vista previa admite cuadernos de la versión 4 con hasta 500 celdas.",
+          notebookTooManyOutputs:
+            "Una celda del cuaderno tiene demasiadas salidas para la vista previa.",
         },
         document: {
           notice:
@@ -2763,6 +2769,17 @@ export const es: TranslationResources = {
           refused:
             "Este diagrama contiene URL de recursos, marcado, metadatos de nodos o configuración personalizada. Abre Código fuente para inspeccionarlo de forma segura.",
           limited: "Vista previa limitada a los primeros 1 MB de un archivo de {{size}} bytes.",
+        },
+        notebook: {
+          status: "{{count}} celdas · {{language}}",
+          status_one: "{{count}} celda · {{language}}",
+          status_other: "{{count}} celdas · {{language}}",
+          savedOnly: "Solo se muestran las salidas guardadas. El código nunca se ejecuta.",
+          empty: "Este cuaderno está vacío.",
+          showMore: "Mostrar más celdas ({{count}} restantes)",
+          cell: "Celda {{number}}",
+          cellOutput: "Salida de la celda {{number}}",
+          cellHtmlOutput: "Salida HTML de la celda {{number}}",
         },
         audio: {
           play: "Reproducir",

@@ -55,6 +55,11 @@ const PREVIEW_WORKERS = [
     licensePackages: [],
   },
   {
+    name: "notebook",
+    entry: path.join(SOURCE_DIR, "file-panels/preview/notebook/notebook.worker.ts"),
+    licensePackages: ["get-east-asian-width", "entities"],
+  },
+  {
     name: "large-text",
     entry: path.join(SOURCE_DIR, "file-panels/preview/large-text/large-text.worker.ts"),
     licensePackages: [],
@@ -546,6 +551,7 @@ const LOADER_URLS = {
   pdfjsWasm: "pdfjs/wasm/",
   sqljsScript: "sql-wasm.js",
   rtfWorker: "workers/rtf.js",
+  notebookWorker: "workers/notebook.js",
   largeTextWorker: "workers/large-text.js",
   officePrepareWorker: "workers/office-prepare.js",
   wordDocumentWorker: "workers/word-document.js",

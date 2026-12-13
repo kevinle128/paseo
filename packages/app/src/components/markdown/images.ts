@@ -49,8 +49,9 @@ export function useMarkdownSource(
   const ownOccurrence = useId();
   const occurrenceKey = occurrence ?? ownOccurrence;
   const { commandNames, forgeReferencePattern, destinations = "host" } = links;
-  const httpsOnly = destinations === "https";
-  const workspaceRoot = httpsOnly ? undefined : context.workspaceRoot;
+  // Only the default mode reads host files.
+  const hostImages = destinations === "host";
+  const workspaceRoot = hostImages ? context.workspaceRoot : undefined;
   const prepared = useMemo(
     () =>
       prepareMarkdownSource(text, workspaceRoot, {
@@ -63,7 +64,7 @@ export function useMarkdownSource(
   );
   const sources = [...new Set(prepared.images.map((image) => image.source))];
   const acquisitions = sources.map((source) => {
-    if (httpsOnly) return null;
+    if (!hostImages) return null;
     const resolved = resolveMarkdownPreviewImageSource({
       source,
       markdownPath: context.filePath ?? "",

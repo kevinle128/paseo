@@ -17,6 +17,7 @@ Right-click on web and long press on native open one link menu per rendered part
 Compose the renderer's capabilities per surface instead of bundling them under one flag:
 
 - `destinations="https"` restricts links and images to absolute `https://` destinations following the registry's overview contract in `packages/protocol/src/plugin-overview.ts` (which the website also uses). Any other destination renders as its label or alt text, no host files are read via `client.readFile`, and workspace path recognition is off so `Node.js` stays prose. The parser still autolinks bare `http://`, `www.` and email text, so a link press checks the URL again and opens only `https://`.
+- `destinations="none"` is for untrusted documents such as notebook cells. Links render as their label, images as their alt text, mermaid fences as plain code, no host files are read via `client.readFile`, and neither workspace paths nor bare URLs become links. Nothing in the text can load or open anything.
 - `forgeShorthand` (default `true`) controls whether `#12` / `owner/repo#12` references resolve against the workspace's `ForgeShorthandProvider`. Pull request comments keep `destinations="https"` with `forgeShorthand` enabled; plugin READMEs and the changelog disable `forgeShorthand` so they never link to whichever workspace happens to be open.
 - `softBreaks` (`"break"` default, `"join"` for READMEs and changelogs) controls whether single newlines inside a paragraph become hard breaks or join into one line as they do on a forge.
 
