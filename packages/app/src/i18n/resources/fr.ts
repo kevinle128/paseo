@@ -2548,6 +2548,7 @@ export const fr: TranslationResources = {
           odt: "Texte OpenDocument",
           epub: "EPUB",
           pptx: "PowerPoint",
+          ods: "Feuille de calcul OpenDocument",
           odp: "Présentation OpenDocument",
           xlsx: "Excel",
           audio: "Audio",
@@ -2753,6 +2754,10 @@ export const fr: TranslationResources = {
           odfPageCount: "Ce document n’a aucune page ou en a trop pour être prévisualisé",
           officeDecryptionLimit:
             "Ce document demande trop de calculs pour être déchiffré dans l’aperçu",
+          odsSheetCount: "Ce classeur n'a aucune feuille ou en a trop pour l'aperçu",
+          odsCellTooLarge: "Une cellule de la feuille de calcul est trop grande pour l'aperçu",
+          odsTooMuchText: "Cette feuille de calcul contient trop de texte pour l'aperçu",
+          sheetUnavailable: "Cette feuille n'est pas disponible",
           imageLoadFailed: "Impossible de charger l'image",
           imageDecodingUnavailable: "Le décodage d'image n'est pas disponible",
           imageTooLarge:
@@ -2866,6 +2871,21 @@ export const fr: TranslationResources = {
           anotherCopy: "Une autre copie est en cours.",
           copyFailed: "Impossible de copier le fichier",
           firstMegabyte: "Aperçu limité au premier 1 Mo d'un fichier de {{size}}.",
+        },
+        sheet: {
+          previous: "Feuille précédente",
+          next: "Feuille suivante",
+          picker: "Feuille",
+          name: "Feuille {{number}}",
+          position: "Feuille {{page}} sur {{total}}",
+          notice:
+            "Valeurs des cellules uniquement. Les graphiques, images et mises en forme ne sont pas affichés.",
+          noticeLimited:
+            "Valeurs des cellules uniquement. Les graphiques, images et mises en forme ne sont pas affichés. Limité à 500 lignes et 50 colonnes.",
+          empty: "Cette feuille est vide.",
+          valuesBeyond: "Cette feuille contient des valeurs au-delà des colonnes de l'aperçu.",
+          copyPreparing:
+            "Préparation de cette feuille pour la copie. Copiez à nouveau dans un instant.",
         },
         table: {
           rows: "{{formatted}} lignes",

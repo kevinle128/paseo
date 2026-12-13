@@ -1,13 +1,13 @@
 # File previews
 
-Built-in panels that show a workspace file as something other than source text. Each format gets one section; [Large text](#large-text) covers plain text files that are too big for the Source view. The Rich text, Notebook, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, PowerPoint, Excel, OpenDocument text, OpenDocument presentation, EPUB, PDF, Font, Image, SQLite and Archive panels open binary files and have no Source.
+Built-in panels that show a workspace file as something other than source text. Each format gets one section; [Large text](#large-text) covers plain text files that are too big for the Source view. The Rich text, Notebook, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, PowerPoint, Excel, OpenDocument text, OpenDocument spreadsheet, OpenDocument presentation, EPUB, PDF, Font, Image, SQLite and Archive panels open binary files and have no Source.
 
 ## Preview workers
 
-Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/notebook.js` for Jupyter notebooks, `workers/large-text.js` for CSV, TSV and large text, `workers/office-prepare.js` plus `workers/word-document.js` for Word, `workers/office-prepare.js` plus `workers/presentation.js` for PowerPoint, `workers/office-prepare.js` plus `workers/spreadsheet.js` for Excel, `workers/open-document.js` for OpenDocument text and presentations, `workers/epub.js` for EPUB, `workers/image-decode.js` for HEIC, HEIF and TIFF, `workers/sqlite.js` for SQLite, and `workers/archive.js` for archives. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
+Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/notebook.js` for Jupyter notebooks, `workers/large-text.js` for CSV, TSV and large text, `workers/office-prepare.js` plus `workers/word-document.js` for Word, `workers/office-prepare.js` plus `workers/presentation.js` for PowerPoint, `workers/office-prepare.js` plus `workers/spreadsheet.js` for Excel, `workers/open-document.js` for OpenDocument text, spreadsheets and presentations, `workers/epub.js` for EPUB, `workers/image-decode.js` for HEIC, HEIF and TIFF, `workers/sqlite.js` for SQLite, and `workers/archive.js` for archives. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
 
 - **Licences.** A worker bundle carries the licence of every package it bundles under `workers/licenses/<pkg>/`. The build fails when a bundled package is not in the worker's `licensePackages` list, so a new dependency of a worker needs a line there. A package that ships no licence file gets its text from `packages/app/src/file-panels/preview/LICENSE.<pkg>` (now `LICENSE.saxes` and `LICENSE.nodable-entities`). Each worker entry carries a `/*! ... */` notice that survives minification and points at `LICENSE.t3code` or `LICENSE.opencode` in the version folder.
-- **Engine imports.** A worker never bundles an `@betteroffice/*` engine. `workerEngineImports` in the copy script maps each engine import to its copied file by relative URL (`../docx/...`): the engine finds its WASM with `new URL(..., import.meta.url)`, and a bundled copy would break that URL and load a second font package.
+- **Engine imports.** A worker never bundles an `@betteroffice/*` engine. `workerEngineImports` in the copy script maps each engine import to its copied file by relative URL (`../docx/...`): the engine finds its WASM with `new URL(..., import.meta.url)`, and a bundled copy would break that URL and load a second font package. `workers/open-document.js` imports `xlsx/headless.js` the same way, for the text of a copied sheet.
 
 The parsers, the CSV delimiter detector, the table, the page view, the Office shell, the spreadsheet grid, the Mermaid file guard and the image decoder are ported from t3code under its MIT licence; see `packages/app/src/file-panels/preview/LICENSE.t3code`.
 
@@ -60,6 +60,26 @@ The parsers, the CSV delimiter detector, the table, the page view, the Office sh
 - **What never renders.** Links (the text stays), images that point outside the file, embedded objects, macros, comments, tracked changes, hidden text and sections. XML with a DOCTYPE that has an internal subset or an entity is refused. The page HTML goes through DOMPurify into a frame with `sandbox=""` and a CSP of `default-src 'none'`, so nothing in a file runs or loads a URL.
 - **Failures.** Every failure view offers Download. A worker failure shows "The preview engine could not be loaded" with Try again. A damaged file shows its own text, for example "This is not a readable ZIP archive."
 - **Limits.** Layout, fonts, page breaks and embedded objects differ from the original, as the notice says. A whole-package ODF 1.3 encrypted file shows "uses encryption that the preview cannot open".
+
+## OpenDocument spreadsheet (.ods)
+
+`.ods` opens in the OpenDocument spreadsheet panel (`builtin:ods`). `.ots`, `.fods` and `.sxc` are not previewed.
+
+| Platform      | Result                                                                                                                            |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Web, Electron | Sheet bar (Previous sheet, a sheet picker, Next sheet), counts, a notice, the sheets in the shared virtual table, a password form |
+| iOS, Android  | "Open in another app" through the share sheet                                                                                     |
+| GPUI          | "Save a copy" through the Save dialog                                                                                             |
+
+- **Worker.** The same `open-document` worker as OpenDocument text, with the zip bounds, decryption and failures described there. It keeps the parsed workbook, sends the first 32 rows of each sheet, then 32-row pages as the user scrolls (`sheet-page`) and the text of one sheet for Copy (`sheet-copy`, built with `toTsv` from `xlsx/headless.js`). The window keeps the worker alive while a sheet is shown and caches 12 pages.
+- **Reads.** The panel reads the bytes with a 50 MiB cap and Load anyway. The desktop app's own local daemon has no cap. Load anyway lifts the read cap only: a file whose expanded size is over 50 MiB still fails with "The expanded document is too large to preview safely".
+- **What renders.** Cell text only, as Calc saved it: the paragraph text of a cell, or its typed value when it has no paragraph. Hidden sheets, rows and columns are dropped, and the row and column labels keep their real positions. A sheet shows at most 500 rows and 50 columns (the notice says so), and a workbook has 1 to 100 sheets, a cell up to 10,000 characters and 8 MiB of text in all.
+- **Copy.** Select all and Copy in the table copies every row of the sheet as TSV. A cell that starts with `=`, `+`, `-`, `@`, tab or a line break gets a leading `'`, except a number cell whose text is a signed number. The worker builds the text after the first rows arrive; a copy before it is ready leaves the clipboard unchanged and shows "Preparing this sheet for copying" instead of copying only the rows on screen. Press Copy again.
+- **What never renders.** Formulas (nothing is calculated), link targets (the text stays), charts, images, drawings, comments, macros and cell formatting. The table shows text only, so nothing in a file runs or loads a URL.
+- **Sheets.** The picker is a scrollable menu, so every sheet of a 100-sheet workbook can be chosen. An error from a sheet request replaces the table with the failure view.
+- **Encryption.** An ODF 1.2 file with encrypted parts asks for a password. A whole-package ODF 1.3 encrypted file shows "uses encryption that the preview cannot open" with no password prompt.
+- **Failures.** Every failure view offers Download.
+- **Limits.** No formatting, number formats, charts or images; the first 500 rows and 50 columns of a sheet only.
 
 ## OpenDocument presentation (.odp)
 

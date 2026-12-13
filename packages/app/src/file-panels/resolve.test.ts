@@ -5,6 +5,7 @@ import { tablePreviewPanel } from "./preview/delimited/definition";
 import { docxPreviewPanel } from "./preview/docx/definition";
 import { odpPreviewPanel } from "./preview/odp/definition";
 import { epubPreviewPanel } from "./preview/epub/definition";
+import { odsPreviewPanel } from "./preview/ods/definition";
 import { odtPreviewPanel } from "./preview/odt/definition";
 import { pptxPreviewPanel } from "./preview/pptx/definition";
 import { resolveFilePanel, type FilePanelCandidate, type FilePanelFile } from "./resolve";
@@ -296,6 +297,24 @@ describe("OpenDocument presentation files", () => {
   it("opens an .odp that an old daemon reports as text with Source", () => {
     const candidates = [odpPreviewPanel.catalog, sourceFilePanel];
     const empty: FilePanelFile = { path: "/workspace/empty.odp", kind: "text" };
+    expect(resolveFilePanel({ file: empty, candidates, associations: {} }).panel?.id).toBe(
+      "builtin:source",
+    );
+  });
+});
+
+describe("OpenDocument spreadsheet files", () => {
+  it("opens a binary .ods with the OpenDocument spreadsheet panel", () => {
+    const candidates = [odsPreviewPanel.catalog, sourceFilePanel];
+    const ods: FilePanelFile = { path: "/workspace/budget.ODS", kind: "binary" };
+    expect(resolveFilePanel({ file: ods, candidates, associations: {} }).panel?.id).toBe(
+      "builtin:ods",
+    );
+  });
+
+  it("opens an .ods that an old daemon reports as text with Source", () => {
+    const candidates = [odsPreviewPanel.catalog, sourceFilePanel];
+    const empty: FilePanelFile = { path: "/workspace/empty.ods", kind: "text" };
     expect(resolveFilePanel({ file: empty, candidates, associations: {} }).panel?.id).toBe(
       "builtin:source",
     );

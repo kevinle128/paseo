@@ -8,6 +8,7 @@ import { fontPreviewPanel } from "../preview/font/definition";
 import { mermaidPreviewPanel } from "../preview/mermaid/definition";
 import { docxPreviewPanel } from "../preview/docx/definition";
 import { odpPreviewPanel } from "../preview/odp/definition";
+import { odsPreviewPanel } from "../preview/ods/definition";
 import { odtPreviewPanel } from "../preview/odt/definition";
 import { epubPreviewPanel } from "../preview/epub/definition";
 import { pdfPreviewPanel } from "../preview/pdf/definition";
@@ -28,6 +29,7 @@ const BUILTIN_PRESENTATION = {
   "builtin:pdf": pdfPreviewPanel.presentation,
   "builtin:docx": docxPreviewPanel.presentation,
   "builtin:odt": odtPreviewPanel.presentation,
+  "builtin:ods": odsPreviewPanel.presentation,
   "builtin:pptx": pptxPreviewPanel.presentation,
   "builtin:odp": odpPreviewPanel.presentation,
   "builtin:xlsx": xlsxPreviewPanel.presentation,

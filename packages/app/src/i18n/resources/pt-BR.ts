@@ -2533,6 +2533,7 @@ export const ptBR: TranslationResources = {
           odt: "Texto OpenDocument",
           epub: "EPUB",
           pptx: "PowerPoint",
+          ods: "Planilha OpenDocument",
           odp: "Apresentação OpenDocument",
           xlsx: "Excel",
           audio: "Áudio",
@@ -2738,6 +2739,11 @@ export const ptBR: TranslationResources = {
           odfPageCount: "Este documento não tem páginas ou tem páginas demais para visualizar",
           officeDecryptionLimit:
             "Este documento exige trabalho demais para ser descriptografado na visualização",
+          odsSheetCount:
+            "Esta pasta de trabalho não tem planilhas ou tem planilhas demais para a visualização",
+          odsCellTooLarge: "Uma célula da planilha é grande demais para a visualização",
+          odsTooMuchText: "Esta planilha tem texto demais para a visualização",
+          sheetUnavailable: "Esta planilha não está disponível",
           imageLoadFailed: "Não foi possível carregar a imagem",
           imageDecodingUnavailable: "A decodificação de imagens não está disponível",
           imageTooLarge:
@@ -2848,6 +2854,19 @@ export const ptBR: TranslationResources = {
           anotherCopy: "Outra cópia está em andamento.",
           copyFailed: "Não foi possível copiar o arquivo",
           firstMegabyte: "Visualização limitada ao primeiro 1 MB de um arquivo de {{size}}.",
+        },
+        sheet: {
+          previous: "Planilha anterior",
+          next: "Próxima planilha",
+          picker: "Planilha",
+          name: "Planilha {{number}}",
+          position: "Planilha {{page}} de {{total}}",
+          notice: "Somente valores das células. Gráficos, imagens e formatação não são exibidos.",
+          noticeLimited:
+            "Somente valores das células. Gráficos, imagens e formatação não são exibidos. Limitado a 500 linhas e 50 colunas.",
+          empty: "Esta planilha está vazia.",
+          valuesBeyond: "Esta planilha tem valores além das colunas da visualização.",
+          copyPreparing: "Preparando esta planilha para copiar. Copie novamente em instantes.",
         },
         table: {
           rows: "{{formatted}} linhas",

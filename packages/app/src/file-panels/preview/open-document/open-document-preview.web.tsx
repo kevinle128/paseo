@@ -1,11 +1,16 @@
 import { useFileBytes, type PluginFile } from "@getpaseo/plugin/client";
 import { useCallback, useMemo, useState } from "react";
+import { useWorkspaceDirectory } from "@/stores/session-store-hooks";
 import { FilePanelLoading } from "../../loading";
+import type { BuiltinFilePanelProps } from "../../panels";
 import { PreviewDownloadButton } from "../download-button";
+import { PreviewPositionKey, previewPositionKey } from "../large-text/position-memory";
+import { previewByteLimit } from "../limits";
 import { bytesKey } from "../office/bytes-key";
 import { PreviewFailureView } from "../preview-chrome";
 import { previewDownloadFailure, previewFailure } from "../preview-failure";
 import { usePreviewReadCap } from "../read-cap";
+import { useFilePreviewDownload } from "../use-file-preview-download";
 import type { OpenDocumentKind } from "./open-document";
 import { OpenDocumentViewer } from "./open-document-viewer.web";
 
@@ -52,6 +57,42 @@ export function OpenDocumentPreview({
       onRetry={retry}
       onDownload={onDownload}
     />
+  );
+}
+
+/**
+ * The built-in panel of every OpenDocument kind: the download action, the position key that the
+ * table of a spreadsheet saves its scroll under, and the shared panel body for the kind.
+ */
+export function OpenDocumentFilePanel({
+  kind,
+  file,
+  host,
+  workspaceId,
+  params,
+}: BuiltinFilePanelProps & { kind: OpenDocumentKind }) {
+  const workspaceRoot = useWorkspaceDirectory(host.id, workspaceId) ?? "";
+  const download = useFilePreviewDownload({
+    serverId: host.id,
+    workspaceId,
+    workspaceRoot,
+    path: params.path,
+    fileName: file.name,
+  });
+  const positionKey = useMemo(
+    () => previewPositionKey(host.id, workspaceId, params.path),
+    [host.id, workspaceId, params.path],
+  );
+  return (
+    <PreviewPositionKey.Provider value={positionKey}>
+      <OpenDocumentPreview
+        file={file}
+        hostId={host.id}
+        kind={kind}
+        cap={previewByteLimit(kind) ?? Infinity}
+        onDownload={download}
+      />
+    </PreviewPositionKey.Provider>
   );
 }
 

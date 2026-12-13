@@ -2551,6 +2551,7 @@ export const es: TranslationResources = {
           odt: "Texto OpenDocument",
           epub: "EPUB",
           pptx: "PowerPoint",
+          ods: "Hoja de cálculo OpenDocument",
           odp: "Presentación OpenDocument",
           xlsx: "Excel",
           audio: "Audio",
@@ -2759,6 +2760,11 @@ export const es: TranslationResources = {
             "Este documento no tiene páginas o tiene demasiadas para mostrar una vista previa",
           officeDecryptionLimit:
             "Este documento requiere demasiado trabajo para descifrarse en la vista previa",
+          odsSheetCount: "Este libro no tiene hojas o tiene demasiadas hojas para la vista previa",
+          odsCellTooLarge:
+            "Una celda de la hoja de cálculo es demasiado grande para la vista previa",
+          odsTooMuchText: "Esta hoja de cálculo tiene demasiado texto para la vista previa",
+          sheetUnavailable: "Esta hoja no está disponible",
           imageLoadFailed: "No se puede cargar la imagen",
           imageDecodingUnavailable: "La decodificación de imágenes no está disponible",
           imageTooLarge:
@@ -2871,6 +2877,19 @@ export const es: TranslationResources = {
           anotherCopy: "Ya hay otra copia en curso.",
           copyFailed: "No se pudo copiar el archivo",
           firstMegabyte: "Vista previa limitada al primer 1 MB de un archivo de {{size}}.",
+        },
+        sheet: {
+          previous: "Hoja anterior",
+          next: "Hoja siguiente",
+          picker: "Hoja",
+          name: "Hoja {{number}}",
+          position: "Hoja {{page}} de {{total}}",
+          notice: "Solo valores de celdas. No se muestran gráficos, imágenes ni formato.",
+          noticeLimited:
+            "Solo valores de celdas. No se muestran gráficos, imágenes ni formato. Limitado a 500 filas y 50 columnas.",
+          empty: "Esta hoja está vacía.",
+          valuesBeyond: "Esta hoja tiene valores más allá de las columnas de la vista previa.",
+          copyPreparing: "Preparando esta hoja para copiarla. Vuelve a copiar en un momento.",
         },
         table: {
           rows: "{{formatted}} filas",

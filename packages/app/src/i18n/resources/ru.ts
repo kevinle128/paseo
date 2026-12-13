@@ -2533,6 +2533,7 @@ export const ru: TranslationResources = {
           odt: "Текст OpenDocument",
           epub: "EPUB",
           pptx: "PowerPoint",
+          ods: "Электронная таблица OpenDocument",
           odp: "Презентация OpenDocument",
           xlsx: "Excel",
           audio: "Аудио",
@@ -2747,6 +2748,10 @@ export const ru: TranslationResources = {
           odfPageCount: "В документе нет страниц или их слишком много для предпросмотра",
           officeDecryptionLimit:
             "Для расшифровки этого документа в предпросмотре требуется слишком много вычислений",
+          odsSheetCount: "В этой книге нет листов или их слишком много для предпросмотра",
+          odsCellTooLarge: "Ячейка таблицы слишком велика для предпросмотра",
+          odsTooMuchText: "В этой таблице слишком много текста для предпросмотра",
+          sheetUnavailable: "Этот лист недоступен",
           imageLoadFailed: "Не удалось загрузить изображение",
           imageDecodingUnavailable: "Декодирование изображений недоступно",
           imageTooLarge:
@@ -2867,6 +2872,19 @@ export const ru: TranslationResources = {
           anotherCopy: "Другое копирование уже выполняется.",
           copyFailed: "Не удалось скопировать файл",
           firstMegabyte: "Предпросмотр ограничен первым 1 МБ файла размером {{size}}.",
+        },
+        sheet: {
+          previous: "Предыдущий лист",
+          next: "Следующий лист",
+          picker: "Лист",
+          name: "Лист {{number}}",
+          position: "Лист {{page}} из {{total}}",
+          notice: "Только значения ячеек. Диаграммы, изображения и форматирование не показываются.",
+          noticeLimited:
+            "Только значения ячеек. Диаграммы, изображения и форматирование не показываются. Показано не более 500 строк и 50 столбцов.",
+          empty: "Этот лист пуст.",
+          valuesBeyond: "На этом листе есть значения за пределами столбцов предпросмотра.",
+          copyPreparing: "Лист готовится к копированию. Повторите копирование через мгновение.",
         },
         table: {
           rows: "Строк: {{formatted}}",
