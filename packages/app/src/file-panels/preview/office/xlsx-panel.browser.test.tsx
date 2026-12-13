@@ -175,7 +175,7 @@ describe("Excel panel", () => {
     await act(async () => grid("Summary")?.focus());
     await userEvent.keyboard("{ArrowDown}{ArrowDown}");
     await vi.waitFor(() =>
-      expect(grid("Summary")?.getAttribute("aria-activedescendant")).toBe("office-cell-2-0"),
+      expect(grid("Summary")?.getAttribute("aria-activedescendant")).toMatch(/-office-cell-2-0$/),
     );
 
     try {
@@ -189,7 +189,7 @@ describe("Excel panel", () => {
       expect(canvas?.width ?? 0).toBeGreaterThan(0);
       // The selection survives, and the grid can still ask its engine for cells: a restart closes the
       // engine it replaces, so a frame asked for at once would fail and show "could not be drawn".
-      expect(grid("Summary")?.getAttribute("aria-activedescendant")).toBe("office-cell-2-0");
+      expect(grid("Summary")?.getAttribute("aria-activedescendant")).toMatch(/-office-cell-2-0$/);
       await act(async () => {
         const scroller = grid("Summary");
         if (scroller) scroller.scrollTop = 300;

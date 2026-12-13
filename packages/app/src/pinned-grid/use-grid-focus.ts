@@ -49,6 +49,10 @@ const ENTER_OWNING_CONTROL_SELECTOR = [
   '[role="grid"]',
 ].join(",");
 
+// The global arrow selector skips `contenteditable="false"`, but the read-only source view renders
+// that way and still scrolls with the arrows, so the grid keeps every contenteditable element.
+const GRID_ARROW_OWNING_CONTROL_SELECTOR = `${ARROW_OWNING_CONTROL_SELECTOR},[contenteditable]`;
+
 const COMPOSER_SELECTOR = "[data-testid='message-input-root']";
 const TERMINAL_SELECTOR = "[data-testid='terminal-surface'], .xterm";
 
@@ -65,7 +69,8 @@ function isKeyFreeForGridNavigation(key: "arrow" | "enter"): boolean {
   if (!isWeb || typeof document === "undefined") {
     return false;
   }
-  const selector = key === "arrow" ? ARROW_OWNING_CONTROL_SELECTOR : ENTER_OWNING_CONTROL_SELECTOR;
+  const selector =
+    key === "arrow" ? GRID_ARROW_OWNING_CONTROL_SELECTOR : ENTER_OWNING_CONTROL_SELECTOR;
   const active = document.activeElement;
   return !(active instanceof Element) || !active.closest(selector);
 }

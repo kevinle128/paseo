@@ -59,9 +59,9 @@ async function clickAt(page: Page, point: { x: number; y: number }): Promise<voi
   await page.mouse.up();
 }
 
-/** The row and column of an `office-cell-<row>-<col>` id. */
+/** The row and column of a `<grid>-office-cell-<row>-<col>` id. */
 function cellOf(id: string | null): { row: number; col: number } {
-  const match = /^office-cell-(\d+)-(\d+)$/.exec(id ?? "");
+  const match = /-office-cell-(\d+)-(\d+)$/.exec(id ?? "");
   if (!match) throw new Error(`Not a cell id: ${id}`);
   return { row: Number(match[1]), col: Number(match[2]) };
 }
@@ -322,12 +322,12 @@ test.describe("Excel file preview", () => {
     await clickAt(page, await canvasPoint(page, { x: 132, y: 50 }));
     await expect(
       filePane(page).locator(
-        '[role="grid"][aria-label="Budget"]:is([aria-activedescendant="office-cell-1-1"], [aria-activedescendant="office-cell-1-2"])',
+        '[role="grid"][aria-label="Budget"]:is([aria-activedescendant$="-office-cell-1-1"], [aria-activedescendant$="-office-cell-1-2"])',
       ),
     ).toBeVisible();
     await page.keyboard.press("ArrowDown");
 
-    await expect(grid).toHaveAttribute("aria-activedescendant", "office-cell-2-2");
+    await expect(grid).toHaveAttribute("aria-activedescendant", /-office-cell-2-2$/);
   });
 
   test("ArrowDown stays in the visible grid after following a link to a merged cell", async ({
@@ -346,20 +346,20 @@ test.describe("Excel file preview", () => {
     // C1 begins after the row header and the visible part of the merge (column B).
     const link = await canvasPoint(page, { x: 132, y: 30 });
     await clickAt(page, { x: link.x, y: link.y + 20 });
-    await expect(grid).toHaveAttribute("aria-activedescendant", "office-cell-1-2");
+    await expect(grid).toHaveAttribute("aria-activedescendant", /-office-cell-1-2$/);
     await clickAt(page, link);
     // Allow either visible address of the merged cell or its stored anchor before testing the move.
     await expect(
       filePane(page).locator(
-        '[role="grid"]:is([aria-activedescendant="office-cell-0-0"], [aria-activedescendant="office-cell-0-1"])',
+        '[role="grid"]:is([aria-activedescendant$="-office-cell-0-0"], [aria-activedescendant$="-office-cell-0-1"])',
       ),
     ).toBeVisible();
     await page.keyboard.press("ArrowDown");
 
     await expect(
-      filePane(page).locator('[role="grid"][aria-activedescendant^="office-cell-1-"]'),
+      filePane(page).locator('[role="grid"][aria-activedescendant*="-office-cell-1-"]'),
     ).toBeVisible();
-    expect(await grid.getAttribute("aria-activedescendant")).toBe("office-cell-1-1");
+    expect(await grid.getAttribute("aria-activedescendant")).toMatch(/-office-cell-1-1$/);
   });
 
   test("another sheet opens after a sheet switch times out", async ({ page, withWorkspace }) => {
@@ -402,7 +402,7 @@ test.describe("Excel file preview", () => {
     await page.keyboard.press("Control+ArrowRight");
     await page.keyboard.press("Shift+ArrowUp");
     await page.keyboard.press("Shift+ArrowLeft");
-    await expect(grid).toHaveAttribute("aria-activedescendant", "office-cell-198-2");
+    await expect(grid).toHaveAttribute("aria-activedescendant", /-office-cell-198-2$/);
     const scrollTop = () => grid.evaluate((element) => element.scrollTop);
     const scrollLeft = () => grid.evaluate((element) => element.scrollLeft);
     const selectedLeft = await scrollLeft();
@@ -423,12 +423,12 @@ test.describe("Excel file preview", () => {
       .waitFor({ state: "attached", timeout: 60_000 });
     await expect.poll(scrollTop).toBeGreaterThan(1000);
     expect({ left: await scrollLeft(), top: await scrollTop() }).toEqual(before);
-    await expect(grid).toHaveAttribute("aria-activedescendant", "office-cell-198-2");
+    await expect(grid).toHaveAttribute("aria-activedescendant", /-office-cell-198-2$/);
 
     await pane.getByRole("tab", { name: "Forecast", exact: true }).click();
     await expect(pane.getByRole("grid", { name: "Forecast", exact: true })).toHaveAttribute(
       "aria-activedescendant",
-      "office-cell-0-0",
+      /-office-cell-0-0$/,
     );
   });
 });

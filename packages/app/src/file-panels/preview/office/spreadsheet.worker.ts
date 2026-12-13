@@ -177,12 +177,14 @@ serveWorker<SheetMethods>(globalThis as unknown as WorkerScope, {
   },
   cells: (input) => {
     const cells = read(required(), input.sheet, input.range);
+    // A failed read is not a range of blank cells: the screen-reader grid would announce them empty.
+    if (!cells) throw new Error("The cells could not be read");
     const range = input.range;
 
     return Array.from({ length: range.bottom - range.top + 1 }, (_, row) =>
       Array.from(
         { length: range.right - range.left + 1 },
-        (_, col) => cells?.[row]?.[col]?.displayText ?? "",
+        (_, col) => cells[row]?.[col]?.displayText ?? "",
       ),
     );
   },

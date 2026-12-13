@@ -11,8 +11,9 @@ import {
   parseHyperlinkLocation,
   type Selection,
   type CellAddr,
+  type CellRange,
 } from "@betteroffice/xlsx/headless";
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -231,6 +232,7 @@ export function Spreadsheet(props: SpreadsheetProps) {
           const tab = opened.tabs.find((tab) => tab.name.toLowerCase() === name.toLowerCase());
           if (tab) show(tab.index, cell);
         }}
+        onEngineStopped={() => onError(new PreviewError("engineStopped"))}
       />
       <View style={styles.strip}>
         <div
@@ -316,6 +318,8 @@ function SpreadsheetGrid(props: {
   selectedRef: RefObject<{ sheet: number; selection: Selection } | undefined>;
   openUrl: (url: string) => void | Promise<void>;
   onNavigate: (sheet: string, cell: CellAddr) => void;
+  /** The worker stopped, so no frame can be drawn until the workbook opens again. */
+  onEngineStopped: () => void;
 }) {
   const { layout, engine, initialCell, initialSelection, selectedRef, scroller } = props;
   const { t } = useTranslation();
@@ -329,6 +333,9 @@ function SpreadsheetGrid(props: {
   // The installed pointer listener calls the latest handler without restarting the canvas engine.
   const onNavigate = useStableEvent(props.onNavigate);
   const openUrl = useStableEvent(props.openUrl);
+  const onEngineStopped = useStableEvent(props.onEngineStopped);
+  // Two previews in a pinned grid show the same cells, so each grid scopes its cell ids.
+  const cellIdPrefix = useId();
   // Own canvas painting, worker requests, resize observation, and native scroll, keyboard, and pointer listeners for this sheet.
   useEffect(() => {
     const root = scroller.current;
@@ -375,7 +382,24 @@ function SpreadsheetGrid(props: {
     let reachY = 0;
     let readController: AbortController | undefined;
     let revealController: AbortController | undefined;
-    const range = () => coverMerges(normalizeRange(selection), layout.merges);
+    // Covering merges can sweep every merge on the sheet, so each selection is covered once, not on
+    // every repaint.
+    let covered: { selection: Selection; range: CellRange; active: CellRange } | undefined;
+    const cover = () => {
+      if (covered?.selection !== selection) {
+        const anchor = selection.anchor;
+        covered = {
+          selection,
+          range: coverMerges(normalizeRange(selection), layout.merges),
+          active: coverMerges(
+            { top: anchor.row, left: anchor.col, bottom: anchor.row, right: anchor.col },
+            layout.merges,
+          ),
+        };
+      }
+      return covered;
+    };
+    const range = () => cover().range;
     const at = (cell: { row: number; col: number }) =>
       selectCell(cell, layout.merges, layout.hidden);
     const extend = (from: Selection, cell: CellAddr) => extendSelection(from, cell, layout.merges);
@@ -468,6 +492,14 @@ function SpreadsheetGrid(props: {
           })
           .catch((cause: unknown) => {
             if (!(cause instanceof SupersededError) && !controller.signal.aborted) {
+              // A frame that timed out leaves a stalled worker running, and once it is stopped every
+              // later frame fails too, so the preview ends in the panel's failure view. A worker a
+              // sheet switch closed reopens through the switch instead.
+              if (cause instanceof PreviewError && cause.code === "timeout") {
+                engine.close();
+                onEngineStopped();
+                return;
+              }
               if (requested === key) requested = "";
               setNotice("drawFailed");
             }
@@ -495,19 +527,9 @@ function SpreadsheetGrid(props: {
           y: painted.frame.viewport.y - drawn.y,
         });
       if (!grid) return;
-      const anchor = selection.anchor;
-      paintSelection(context, {
-        grid,
-        ratio,
-        headers,
-        ...size,
-        range: range(),
-        active: coverMerges(
-          { top: anchor.row, left: anchor.col, bottom: anchor.row, right: anchor.col },
-          layout.merges,
-        ),
-      });
-      paintHeaders(context, { grid, ratio, headers, width, height, selected: range() });
+      const { range: selected, active } = cover();
+      paintSelection(context, { grid, ratio, headers, ...size, range: selected, active });
+      paintHeaders(context, { grid, ratio, headers, width, height, selected });
       if (resizing) {
         const edge = resizing.edge + resizing.delta;
         context.save();
@@ -551,7 +573,11 @@ function SpreadsheetGrid(props: {
               ),
             );
         })
-        .catch(() => undefined);
+        .catch((cause: unknown) => {
+          // Cells left from an earlier read would be announced at the wrong place, and blank ones as
+          // empty, so the reader grid shows nothing until a read succeeds.
+          if (!(cause instanceof SupersededError) && !controller.signal.aborted) setReader([]);
+        });
     };
     const select = (next: Selection) => {
       // A newer selection replaces any jump still waiting for its cell position.
@@ -616,6 +642,13 @@ function SpreadsheetGrid(props: {
       );
       return cell ? { cell, x, y } : undefined;
     };
+    // `hit` clamps a captured pointer to the edge cell, so a release over a scrollbar or outside the
+    // grid must not count as a click on that cell.
+    const insideCells = ({ x, y }: { x: number; y: number }) =>
+      x >= 0 &&
+      y >= 0 &&
+      x < root.clientWidth - headers.width &&
+      y < root.clientHeight - headers.height;
     const resizeHit = (event: PointerEvent) => {
       if (!grid || resizingPending) return;
       const rect = target.getBoundingClientRect();
@@ -746,6 +779,7 @@ function SpreadsheetGrid(props: {
       pressed = undefined;
       const found = hit(event);
       if (!found || !start || found.cell.row !== start.row || found.cell.col !== start.col) return;
+      if (!insideCells(found)) return;
       const merge = layout.merges.find((item) => contains(item, found.cell));
       const cell = merge ? { row: merge.top, col: merge.left } : found.cell;
       const list = painted?.frame;
@@ -857,6 +891,10 @@ function SpreadsheetGrid(props: {
     if (initialCell) {
       selection = at(initialCell);
       reveal();
+      // A link to another sheet was followed from the grid that just unmounted, which drops focus to
+      // the body. A switch from the tab strip keeps focus on its tab and is left alone.
+      if (document.activeElement === null || document.activeElement === document.body)
+        root.focus({ preventScroll: true });
     }
     read();
     schedule();
@@ -877,7 +915,17 @@ function SpreadsheetGrid(props: {
       root.removeEventListener("lostpointercapture", cancel);
       root.removeEventListener("pointerleave", leave);
     };
-  }, [engine, layout, initialCell, initialSelection, selectedRef, scroller, onNavigate, openUrl]);
+  }, [
+    engine,
+    layout,
+    initialCell,
+    initialSelection,
+    selectedRef,
+    scroller,
+    onNavigate,
+    openUrl,
+    onEngineStopped,
+  ]);
   return (
     <div style={gridFrameStyle}>
       <div
@@ -893,7 +941,7 @@ function SpreadsheetGrid(props: {
         aria-multiselectable="true"
         aria-rowcount={lastCell.row + 1}
         aria-colcount={lastCell.col + 1}
-        aria-activedescendant={`office-cell-${active.row}-${active.col}`}
+        aria-activedescendant={`${cellIdPrefix}-office-cell-${active.row}-${active.col}`}
         style={gridStyle}
       >
         <div ref={spacer} aria-hidden="true" style={spacerStyle} />
@@ -911,7 +959,7 @@ function SpreadsheetGrid(props: {
                   <span
                     key={cell.col}
                     role="gridcell"
-                    id={`office-cell-${cell.row}-${cell.col}`}
+                    id={`${cellIdPrefix}-office-cell-${cell.row}-${cell.col}`}
                     aria-colindex={cell.col + 1}
                     aria-label={`${columnName(cell.col)}${cell.row + 1}`}
                   >
