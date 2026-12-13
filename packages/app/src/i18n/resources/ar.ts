@@ -2505,6 +2505,9 @@ export const ar: TranslationResources = {
       noPreview: "لا تتوفر معاينة",
       binaryPreviewUnavailable: "المعاينة الثنائية غير متاحة",
       tooLargeToDisplay: "هذا الملف كبير جدًا بحيث لا يمكن عرضه",
+      largeText: {
+        updateHost: "حدّث المضيف لمعاينة الملفات النصية التي يزيد حجمها على {{size}}.",
+      },
       documentUnsupported: "لا يمكن عرض ملفات {{type}} على هذا الجهاز",
       failedToLoad: "فشل تحميل الملف",
       notFound: "الملف غير موجود",
@@ -2582,6 +2585,9 @@ export const ar: TranslationResources = {
           textTooManyRows: "تدعم معاينات النص حتى 5 ملايين صف.",
           tableUnavailable: "هذا الجدول غير متاح.",
           databaseTooManyTables: "معاينات قواعد البيانات محدودة بـ 100 جدول.",
+          textNotUtf8: "هذا الملف ليس نص UTF-8. افتحه في تطبيق آخر لعرض محتواه.",
+          textFileChanged: "تغيّر الملف أثناء التحميل. حاول مرة أخرى.",
+          textCopyBeforeLoaded: "انتظر حتى يكتمل تحميل الملف قبل النسخ.",
           fontDamaged: "الخط تالف أو غير مدعوم",
           diagramRenderFailed: "تعذر عرض المخطط. المصدر يعرض النص.",
           diagramTooLong: "هذا المخطط طويل جدًا للعرض. المصدر يعرض النص.",
@@ -2681,6 +2687,12 @@ export const ar: TranslationResources = {
           pages_few: "الصفحات: {{count}}",
           pages_many: "الصفحات: {{count}}",
           pages_other: "الصفحات: {{count}}",
+        },
+        largeText: {
+          readyToCopy: "الملف جاهز للنسخ. اضغط على نسخ مرة أخرى.",
+          anotherCopy: "هناك عملية نسخ أخرى قيد التنفيذ.",
+          copyFailed: "تعذّر نسخ الملف",
+          firstMegabyte: "المعاينة مقتصرة على أول 1 ميغابايت من ملف حجمه {{size}}.",
         },
         table: {
           rows: "الصفوف: {{formatted}}",

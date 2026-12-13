@@ -355,27 +355,35 @@ test.describe("CodeMirror workspace file editing", () => {
     }
   });
 
-  test("refuses a file above the display budget and keeps its tab recoverable", async ({
+  test("opens a file above the display budget in the windowed viewer and keeps its tab recoverable", async ({
     page,
   }) => {
+    test.setTimeout(240_000);
     const session = await seedMockAgentWorkspace({
       repoPrefix: "file-source-unsupported-",
       title: "Unsupported large source",
       initialPrompt: "Generate a title and a git branch name. Return JSON only.",
     });
-    await writeFile(path.join(session.cwd, "too-large.txt"), "x".repeat(51 * 1024 * 1024), "utf8");
+    await writeFile(
+      path.join(session.cwd, "too-large.txt"),
+      `${"x".repeat(127)}\n`.repeat((65 * 1024 * 1024) / 128),
+      "utf8",
+    );
+    const firstRow = () =>
+      page
+        .getByTestId("workspace-file-pane")
+        .filter({ visible: true })
+        .locator('[data-preview-row="0"]');
 
     try {
       await openAgentRoute(page, session);
       await openWorkspaceFile(page, "too-large.txt");
-      await expect(page.getByTestId("file-source-too-large")).toContainText(
-        "This file is too large to display",
-      );
+      await expect(firstRow()).toBeVisible({ timeout: 120_000 });
 
       await page.getByTestId(`workspace-tab-agent_${session.agentId}`).first().click();
       await expect(page.getByTestId("message-input-root")).toBeVisible();
       await page.getByTestId("workspace-tab-file_too-large.txt").first().click();
-      await expect(page.getByTestId("file-source-too-large")).toBeVisible();
+      await expect(firstRow()).toBeVisible({ timeout: 120_000 });
     } finally {
       await session.cleanup();
     }

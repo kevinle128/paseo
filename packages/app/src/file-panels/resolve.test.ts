@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sourceFilePanel } from "./catalog";
+import { panelFileKind } from "./choice/legacy-text";
+import { tablePreviewPanel } from "./preview/delimited/definition";
 import { docxPreviewPanel } from "./preview/docx/definition";
 import { odtPreviewPanel } from "./preview/odt/definition";
 import { resolveFilePanel, type FilePanelCandidate, type FilePanelFile } from "./resolve";
@@ -218,5 +220,27 @@ describe("OpenDocument text files", () => {
     expect(resolveFilePanel({ file: empty, candidates, associations: {} }).panel?.id).toBe(
       "builtin:source",
     );
+  });
+});
+
+describe("legacy text files", () => {
+  it("a plugin that claims csv stays a candidate for a remapped binary csv", () => {
+    const plugin: FilePanelCandidate = {
+      id: "plugin:sheets/csv",
+      builtin: false,
+      files: { extensions: ["csv"] },
+    };
+    const kind = panelFileKind({ kind: "binary", mimeType: "application/octet-stream" }, "a.csv");
+
+    const resolution = resolveFilePanel({
+      file: { path: "a.csv", kind },
+      candidates: [tablePreviewPanel.catalog, sourceFilePanel, plugin],
+      associations: {},
+    });
+
+    expect(resolution.candidates.map((candidate) => candidate.id)).toEqual([
+      "builtin:table",
+      plugin.id,
+    ]);
   });
 });

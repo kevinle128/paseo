@@ -2535,6 +2535,9 @@ export const ko: TranslationResources = {
       noPreview: "사용 가능한 미리보기가 없습니다",
       binaryPreviewUnavailable: "바이너리 미리보기를 사용할 수 없습니다",
       tooLargeToDisplay: "이 파일은 너무 커서 표시할 수 없습니다",
+      largeText: {
+        updateHost: "{{size}}보다 큰 텍스트 파일을 미리 보려면 호스트를 업데이트하세요.",
+      },
       documentUnsupported: "{{type}} 파일은 이 기기에서 표시할 수 없습니다",
       failedToLoad: "파일을 불러오지 못했습니다",
       notFound: "파일을 찾을 수 없습니다",
@@ -2605,6 +2608,9 @@ export const ko: TranslationResources = {
           textTooManyRows: "텍스트 미리보기는 최대 500만 행까지 지원합니다.",
           tableUnavailable: "이 테이블을 사용할 수 없습니다.",
           databaseTooManyTables: "데이터베이스 미리보기는 테이블 100개까지만 지원합니다.",
+          textNotUtf8: "이 파일은 UTF-8 텍스트가 아닙니다. 다른 앱에서 열어 내용을 확인하세요.",
+          textFileChanged: "불러오는 중에 파일이 변경되었습니다. 다시 시도하세요.",
+          textCopyBeforeLoaded: "복사하기 전에 파일 불러오기가 끝날 때까지 기다리세요.",
           fontDamaged: "글꼴이 손상되었거나 지원되지 않습니다",
           diagramRenderFailed:
             "다이어그램을 렌더링할 수 없습니다. 소스에서 텍스트를 확인할 수 있습니다.",
@@ -2702,6 +2708,12 @@ export const ko: TranslationResources = {
           pages: "{{count}}페이지",
           pages_one: "{{count}}페이지",
           pages_other: "{{count}}페이지",
+        },
+        largeText: {
+          readyToCopy: "파일을 복사할 준비가 되었습니다. 복사를 다시 누르세요.",
+          anotherCopy: "다른 복사가 진행 중입니다.",
+          copyFailed: "파일을 복사할 수 없습니다",
+          firstMegabyte: "{{size}} 파일 중 처음 1 MB만 미리 봅니다.",
         },
         table: {
           rows: "{{formatted}}행",

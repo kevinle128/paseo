@@ -2532,6 +2532,10 @@ export const ja: TranslationResources = {
       noPreview: "プレビューが利用できません",
       binaryPreviewUnavailable: "バイナリプレビューが利用できません",
       tooLargeToDisplay: "このファイルは大きすぎて表示できません",
+      largeText: {
+        updateHost:
+          "{{size}} を超えるテキストファイルをプレビューするには、ホストを更新してください。",
+      },
       documentUnsupported: "{{type}} ファイルはこのデバイスでは表示できません",
       failedToLoad: "ファイルの読み込みに失敗しました",
       notFound: "ファイルが見つかりません",
@@ -2603,6 +2607,10 @@ export const ja: TranslationResources = {
           textTooManyRows: "テキストプレビューは最大 500 万行までです。",
           tableUnavailable: "このテーブルは利用できません。",
           databaseTooManyTables: "データベースのプレビューは 100 テーブルまでです。",
+          textNotUtf8:
+            "このファイルは UTF-8 テキストではありません。別のアプリで開いて内容を確認してください。",
+          textFileChanged: "読み込み中にファイルが変更されました。もう一度お試しください。",
+          textCopyBeforeLoaded: "コピーする前にファイルの読み込みが完了するまでお待ちください。",
           fontDamaged: "フォントが破損しているか、対応していません",
           diagramRenderFailed: "図を表示できませんでした。ソースでテキストを確認できます。",
           diagramTooLong: "この図は長すぎて表示できません。ソースでテキストを確認できます。",
@@ -2703,6 +2711,12 @@ export const ja: TranslationResources = {
           pages: "{{count}} ページ",
           pages_one: "{{count}} ページ",
           pages_other: "{{count}} ページ",
+        },
+        largeText: {
+          readyToCopy: "ファイルをコピーできます。もう一度コピーを押してください。",
+          anotherCopy: "別のコピーが進行中です。",
+          copyFailed: "ファイルをコピーできませんでした",
+          firstMegabyte: "{{size}} のファイルのうち、先頭 1 MB のみプレビューしています。",
         },
         table: {
           rows: "{{formatted}} 行",

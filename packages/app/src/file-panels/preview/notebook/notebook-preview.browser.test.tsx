@@ -7,6 +7,7 @@ import { commands } from "vitest/browser";
 import type { ToastApi } from "@/components/toast-host";
 import { ToastApiProvider } from "@/contexts/toast-context";
 import type { RecordedRequests } from "../../../../test-stubs/browser-request-recording";
+import { sourceFileBudgets } from "@/constants/resource-budget";
 import { i18n } from "@/i18n/i18next";
 import { formatFileSize } from "@/utils/format-file-size";
 import { BuiltinFilePanelView } from "../../builtin";
@@ -276,7 +277,9 @@ it("caps the read with Load anyway and never shows the too-large view again afte
     observer.disconnect();
   }
   expect(sawTooLarge).toBe(false);
-  expect(session.reads.at(-1)?.maxBytes).toBe(Infinity);
+  // Load anyway lifts the notebook's 8 MiB cap up to the text panel's whole-read limit; a file
+  // past that limit opens in the windowed viewer instead of the Preview.
+  expect(session.reads.at(-1)?.maxBytes).toBe(sourceFileBudgets.plain);
 });
 
 it("offers Download when the read fails", async () => {

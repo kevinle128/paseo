@@ -5,6 +5,7 @@ import {
   parseDelimitedPreview,
   type ParsedDelimiter,
 } from "../delimited/delimited";
+import { createLegacyTextEncodingDetector, type LegacyTextEncoding } from "../legacy-text-encoding";
 import { LARGE_TEXT_MAX_BYTES } from "../limits";
 import { PreviewError, previewFailure } from "../preview-failure";
 import {
@@ -22,6 +23,11 @@ let size = 0;
 let delimiter: ParsedDelimiter | null = null;
 let complete = false;
 let columns = 1;
+// Row and field boundary bytes (\n, \r, \t, ",", ";", '"') never occur inside a GB18030 or CP949
+// character (trail bytes are 0x30-0x39 or 0x40-0xFE), so each page decodes alone.
+let encoding: "utf-8" | LegacyTextEncoding = "utf-8";
+// Sent or asked for so far; they are sent again when more bytes change the encoding.
+const wantedPages = new Set<number>();
 const MAX_RECORD_BYTES = 1024 * 1024;
 function reply(value: TextPreviewResult) {
   self.postMessage(value, { transfer: [] });
@@ -43,7 +49,7 @@ function set(index: number, value: number) {
   offsets[index >>> 16] ??= new Float64Array(65536);
   offsets[index >>> 16]![index & 65535] = value;
 }
-async function read(start: number, end: number) {
+async function read(start: number, end: number, as = encoding) {
   let low = 0;
   let high = chunks.length;
   while (low + 1 < high) {
@@ -59,16 +65,19 @@ async function read(start: number, end: number) {
   }
   const bytes = await new Blob(parts).arrayBuffer();
   try {
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: start > 0 }).decode(bytes);
+    return new TextDecoder(as, { fatal: true, ignoreBOM: start > 0 }).decode(bytes);
   } catch {
-    throw new PreviewError("readFailed");
+    throw new PreviewError("textNotUtf8");
   }
 }
 async function page(index: number) {
   const start = index * PREVIEW_PAGE_ROWS;
   const end = Math.min(entries - 1, start + PREVIEW_PAGE_ROWS);
   if (start >= end) return;
-  const text = await read(at(start), at(end));
+  wantedPages.add(index);
+  const as = encoding;
+  const text = await read(at(start), at(end), as);
+  if (as !== encoding) return page(index);
   const rows = delimiter
     ? parseDelimitedPreview(text, delimiter, {
         maxRows: PREVIEW_PAGE_ROWS,
@@ -83,15 +92,75 @@ async function page(index: number) {
         .map((line) => [line]);
   reply({ type: "page", index, rows });
 }
+type Bytes = Uint8Array<ArrayBuffer>;
+// The window reads the file by range and pushes each range as a `chunk`. The stream asks for one
+// range at a time, so the window never reads ahead of the worker.
+let feed: {
+  controller: ReadableStreamDefaultController<Bytes>;
+  delivered: (() => void) | null;
+} | null = null;
+function incoming(): ReadableStream<Bytes> {
+  return new ReadableStream<Bytes>({
+    start(controller) {
+      feed = { controller, delivered: null };
+    },
+    pull() {
+      reply({ type: "pull" });
+      return new Promise<void>((resolve) => {
+        if (feed) feed.delivered = resolve;
+      });
+    },
+  });
+}
+/**
+ * Hands one message of the window to the stream and releases the pending `pull`. The window can
+ * answer a `pull` that was sent before the stream failed or ended; enqueueing on a closed stream
+ * throws a TypeError whose text would replace the real failure, so such a message is dropped.
+ */
+function deliver(action: (controller: ReadableStreamDefaultController<Bytes>) => void) {
+  if (!feed) return;
+  const { controller, delivered } = feed;
+  feed.delivered = null;
+  action(controller);
+  delivered?.();
+}
 async function open(input: Extract<TextPreviewRequest, { type: "open" }>) {
   delimiter = input.delimiter;
-  const limit = LARGE_TEXT_MAX_BYTES;
-  const reader = new Response(new Blob([input.text])).body!.getReader();
+  const limit = input.allowLargeFile ? Infinity : LARGE_TEXT_MAX_BYTES;
+  if (input.sizeBytes !== undefined && input.sizeBytes > limit) {
+    throw new PreviewError("documentTooLarge", { sizeBytes: input.sizeBytes });
+  }
+  const empty = input.sizeBytes === 0 || (input.text === undefined && !input.stream);
+  let body: ReadableStream<Bytes>;
+  if (empty) body = new Response(new Blob([])).body!;
+  else if (input.text !== undefined) body = new Response(new Blob([input.text])).body!;
+  else body = incoming();
+  const total = input.stream ? input.sizeBytes : undefined;
+  const reader = body.getReader();
   let state = 0;
   let fieldStart = true;
   let cr = false;
   let rowColumns = 1;
   let first = false;
+  const utf8 = new TextDecoder("utf-8", { fatal: true });
+  let legacy: ReturnType<typeof createLegacyTextEncodingDetector> | undefined;
+  const checkEncoding = async (value?: Uint8Array) => {
+    if (legacy) {
+      if (value) legacy.push(value);
+    } else {
+      try {
+        utf8.decode(value, { stream: value !== undefined });
+        return;
+      } catch {
+        legacy = createLegacyTextEncodingDetector();
+        for (const chunk of chunks) legacy.push(new Uint8Array(await chunk.blob.arrayBuffer()));
+      }
+    }
+    const next = legacy.encoding();
+    if (next === encoding) return;
+    encoding = next;
+    for (const index of wantedPages) await page(index);
+  };
   let bom = 0;
   try {
     let prefix: Uint8Array<ArrayBuffer> | undefined;
@@ -104,7 +173,7 @@ async function open(input: Extract<TextPreviewRequest, { type: "open" }>) {
       while (length <= 1024 * 1024 && detected === undefined) {
         const next = await reader.read();
         if (next.done) {
-          detected = detector.push(decoder.decode()) ?? detector.finish(true);
+          detected = detector.push(decoder.decode()) ?? detector.finish(!input.truncated);
           break;
         }
         parts.push(next.value);
@@ -118,8 +187,11 @@ async function open(input: Extract<TextPreviewRequest, { type: "open" }>) {
       const { value, done } = prefix ? { value: prefix, done: false } : await reader.read();
       prefix = undefined;
       if (done) break;
-      if (size + value.length > limit) throw new PreviewError("documentTooLarge");
+      if (size + value.length > limit) {
+        throw new PreviewError("documentTooLarge", { sizeBytes: input.sizeBytes });
+      }
       chunks.push({ start: size, blob: new Blob([value]) });
+      await checkEncoding(value);
       for (let i = 0; i < value.length; i++) {
         const byte = value[i]!;
         const pos = size + i;
@@ -185,6 +257,8 @@ async function open(input: Extract<TextPreviewRequest, { type: "open" }>) {
         first = true;
       }
     }
+    await checkEncoding();
+    if (total !== undefined && size !== total) throw new PreviewError("textFileChanged");
     if (size > at(entries - 1)) {
       if (size - at(entries - 1) > MAX_RECORD_BYTES) throw new PreviewError("textLineTooLong");
       if (entries > LARGE_TEXT_MAX_ROWS) throw new PreviewError("textTooManyRows");
@@ -195,12 +269,27 @@ async function open(input: Extract<TextPreviewRequest, { type: "open" }>) {
     meta();
     await page(0);
   } finally {
+    feed = null;
     await reader.cancel();
   }
 }
 self.addEventListener("message", (event: MessageEvent<TextPreviewRequest>) => {
   const input = event.data;
-  void (input.type === "open" ? open(input) : page(input.index)).catch((cause: unknown) =>
+  if (input.type === "chunk") {
+    deliver((controller) => controller.enqueue(new Uint8Array(input.bytes)));
+    return;
+  }
+  if (input.type === "end") {
+    deliver((controller) => controller.close());
+    feed = null;
+    return;
+  }
+  let work: Promise<void>;
+  if (input.type === "open") work = open(input);
+  else if (input.type === "page") work = page(input.index);
+  else if (complete) work = read(0, size).then((text) => reply({ type: "copy", text }));
+  else work = Promise.reject(new PreviewError("textCopyBeforeLoaded"));
+  void work.catch((cause: unknown) =>
     reply({
       type: "error",
       operation: input.type,

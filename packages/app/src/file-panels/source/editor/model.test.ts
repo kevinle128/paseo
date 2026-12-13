@@ -249,4 +249,44 @@ describe("FileEditorModel", () => {
 
     expect(disk()).toBe("first\n");
   });
+  test("a reload past the cap reports the file as too large and keeps the buffer", async () => {
+    const session = new InMemoryFileSession();
+    session.put("source.ts", "12345");
+    const handle = new FileHandle(session, { cwd: "/repo", path: "source.ts" }, "/repo/source.ts");
+    handle.setObserving(true);
+    await settle();
+    const model = new FileEditorModel({ file: handle.file, clock: new TestClock(), maxBytes: 10 });
+    model.open();
+    await settle();
+    expect(model.getSnapshot()).toMatchObject({ content: "12345", tooLarge: false });
+
+    session.put("source.ts", "x".repeat(20));
+    await settle();
+
+    expect(model.getSnapshot()).toMatchObject({ content: "12345", tooLarge: true });
+    model.dispose({ flush: false });
+  });
+
+  test("a file that grows past the cap conflicts with a modified buffer and keeps the editor", async () => {
+    const session = new InMemoryFileSession();
+    session.put("source.ts", "12345");
+    const handle = new FileHandle(session, { cwd: "/repo", path: "source.ts" }, "/repo/source.ts");
+    handle.setObserving(true);
+    await settle();
+    const model = new FileEditorModel({ file: handle.file, clock: new TestClock(), maxBytes: 10 });
+    model.open();
+    await settle();
+    model.edit("unsaved");
+
+    session.put("source.ts", "x".repeat(20));
+    await settle();
+
+    expect(model.getSnapshot()).toMatchObject({
+      content: "unsaved",
+      modified: true,
+      conflict: "changed",
+      tooLarge: false,
+    });
+    model.dispose({ flush: false });
+  });
 });

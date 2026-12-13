@@ -925,6 +925,16 @@ describe("translation resources", () => {
     expect([0, 1, 2, 3, 11, 100].map((count) => rows("ar", count))).toEqual(
       [0, 1, 2, 3, 11, 100].map((count) => `الصفوف: ${count}`),
     );
+
+    const lines = (lng: string, count: number) =>
+      i18n.t("panels.file.preview.table.lines", { lng, count, formatted: String(count) });
+
+    expect([0, 1, 2, 5, 21].map((count) => lines("ru", count))).toEqual(
+      [0, 1, 2, 5, 21].map((count) => `Строк текста: ${count}`),
+    );
+    expect([0, 1, 2, 3, 11, 100].map((count) => lines("ar", count))).toEqual(
+      [0, 1, 2, 3, 11, 100].map((count) => `الأسطر: ${count}`),
+    );
   });
 
   it("shows notebook cell counts in Russian and Arabic for every plural category", async () => {

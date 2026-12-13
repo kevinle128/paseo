@@ -8,6 +8,7 @@ import { useRetainedPanelActive } from "@/components/retained-panel";
 import { useFileHandle, useFileHandleSnapshot } from "@/file-panels/file";
 import { FilePanelLoading } from "@/file-panels/loading";
 import { FilePanelPicker, useFilePanelChoice } from "@/file-panels";
+import { panelFileKind } from "@/file-panels/choice/legacy-text";
 import { FilePanelView } from "@/file-panels/view";
 import { resolveFilePreviewReadTarget } from "@/file-explorer/preview-target";
 import { useFilePreviewDownload } from "@/file-panels/preview/use-file-preview-download";
@@ -71,7 +72,7 @@ export function FilePane({
     serverId,
     targetKey,
     path,
-    fileKind: snapshot.status === "ready" ? snapshot.kind : null,
+    fileKind: snapshot.status === "ready" ? panelFileKind(snapshot, path) : null,
     mimeType: snapshot.status === "ready" ? snapshot.mimeType : null,
     presentable: isActive,
     lineNavigation: location.lineStart ? navigationRevision : null,

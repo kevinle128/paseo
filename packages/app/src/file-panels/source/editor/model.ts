@@ -1,6 +1,7 @@
 import {
   PluginFileConflictError,
   PluginFileDeletedError,
+  PluginFileTooLargeError,
   type PluginFile,
   type PluginFileEvent,
 } from "@getpaseo/plugin/client";
@@ -25,6 +26,8 @@ export interface FileEditorSnapshot {
   conflict: "changed" | "deleted" | null;
   /** The failed load's or save's message. */
   error: string | null;
+  /** The file on disk grew past the editor's read cap; the buffer is the last version it read. */
+  tooLarge: boolean;
 }
 
 export type FileConflictCallout = { kind: "changed"; canOverwrite: boolean } | { kind: "deleted" };
@@ -44,6 +47,8 @@ const systemClock: FileEditorClock = {
 };
 
 const AUTOSAVE_DELAY_MS = 800;
+/** A capped read has no request time limit of its own; the editor's reads keep one. */
+const READ_TIMEOUT_MS = 60_000;
 
 /**
  * Source's buffer over a `PluginFile`: reads the file, autosaves edits, and reconciles changes on
@@ -53,6 +58,7 @@ const AUTOSAVE_DELAY_MS = 800;
 export class FileEditorModel {
   private readonly file: PluginFile;
   private readonly clock: FileEditorClock;
+  private readonly maxBytes: number | undefined;
   private readonly listeners = new Set<() => void>();
   private snapshot: FileEditorSnapshot = {
     status: "loading",
@@ -61,6 +67,7 @@ export class FileEditorModel {
     modified: false,
     conflict: null,
     error: null,
+    tooLarge: false,
   };
   private persisted = "";
   private autosave: ReturnType<typeof setTimeout> | null = null;
@@ -70,9 +77,11 @@ export class FileEditorModel {
   private eventDuringSave: PluginFileEvent | null = null;
   private unwatch: (() => void) | null = null;
   private disposed = false;
+  private activeRead: AbortController | null = null;
 
-  constructor(input: { file: PluginFile; clock?: FileEditorClock }) {
+  constructor(input: { file: PluginFile; clock?: FileEditorClock; maxBytes?: number }) {
     this.file = input.file;
+    this.maxBytes = input.maxBytes;
     this.clock = input.clock ?? systemClock;
   }
 
@@ -116,11 +125,15 @@ export class FileEditorModel {
     if (this.disposed) return;
     const sequence = ++this.readSequence;
     try {
-      const content = await this.file.readText();
+      const content = await this.readFile();
       if (this.disposed || sequence !== this.readSequence) return;
       this.applyFile(content);
     } catch (error) {
       if (this.disposed || sequence !== this.readSequence) return;
+      if (error instanceof PluginFileTooLargeError) {
+        this.setSnapshot({ ...this.snapshot, tooLarge: true });
+        return;
+      }
       if (this.isLoaded()) return;
       this.setSnapshot({ ...this.snapshot, status: "failed", error: errorMessage(error) });
     }
@@ -137,6 +150,8 @@ export class FileEditorModel {
       void this.file.writeText(this.snapshot.content).catch(() => undefined);
     }
     this.disposed = true;
+    this.activeRead?.abort();
+    this.activeRead = null;
     this.clearAutosave();
     this.unwatch?.();
     this.unwatch = null;
@@ -160,13 +175,40 @@ export class FileEditorModel {
     void this.reconcile();
   }
 
+  /** Reads the file within a time limit; a newer read or disposal cancels it. */
+  private async readFile(): Promise<string> {
+    this.activeRead?.abort();
+    const controller = new AbortController();
+    this.activeRead = controller;
+    const timer = globalThis.setTimeout(
+      () => controller.abort(new Error("Timed out reading the file.")),
+      READ_TIMEOUT_MS,
+    );
+    try {
+      return await this.file.readText({ maxBytes: this.maxBytes, signal: controller.signal });
+    } finally {
+      globalThis.clearTimeout(timer);
+      if (this.activeRead === controller) this.activeRead = null;
+    }
+  }
+
   /** Follows a clean buffer to the disk; a modified one conflicts unless the disk matches it. */
   private async reconcile(): Promise<void> {
     const sequence = ++this.readSequence;
     let content: string;
     try {
-      content = await this.file.readText();
-    } catch {
+      content = await this.readFile();
+    } catch (error) {
+      if (
+        !this.disposed &&
+        sequence === this.readSequence &&
+        error instanceof PluginFileTooLargeError
+      ) {
+        // A modified buffer keeps its editor and conflicts with the grown file; the large
+        // viewer replaces the editor only when no edit would be hidden.
+        if (this.snapshot.modified) this.enterConflict("changed");
+        else this.setSnapshot({ ...this.snapshot, tooLarge: true });
+      }
       return;
     }
     if (this.disposed || sequence !== this.readSequence) return;
@@ -230,6 +272,7 @@ export class FileEditorModel {
       modified: false,
       conflict: null,
       error: null,
+      tooLarge: false,
     });
   }
 
