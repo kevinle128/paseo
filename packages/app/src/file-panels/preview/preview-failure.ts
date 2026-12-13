@@ -130,6 +130,10 @@ export const PREVIEW_FAILURE_CODES = [
   "diskImageCompressionUnsupported",
   "diskImageEntryCompressed",
   "diskImageTooMuchWork",
+  "epubNoPackage",
+  "epubChapterCount",
+  "epubNoChapters",
+  "epubDrm",
 ] as const;
 
 export type PreviewFailureCode = (typeof PREVIEW_FAILURE_CODES)[number];

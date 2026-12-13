@@ -1,8 +1,9 @@
 // Ported from t3code (MIT), apps/web/src/components/files/documentPreviewXml.ts @ 5769aab5. See ../LICENSE.t3code
 /* oxlint-disable no-nested-ternary, no-shadow, typescript/consistent-type-definitions -- the parser stays line for line with its source, so its security bounds can be compared with it */
 import { XMLParser, XMLValidator } from "fast-xml-parser";
-// XML rules: HTML would remap numeric references such as &#133; to Windows-1252 characters.
-import { decodeXML as decodeEntities } from "entities";
+// XML rules by default: HTML would remap numeric references such as &#133; to Windows-1252
+// characters. A caller that parses XHTML with named HTML entities asks for the HTML rules.
+import { decodeHTMLStrict, decodeXML } from "entities";
 import { PreviewError } from "../preview-failure";
 
 // `text` and `attrs` hold decoded values: escaped text is decoded once, CDATA stays literal.
@@ -38,7 +39,11 @@ const namespacePrefixes: Record<string, string> = {
   "http://www.w3.org/XML/1998/namespace": "xml",
   "urn:oasis:names:tc:opendocument:xmlns:container": "",
 };
-export function parseXml(source: string): XmlNode {
+export function parseXml(
+  source: string,
+  options?: { readonly entities?: "xml" | "html" },
+): XmlNode {
+  const decodeEntities = options?.entities === "html" ? decodeHTMLStrict : decodeXML;
   // EPUB XHTML commonly declares an external DTD: discard it without resolving it. Any other
   // declaration is rejected; CDATA, comments and processing instructions pass through untouched.
   let declares = false;

@@ -31,6 +31,7 @@ export interface PreviewEngineUrls {
   sqliteWorker: string;
   presentationWorker: string;
   archiveWorker: string;
+  epubWorker: string;
 }
 
 export interface PreviewEngineHost {
@@ -56,4 +57,9 @@ export interface SqlJsDatabase {
 
 export interface SqlJsStatic {
   Database: new (data?: ArrayLike<number> | null) => SqlJsDatabase;
+}
+
+export interface EnsurePreviewEnginesOptions {
+  /** How long to wait for the engine host before the load is dropped; the next call retries. */
+  readonly timeoutMs?: number;
 }

@@ -108,6 +108,21 @@ If you don't trust a page, read it in `Source`, which executes nothing. Source i
 
 The web and desktop apps check font bytes with the browser's font sanitizer (`FontFace`) before they show them. The specimen is a `sandbox=""` frame with a CSP that allows only inline styles and `data:` fonts, so no script runs and nothing loads from the network. iOS, Android and the GPUI desktop build do not render fonts and offer Download.
 
+## EPUB file preview
+
+An EPUB is untrusted markup, style, SVG, MathML, media and sometimes scripts. The preview contains it in four layers, none of which trusts the book.
+
+- **Allowlist renderer.** A chapter is rebuilt from a fixed list of tags and attributes: no script elements, no event attributes, no remote URLs. Images, fonts and media come only from the archive and reach the frame as `blob:` or `data:` URLs.
+- **Chapter policy.** Each chapter document carries its own CSP: `default-src 'none'`, with only `blob:` images and media, `data:` fonts and inline styles.
+- **Sandboxed frame.** The chapter frame uses `sandbox="allow-same-origin"` and never `allow-scripts`, so a chapter cannot run code. The same-origin flag exists so the reader can scroll to an anchor and handle link clicks.
+- **Links.** A link inside the book moves to its chapter. An outside link opens in the system browser only on a trusted click and only for `http`, `https` and `mailto`.
+
+The frame is closed to input (`inert`, no pointer events) until the reader's click handler is registered, and chapter links carry no `href` until then, so a click that script in the page dispatches on a link cannot navigate the frame to the app's own address.
+
+The sanitizer allows `name` on images and forms, so a chapter can replace a property of its own document (for example `defaultView` or `onclick`). The reader therefore reads the chapter document and registers its click handler through prototype members, not through properties the chapter could shadow.
+
+On iOS and Android the reader runs in a WebView page with a CSP that blocks every network request (`default-src 'none'`, `connect-src 'none'`, `frame-src about:`) and a navigation guard that allows only the page itself and its chapter frames. As for HTML previews, that guard is a decision made in app JavaScript, so treat it as a mitigation, not a guarantee. No run on a device has recorded what each platform does with an unhandled `href="#"` tap: `[UNVERIFIED]`.
+
 ## Agent authentication
 
 Paseo wraps agent CLIs (Claude Code, Codex, OpenCode) but does not manage their authentication. Each agent provider handles its own credentials. Paseo never stores or transmits provider API keys. Agents run in your user context with your existing credentials.

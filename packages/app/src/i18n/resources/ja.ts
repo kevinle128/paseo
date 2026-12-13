@@ -2519,6 +2519,7 @@ export const ja: TranslationResources = {
           pptx: "PowerPoint",
           odp: "OpenDocument プレゼンテーション",
           xlsx: "Excel",
+          epub: "EPUB",
           audio: "オーディオ",
           video: "動画",
           rtf: "リッチテキスト",
@@ -2587,6 +2588,23 @@ export const ja: TranslationResources = {
         resizeFailed: "この行または列のサイズを変更できませんでした。",
         copyTooMany: "コピーするセルは 200,000 個未満にしてください。",
         copyFailed: "選択したセルをコピーできませんでした。",
+      epub: {
+        chapter: "チャプター",
+        chapterNumber: "チャプター {{number}}",
+        chapterOf: "チャプター {{page}} / {{total}}",
+        previousChapter: "前のチャプター",
+        nextChapter: "次のチャプター",
+        decreaseSize: "読書サイズを小さくする",
+        increaseSize: "読書サイズを大きくする",
+        resetSize: "読書サイズをリセット",
+        readAloud: "読み上げ",
+        pauseNarration: "ナレーションを一時停止",
+        narrationFailed: "ナレーションを再生できませんでした。",
+        audioPreview: "音声プレビュー",
+        videoPreview: "動画プレビュー",
+        closeMedia: "閉じる",
+        noPreview: "このファイルのプレビューはありません",
+        noChapters: "チャプターなし",
       },
       pdf: {
         pageCount: "{{current}} / {{count}} ページ",
@@ -2787,6 +2805,11 @@ export const ja: TranslationResources = {
           noMatchDetail: "絞り込みはファイル名とフォルダーのパスを対象にします。",
           emptyZip: "この ZIP は空です",
           emptyZipDetail: "ファイルがありません。",
+          epubNoPackage: "この EPUB には読み取れるパッケージがありません。",
+          epubChapterCount:
+            "この EPUB にはチャプターがないか、プレビューするにはチャプターが多すぎます。",
+          epubNoChapters: "この EPUB には読み取れるチャプターや画像ページがありません。",
+          epubDrm: "この電子書籍には、その DRM に対応したリーダーが必要です。",
         },
         document: {
           notice:

@@ -150,6 +150,32 @@ const PREVIEW_WORKERS = [
     format: "iife",
     licensePackages: [],
   },
+  {
+    name: "epub",
+    entry: path.join(SOURCE_DIR, "file-panels/preview/epub/epub.worker.ts"),
+    licensePackages: [
+      "jszip",
+      // The jszip browser build (dist/jszip.min.js) inlines these.
+      "lie",
+      "immediate",
+      "setimmediate",
+      "readable-stream",
+      "pako",
+      "saxes",
+      "xmlchars",
+      "@noble/hashes",
+      "@zip.js/zip.js",
+      "fast-xml-parser",
+      "xml-naming",
+      "fast-xml-builder",
+      "strnum",
+      "anynum",
+      "path-expression-matcher",
+      "@nodable/entities",
+      "entities",
+      "parse5",
+    ],
+  },
 ];
 
 // A worker imports the copied engine files, never a bundled copy: the docx chunks find their WASM
@@ -589,6 +615,7 @@ const LOADER_URLS = {
   sqliteWorker: "workers/sqlite.js",
   presentationWorker: "workers/presentation.js",
   archiveWorker: "workers/archive.js",
+  epubWorker: "workers/epub.js",
 };
 
 function sqljsUrlPath(file) {

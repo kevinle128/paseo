@@ -1,5 +1,9 @@
 import { EngineLoadError } from "./engine-load-error";
-import type { PreviewEngineHost, SqlJsStatic } from "./preview-engine-types";
+import type {
+  EnsurePreviewEnginesOptions,
+  PreviewEngineHost,
+  SqlJsStatic,
+} from "./preview-engine-types";
 
 // Metro rejects `import(<variable>)`, so the engines cannot be imported from app source. A static
 // file in `public/` holds the dynamic imports and installs `globalThis.__previewEngines`; this
@@ -15,15 +19,34 @@ declare global {
     | undefined;
 }
 
-function addScript(src: string, type?: "module"): Promise<HTMLScriptElement> {
+// A request that never answers fires neither `load` nor `error`. Without a deadline the pending
+// promise would stay in `hostPromise` for good, and every retry would wait on it.
+const DEFAULT_LOAD_TIMEOUT_MS = 20_000;
+
+function addScript(src: string, type?: "module", timeoutMs?: number): Promise<HTMLScriptElement> {
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
     if (type) script.type = type;
     script.src = src;
-    script.addEventListener("load", () => resolve(script), { once: true });
+    const timer =
+      timeoutMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            script.remove();
+            reject(new Error(`Timed out loading ${src}.`));
+          }, timeoutMs);
+    script.addEventListener(
+      "load",
+      () => {
+        clearTimeout(timer);
+        resolve(script);
+      },
+      { once: true },
+    );
     script.addEventListener(
       "error",
       () => {
+        clearTimeout(timer);
         script.remove();
         reject(new Error(`Could not load ${src}. Run npm run build:preview-engines.`));
       },
@@ -37,12 +60,15 @@ let hostPromise: Promise<PreviewEngineHost> | null = null;
 // The document's module map keeps a failed module fetch for its URL, so a retry asks for a new URL.
 let loaderAttempt = 0;
 
-export function ensurePreviewEngines(): Promise<PreviewEngineHost> {
+export function ensurePreviewEngines(
+  options?: EnsurePreviewEnginesOptions,
+): Promise<PreviewEngineHost> {
   const installed = globalThis.__previewEngines;
   if (installed) return Promise.resolve(installed);
   const src = loaderAttempt === 0 ? LOADER_URL : `${LOADER_URL}?retry=${loaderAttempt}`;
   // A module script whose evaluation throws still fires `load`, so a missing host is a failure too.
-  hostPromise ??= addScript(src, "module")
+  // A load that times out is dropped by the same path: the next call starts a fresh load.
+  hostPromise ??= addScript(src, "module", options?.timeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS)
     .then((script) => {
       const host = globalThis.__previewEngines;
       if (!host) {
