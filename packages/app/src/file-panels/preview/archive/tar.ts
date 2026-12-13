@@ -52,6 +52,8 @@ export function tarEntries(bytes: Uint8Array<ArrayBuffer>, files: ArchiveFiles):
   let localPax: Record<string, string> = {};
   // GNU sparse PAX members store a sparse map and packed data, not the file's bytes.
   let localSparse = false;
+  // Their header may hold a placeholder name; GNU.sparse.name holds the file's real one.
+  let localSparseName: string | null = null;
   let offset = 0;
   let endBlock = false;
   while (offset + 512 <= bytes.length) {
@@ -76,11 +78,13 @@ export function tarEntries(bytes: Uint8Array<ArrayBuffer>, files: ArchiveFiles):
       attributes.path || longPath || [prefix, text(offset, 100)].filter(Boolean).join("/");
     const linkpath = attributes.linkpath ?? longLink ?? text(offset + 157, 100);
     const sparse = !metadata && localSparse;
+    const sparseName = localSparseName;
     if (!metadata) {
       longLink = null;
       longPath = null;
       localPax = {};
       localSparse = false;
+      localSparseName = null;
     }
     if (
       path.length > 1024 ||
@@ -118,6 +122,7 @@ export function tarEntries(bytes: Uint8Array<ArrayBuffer>, files: ArchiveFiles):
         const key = record.slice(0, equals);
         const value = record.slice(equals + 1);
         if (type === "x" && key.startsWith("GNU.sparse.")) localSparse = true;
+        if (type === "x" && key === "GNU.sparse.name") localSparseName = value;
         if (["path", "linkpath", "size", "mtime"].includes(key)) {
           if (type === "x") localPax[key] = value;
           else if (value || key === "linkpath") globalPax[key] = value;
@@ -126,7 +131,7 @@ export function tarEntries(bytes: Uint8Array<ArrayBuffer>, files: ArchiveFiles):
         cursor = end;
       }
     } else if (sparse) {
-      files.delete(path);
+      files.delete(sparseName || path);
     } else if (
       type === "" ||
       type === "0" ||

@@ -49,7 +49,13 @@ afterEach(async () => {
 
 const defaultDownload = <PreviewDownloadButton onPress={() => {}} />;
 
-async function mountViewer(bytes: Uint8Array, name: string, attempt = 0, node?: ReactNode) {
+async function mountViewer(
+  bytes: Uint8Array,
+  name: string,
+  attempt = 0,
+  node?: ReactNode,
+  onRetry: () => void = () => {},
+) {
   await act(async () =>
     root.render(
       <I18nextProvider i18n={i18n}>
@@ -60,7 +66,7 @@ async function mountViewer(bytes: Uint8Array, name: string, attempt = 0, node?: 
             bytes={bytes}
             name={name}
             attempt={attempt}
-            onRetry={() => {}}
+            onRetry={onRetry}
             download={node ?? defaultDownload}
           />
         </PaneFocusProvider>
@@ -287,5 +293,42 @@ describe("the archive viewer", () => {
     await vi.waitFor(() => expect(container.textContent).toContain("The password is incorrect"));
     await submitPassword("open me");
     await vi.waitFor(() => expect(rowNames()).toEqual(["secret.txt"]), { timeout: 10_000 });
+  });
+
+  it("shows Try again when the worker stops while the password is asked for", async () => {
+    const { Uint8ArrayWriter, TextReader, ZipWriter } =
+      await import("@zip.js/zip.js/index-native.cjs");
+    const writer = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false });
+    await writer.add("secret.txt", new TextReader("Unlocked ZIP"), { password: "open me" });
+    const bytes = await writer.close();
+    const workers: Worker[] = [];
+    const Original = globalThis.Worker;
+    class Recording extends Original {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        workers.push(this);
+      }
+    }
+    vi.stubGlobal("Worker", Recording);
+    const onRetry = vi.fn();
+    await mountViewer(bytes, "locked.zip", 0, undefined, onRetry);
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-testid="file-preview-password"]')).not.toBeNull(),
+    );
+
+    await act(async () => workers[0]?.dispatchEvent(new Event("error")));
+    expect(container.querySelector('[data-testid="file-preview-password"]')).toBeNull();
+    const retry = [...container.querySelectorAll<HTMLElement>('[role="button"]')].find((button) =>
+      button.textContent?.includes("Try again"),
+    );
+    if (!retry) throw new Error("Try again is not rendered");
+    await click(retry);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    await mountViewer(bytes, "locked.zip", 1, undefined, onRetry);
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-testid="file-preview-password"]')).not.toBeNull(),
+    );
+    expect(workers).toHaveLength(2);
   });
 });

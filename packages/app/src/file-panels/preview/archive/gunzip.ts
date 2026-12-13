@@ -4,7 +4,7 @@ import { isPreviewError, PreviewError } from "../preview-failure";
 import { ARCHIVE_MAX_RATIO } from "../zip/bounded-zip";
 
 /** Compressed bytes fed to the decoder per step, so one step expands to at most ~1032 times this. */
-const GZIP_INPUT_CHUNK_BYTES = 16 * 1024;
+export const GZIP_INPUT_CHUNK_BYTES = 16 * 1024;
 
 async function gunzipMember(bytes: Uint8Array<ArrayBuffer>, limit: number) {
   // A stream over the view, not a Blob, so each attempt does not copy the rest of the file. The

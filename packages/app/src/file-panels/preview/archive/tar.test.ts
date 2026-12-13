@@ -105,6 +105,25 @@ describe("tarEntries", () => {
     expect(files.has("./GNUSparseFile.0/big")).toBe(false);
   });
 
+  it("drops an earlier file that a sparse member replaces under its GNU.sparse.name", () => {
+    const files: ArchiveFiles = new Map();
+    const entries = tarEntries(
+      tarBytes([
+        { path: "big", bytes: encode("stale") },
+        {
+          path: "pax-header",
+          type: "x",
+          bytes: encode(paxRecord("GNU.sparse.major", "1") + paxRecord("GNU.sparse.name", "big")),
+        },
+        { path: "./GNUSparseFile.0/big", bytes: encode("1\n0\n4\ndata") },
+        { path: "plain.txt", bytes: encode("plain") },
+      ]),
+      files,
+    );
+    expect(entries.map((entry) => entry.path)).toEqual(["plain.txt"]);
+    expect(files.has("big")).toBe(false);
+  });
+
   it("keeps the raw names of parent and absolute entries", () => {
     const files: ArchiveFiles = new Map();
     const entries = tarEntries(

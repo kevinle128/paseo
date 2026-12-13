@@ -98,6 +98,8 @@ function viewerReducer(state: ViewerState, action: ViewerAction): ViewerState {
       return {
         ...state,
         busy: false,
+        // A stopped worker cannot take a password, so the prompt gives way to Try again.
+        incorrectPassword: action.workerStopped ? null : state.incorrectPassword,
         failure: action.failure,
         workerStopped: state.workerStopped || action.workerStopped === true,
       };

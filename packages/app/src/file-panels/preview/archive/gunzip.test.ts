@@ -1,7 +1,7 @@
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PreviewError } from "../preview-failure";
-import { gunzip, GZIP_MAX_FALSE_CUTS } from "./gunzip";
+import { gunzip, GZIP_INPUT_CHUNK_BYTES, GZIP_MAX_FALSE_CUTS } from "./gunzip";
 import { exactBuffer } from "./testing";
 
 async function failureOf(promise: Promise<unknown>): Promise<unknown> {
@@ -27,6 +27,34 @@ function countDecodeAttempts(): () => number {
   return () => count;
 }
 
+/** Records the size of each compressed chunk written to a decompression stream. */
+function recordDecoderWrites(): number[] {
+  const Original = globalThis.DecompressionStream;
+  const writes: number[] = [];
+  class Recording {
+    readonly readable: ReadableStream<Uint8Array>;
+    readonly writable: WritableStream<BufferSource>;
+    constructor(format: CompressionFormat) {
+      const decoder = new Original(format);
+      const writer = decoder.writable.getWriter();
+      this.readable = decoder.readable;
+      this.writable = new WritableStream<BufferSource>(
+        {
+          write(chunk) {
+            writes.push(chunk.byteLength);
+            return writer.write(chunk);
+          },
+          close: () => writer.close(),
+          abort: (reason) => writer.abort(reason),
+        },
+        { highWaterMark: 1 },
+      );
+    }
+  }
+  vi.stubGlobal("DecompressionStream", Recording);
+  return writes;
+}
+
 describe("gunzip", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -37,6 +65,19 @@ describe("gunzip", () => {
     const failure = await failureOf(gunzip(exactBuffer(bomb)));
     expect(failure).toBeInstanceOf(PreviewError);
     expect(failure).toMatchObject({ code: "archiveExpandedTooLarge" });
+  });
+
+  it("feeds a large bomb to the decoder in small chunks and stops once the limit is passed", async () => {
+    // About 130 KiB compressed: several input chunks, but the first one already passes the limit.
+    const bomb = gzipSync(new Uint8Array(128 * 1024 * 1024));
+    const writes = recordDecoderWrites();
+    const failure = await failureOf(gunzip(exactBuffer(bomb)));
+    expect(failure).toMatchObject({ code: "archiveExpandedTooLarge" });
+    expect(writes.length).toBeGreaterThan(0);
+    expect(Math.max(...writes)).toBeLessThanOrEqual(GZIP_INPUT_CHUNK_BYTES);
+    // The streams buffer a few chunks ahead, but the rest of the input is never fed.
+    const written = writes.reduce((sum, size) => sum + size, 0);
+    expect(written).toBeLessThan(bomb.length);
   });
 
   it("joins two gzip members", async () => {
