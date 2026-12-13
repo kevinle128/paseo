@@ -2551,6 +2551,7 @@ export const fr: TranslationResources = {
           rtf: "Texte enrichi",
           font: "Police",
           mermaid: "Mermaid",
+          notebook: "Notebook",
           source: "Source",
           table: "Tableau",
           sqlite: "SQLite",
@@ -2718,6 +2719,10 @@ export const fr: TranslationResources = {
           tiffNoImage: "Ce TIFF ne contient aucune image lisible",
           tiffOrientation: "Cette orientation TIFF n'est pas prise en charge",
           tiffColorFormat: "Ce format de couleur TIFF n'est pas pris en charge",
+          notebookCellTooLarge: "Une cellule du notebook est trop grande pour l'aperçu.",
+          notebookUnsupported:
+            "L'aperçu prend en charge les notebooks de version 4 jusqu'à 500 cellules.",
+          notebookTooManyOutputs: "Une cellule du notebook a trop de sorties pour l'aperçu.",
         },
         document: {
           notice:
@@ -2754,6 +2759,17 @@ export const fr: TranslationResources = {
           refused:
             "Ce diagramme contient des URL de ressources, du balisage, des métadonnées de nœud ou une configuration personnalisée. Ouvrez Source pour l'inspecter en toute sécurité.",
           limited: "Aperçu limité au premier 1 Mo d'un fichier de {{size}} octets.",
+        },
+        notebook: {
+          status: "{{count}} cellules · {{language}}",
+          status_one: "{{count}} cellule · {{language}}",
+          status_other: "{{count}} cellules · {{language}}",
+          savedOnly: "Sorties enregistrées uniquement. Le code n'est jamais exécuté.",
+          empty: "Ce notebook est vide.",
+          showMore: "Afficher plus de cellules ({{count}} restantes)",
+          cell: "Cellule {{number}}",
+          cellOutput: "Sortie de la cellule {{number}}",
+          cellHtmlOutput: "Sortie HTML de la cellule {{number}}",
         },
         audio: {
           play: "Lecture",

@@ -117,7 +117,11 @@ function httpsTextPattern(forgeReferencePattern?: string): RegExp {
   return pattern;
 }
 
-export type MarkdownDestinations = "host" | "https";
+export type MarkdownDestinations = "host" | "https" | "none";
+
+// A recognition pattern that matches nothing: no text or inline code becomes a link.
+const NEVER_MATCH_TEXT = /(?!)/g;
+const NEVER_MATCH_INLINE_CODE = /(?!)/;
 
 function linkMetadata(inlineCodePaths: ReadonlySet<string>, forgeReferencePattern?: string) {
   // The engine accepts regexes on both platforms. Classify complete code spans
@@ -227,6 +231,8 @@ export function prepareMarkdownSource(
      * - `"host"` (default): host/workspace file links, host images, and web URLs.
      * - `"https"`: absolute `https://` links and images only (the registry overview contract);
      *   nothing is recognized as a local file path.
+     * - `"none"`: nothing loads or acts. Links show their text, images their alt text, nothing is
+     *   recognized as a link, and a mermaid fence is plain code. For files the user did not write.
      */
     destinations?: MarkdownDestinations;
   } = {},
@@ -242,18 +248,31 @@ export function prepareMarkdownSource(
       mdastExtensions: [gfmTableFromMarkdown()],
     }));
   const httpsOnly = options.destinations === "https";
-  const metadata = httpsOnly
-    ? {
+  const inert = options.destinations === "none";
+  // Both modes treat every destination as foreign: no workspace path is ever recognized.
+  const foreignDestinations = httpsOnly || inert;
+  const metadata = destinationMetadata();
+  function destinationMetadata() {
+    if (inert) {
+      return {
+        linkRecognition: { text: NEVER_MATCH_TEXT, inlineCode: NEVER_MATCH_INLINE_CODE },
+        linkSource: markdownLinkSource,
+      };
+    }
+    if (httpsOnly) {
+      return {
         linkRecognition: {
           text: httpsTextPattern(options.forgeReferencePattern),
           inlineCode: HTTPS_INLINE_CODE_PATTERN,
         },
         linkSource: markdownLinkSource,
-      }
-    : linkMetadata(
-        collectInlineCodePaths(source, workspaceRoot, options.commandNames),
-        options.forgeReferencePattern,
-      );
+      };
+    }
+    return linkMetadata(
+      collectInlineCodePaths(source, workspaceRoot, options.commandNames),
+      options.forgeReferencePattern,
+    );
+  }
   const edits: { start: number; end: number; text: string }[] = [];
   if (
     !source.includes("![") &&
@@ -263,8 +282,8 @@ export function prepareMarkdownSource(
     !/^[\t >]*[^\t >\r\n][^\r\n]*(?:\r\n|\r|\n)[^\r\n]+(?:\r\n|\r|\n)(?=[\t >:|-]*\|)[\t >|]*:?-[-\t :|]*$/m.test(
       source,
     ) &&
-    !(!httpsOnly && mayLinkIntoWorkspace(source, workspaceRoot)) &&
-    !(httpsOnly && /\]|<[a-z]+:/i.test(source))
+    !(!foreignDestinations && mayLinkIntoWorkspace(source, workspaceRoot)) &&
+    !(foreignDestinations && /\]|<[a-z]+:/i.test(source))
   ) {
     return { images, ...metadata, render: () => source };
   }
@@ -283,6 +302,7 @@ export function prepareMarkdownSource(
   ) {
     const target = node.type === "image" ? node : definitions.get(node.identifier);
     if (
+      inert ||
       (httpsOnly && !pluginOverviewUrl(target?.url)) ||
       (target &&
         options.supportsSvg === false &&
@@ -318,6 +338,8 @@ export function prepareMarkdownSource(
       const childStart = child.position?.start.offset;
       const childEnd = child.position?.end.offset;
       if (childStart === undefined || childEnd === undefined || !isImageLike(child)) continue;
+      // Splitting would break the math block open and let the image parse outside it.
+      if (inert && isOffsetInRanges(childStart, mathRanges)) continue;
       const lineStart = source.lastIndexOf("\n", childStart - 1) + 1;
       const newline = source.indexOf("\n", childEnd);
       const lineEnd = newline === -1 ? source.length : newline;
@@ -339,12 +361,13 @@ export function prepareMarkdownSource(
       if (lineEnd < end) split(lineEnd);
     }
   }
-  // An external link to anything but an https URL keeps its label and loses the brackets and
-  // destination around it, so edits inside the label still apply.
-  function dropUnsafeDestination(node: Nodes, start: number, end: number) {
-    if (node.type !== "link" && node.type !== "linkReference") return;
-    const target = node.type === "link" ? node : definitions.get(node.identifier);
-    if (pluginOverviewUrl(target?.url)) return;
+  // A link keeps its label and loses the brackets and destination around it, so edits inside the
+  // label still apply.
+  function dropDestination(
+    node: Extract<Nodes, { type: "link" | "linkReference" }>,
+    start: number,
+    end: number,
+  ) {
     const labelStart = node.children[0]?.position?.start.offset;
     const labelEnd = node.children.at(-1)?.position?.end.offset;
     if (labelStart === undefined || labelEnd === undefined) {
@@ -353,6 +376,13 @@ export function prepareMarkdownSource(
     }
     edits.push({ start, end: labelStart, text: "" });
     edits.push({ start: labelEnd, end, text: "" });
+  }
+  // An external link to anything but an https URL loses its destination.
+  function dropUnsafeDestination(node: Nodes, start: number, end: number) {
+    if (node.type !== "link" && node.type !== "linkReference") return;
+    const target = node.type === "link" ? node : definitions.get(node.identifier);
+    if (pluginOverviewUrl(target?.url)) return;
+    dropDestination(node, start, end);
   }
   function adaptTableHeaderGap(start: number, previous?: Nodes, line?: number) {
     if (previous?.type !== "paragraph" || previous.position?.end.line !== (line ?? -1) - 1) return;
@@ -385,6 +415,29 @@ export function prepareMarkdownSource(
     );
     if (text !== slice) edits.push({ start, end, text });
   }
+  // An edit to a link, in the way the destinations mode asks for.
+  function adaptLink(node: Nodes, start: number, end: number) {
+    if (isOffsetInRanges(start, mathRanges)) return;
+    // Math keeps its TeX, such as `[0,1](x)`; if MD4C reads a link there instead, the inert
+    // link renderer shows only its text.
+    if (inert) {
+      if (node.type === "link" || node.type === "linkReference") dropDestination(node, start, end);
+      return;
+    }
+    if (httpsOnly) {
+      dropUnsafeDestination(node, start, end);
+    } else if (node.type === "link") {
+      const title = workspaceHoverTitle(node, source.slice(start, end), workspaceRoot);
+      if (title !== null)
+        edits.push({ start: end - 1, end: end - 1, text: ` ${JSON.stringify(title)}` });
+    }
+  }
+  // The parser turns a raw media block (<video src>, <img src>) into a node that fetches its
+  // source, so an inert text keeps no raw tag at all, apart from a line break.
+  function dropRawHtml(start: number, end: number) {
+    if (isOffsetInRanges(start, mathRanges)) return;
+    if (!/^<br\s*\/?>$/i.test(source.slice(start, end))) edits.push({ start, end, text: "" });
+  }
   function visit(node: Nodes, previous?: Nodes) {
     const position = node.position;
     if (position?.start.offset !== undefined && position.end.offset !== undefined) {
@@ -392,18 +445,14 @@ export function prepareMarkdownSource(
       const end = position.end.offset;
       if (node.type === "paragraph") splitStandaloneImages(node, start, end);
       if (node.type === "table") adaptTableHeaderGap(start, previous, position.start.line);
-      if (!isOffsetInRanges(start, mathRanges)) {
-        if (httpsOnly) {
-          dropUnsafeDestination(node, start, end);
-        } else if (node.type === "link") {
-          const title = workspaceHoverTitle(node, source.slice(start, end), workspaceRoot);
-          if (title !== null)
-            edits.push({ start: end - 1, end: end - 1, text: ` ${JSON.stringify(title)}` });
-        }
+      adaptLink(node, start, end);
+      if (inert && node.type === "html") {
+        dropRawHtml(start, end);
+        return;
       }
       if (node.type === "tableRow") adaptTableRow(start, end);
       if (node.type === "image" || node.type === "imageReference") {
-        if (!isOffsetInRanges(start, mathRanges)) collectImage(node, start, end);
+        if (inert || !isOffsetInRanges(start, mathRanges)) collectImage(node, start, end);
         return;
       }
       if (node.type === "text") adaptTextNode(start, end);

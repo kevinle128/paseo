@@ -20,7 +20,7 @@ import { isWeb } from "@/constants/platform";
 import { density, resolveDensity } from "@/styles/density";
 import { MarkdownBlockStack } from "./block-stack";
 import { LinkMenu, useLinkMenuLongPress, type LinkMenuSubject } from "./link-menu";
-import { WEB_RENDERERS } from "./renderers";
+import { INERT_WEB_RENDERERS, WEB_RENDERERS } from "./renderers";
 import { createMarkdownStyles } from "./styles";
 import { PENDING_MARKDOWN_IMAGE, type MarkdownDestinations } from "./source";
 import {
@@ -70,6 +70,8 @@ export interface MarkdownRendererProps extends MarkdownImageContext {
    * Which link and image destinations are allowed.
    * - `"host"` (default): host/workspace file links, host images, and web URLs.
    * - `"https"`: absolute `https://` links and images only; never reads host files or recognizes local paths.
+   * - `"none"`: nothing loads or acts. Links show their text, images their alt text, nothing is
+   *   recognized as a link, and a mermaid fence is plain code.
    */
   destinations?: MarkdownDestinations;
   /** Recognize workspace forge references such as `#123` when a forge context is present. Defaults to `true`. */
@@ -155,7 +157,7 @@ function resolveHostImageContext(
   imageContext: MarkdownImageContext,
   environment: ReturnType<typeof useAssistantFileLinkEnvironment>,
 ): MarkdownImageContext {
-  if (destinations === "https") return {};
+  if (destinations !== "host") return {};
   const environmentMatchesHost =
     !imageContext.serverId || imageContext.serverId === environment.serverId;
   const client =
@@ -187,10 +189,11 @@ const MarkdownPart = memo(function MarkdownPart({
   ...imageContext
 }: MarkdownPartProps & { commandHints?: CommandHints | null }) {
   const httpsOnly = destinations === "https";
+  const inert = destinations === "none";
   const environment = useAssistantFileLinkEnvironment();
   const actions = useAssistantFileLinkActions();
   const workspaceForgeShorthand = useForgeShorthand();
-  const activeForgeShorthand = forgeShorthand ? workspaceForgeShorthand : null;
+  const activeForgeShorthand = forgeShorthand && !inert ? workspaceForgeShorthand : null;
   const stabilizerRef = useRef<ReturnType<typeof createStreamingMarkdownStabilizer> | null>(null);
   const stabilizedText = useMemo(() => {
     if (!streaming || preStabilized) return text;
@@ -211,6 +214,7 @@ const MarkdownPart = memo(function MarkdownPart({
   const [image, setImage] = useState<ImageLightboxSource | null>(null);
   // What a link is, for pressing it and for its menu alike.
   const readLink = useStableEvent(({ url, sourceType }: LinkPressEvent): ReadMarkdownLink => {
+    if (inert) return { kind: "inert" };
     if (streaming && url === PENDING_MARKDOWN_LINK) return { kind: "inert" };
     const command = commandHints && matchCommandLink(url, sourceType, commandHints.names);
     if (command) return { kind: "command", command };
@@ -254,13 +258,16 @@ const MarkdownPart = memo(function MarkdownPart({
     return { kind: "path", source: link.source, inspection, workspace };
   });
   const pressImage = useStableEvent(({ url }: { url: string }) => {
-    if (url !== PENDING_MARKDOWN_IMAGE) setImage({ type: "uri", uri: url });
+    if (!inert && url !== PENDING_MARKDOWN_IMAGE) setImage({ type: "uri", uri: url });
   });
+  const webRenderers = inert ? INERT_WEB_RENDERERS : WEB_RENDERERS;
   const closeImage = useStableEvent(() => setImage(null));
   const segments = useMemo(
     () =>
-      isWeb ? [{ kind: "markdown", id: "0", source: markdown }] : splitMermaidFences(markdown),
-    [markdown],
+      isWeb || inert
+        ? [{ kind: "markdown", id: "0", source: markdown }]
+        : splitMermaidFences(markdown),
+    [markdown, inert],
   );
   return (
     <MarkdownStreamingContext.Provider value={streaming}>
@@ -285,7 +292,7 @@ const MarkdownPart = memo(function MarkdownPart({
                 streamingAnimation={false}
                 onLinkPress={pressLink}
                 onImagePress={pressImage}
-                renderers={isWeb ? WEB_RENDERERS : undefined}
+                renderers={isWeb ? webRenderers : undefined}
               />
             ),
           )}

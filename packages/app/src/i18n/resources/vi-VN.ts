@@ -2527,6 +2527,7 @@ export const viVN: TranslationResources = {
           rtf: "Văn bản định dạng",
           font: "Phông chữ",
           mermaid: "Mermaid",
+          notebook: "Notebook",
           source: "Mã nguồn",
           table: "Bảng",
           sqlite: "SQLite",
@@ -2688,6 +2689,9 @@ export const viVN: TranslationResources = {
           tiffNoImage: "TIFF này không có hình ảnh đọc được",
           tiffOrientation: "Hướng TIFF này không được hỗ trợ",
           tiffColorFormat: "Định dạng màu TIFF này không được hỗ trợ",
+          notebookCellTooLarge: "Một ô của notebook quá lớn để xem trước.",
+          notebookUnsupported: "Bản xem trước hỗ trợ notebook phiên bản 4 có tối đa 500 ô.",
+          notebookTooManyOutputs: "Một ô của notebook có quá nhiều đầu ra để xem trước.",
         },
         document: {
           notice: "Văn bản và hình ảnh. Bố cục và đối tượng nhúng có thể khác với bản gốc.",
@@ -2721,6 +2725,17 @@ export const viVN: TranslationResources = {
           refused:
             "Sơ đồ này chứa URL tài nguyên, đánh dấu, siêu dữ liệu nút hoặc cấu hình tùy chỉnh. Mở Mã nguồn để kiểm tra an toàn.",
           limited: "Bản xem trước chỉ hiển thị 1 MB đầu tiên của tệp {{size}} byte.",
+        },
+        notebook: {
+          status: "{{count}} ô · {{language}}",
+          status_one: "{{count}} ô · {{language}}",
+          status_other: "{{count}} ô · {{language}}",
+          savedOnly: "Chỉ hiển thị đầu ra đã lưu. Mã không bao giờ được thực thi.",
+          empty: "Notebook này trống.",
+          showMore: "Hiện thêm ô (còn lại {{count}})",
+          cell: "Ô {{number}}",
+          cellOutput: "Đầu ra của ô {{number}}",
+          cellHtmlOutput: "Đầu ra HTML của ô {{number}}",
         },
         audio: {
           play: "Phát",

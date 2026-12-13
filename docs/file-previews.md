@@ -1,10 +1,10 @@
 # File previews
 
-Built-in panels that show a workspace file as something other than source text. Each format gets one section. The Rich text, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, OpenDocument text, PDF, Font, Image and SQLite panels open binary files and have no Source.
+Built-in panels that show a workspace file as something other than source text. Each format gets one section. The Rich text, Notebook, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, OpenDocument text, PDF, Font, Image and SQLite panels open binary files and have no Source.
 
 ## Preview workers
 
-Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/large-text.js` for CSV and TSV, `workers/office-prepare.js` plus `workers/word-document.js` for Word, `workers/open-document.js` for OpenDocument text, `workers/image-decode.js` for HEIC, HEIF and TIFF, and `workers/sqlite.js` for SQLite. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
+Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/notebook.js` for Jupyter notebooks, `workers/large-text.js` for CSV and TSV, `workers/office-prepare.js` plus `workers/word-document.js` for Word, `workers/open-document.js` for OpenDocument text, `workers/image-decode.js` for HEIC, HEIF and TIFF, and `workers/sqlite.js` for SQLite. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
 
 - **Licences.** A worker bundle carries the licence of every package it bundles under `workers/licenses/<pkg>/`. The build fails when a bundled package is not in the worker's `licensePackages` list, so a new dependency of a worker needs a line there. A package that ships no licence file gets its text from `packages/app/src/file-panels/preview/LICENSE.<pkg>` (now `LICENSE.saxes` and `LICENSE.nodable-entities`). Each worker entry carries a `/*! ... */` notice that survives minification and points at `LICENSE.t3code` or `LICENSE.opencode` in the version folder.
 - **Engine imports.** A worker never bundles an `@betteroffice/*` engine. `workerEngineImports` in the copy script maps each engine import to its copied file by relative URL (`../docx/...`): the engine finds its WASM with `new URL(..., import.meta.url)`, and a bundled copy would break that URL and load a second font package.
@@ -75,6 +75,17 @@ The parsers, the CSV delimiter detector, the table, the page view, the Office sh
 - **Failures.** Every failure view offers Download. A worker failure shows "The preview engine could not be loaded" with Try again.
 - **Limits.** A binary `.rtf` (raw 8-bit text that is not UTF-8, or `\bin` data with NUL bytes in the first 8 KiB) shows "Binary preview unavailable" with Download. A leading UTF-8 BOM is ignored. An invalid UTF-8 byte after the first 8 KiB shows as a replacement character. An empty `.rtf` shows its size as "0 B", where t3code shows "0 bytes".
 - **`\bin` data past 8 KiB.** The Preview parses the file as text after a UTF-8 round trip. Raw `\bin` bytes that are not valid UTF-8 change in that trip, so the `\bin` length no longer matches and the file shows as damaged, with Download. Source still works.
+
+## Jupyter notebook (.ipynb)
+
+`.ipynb` opens in the Notebook panel (`builtin:notebook`). On web and Electron the notebook is its Preview. On iOS, Android and GPUI it is Source only, with no toggle.
+
+- **What renders.** Version 4 notebooks with up to 500 cells, 20 cells at a time with a Show more button. Markdown cells, code cells with syntax highlighting, and the saved outputs: stream text, plain text, images (PNG, JPEG, GIF, WebP within a pixel limit) and HTML. Terminal controls in saved text (cursor moves, line erase, carriage return redraws, title sequences) are applied or hidden, so a progress line shows its final text. Code is never run.
+- **What never renders.** Output scripts, event attributes, forms and remote loads. HTML outputs go through DOMPurify into a frame with `sandbox="allow-same-origin"` and a CSP that allows no script and no network. A Markdown cell uses the Markdown renderer with `destinations="none"`: links show their text, images show their alt text, and nothing is fetched. Image outputs accept only `data:` PNG, JPEG, GIF and WebP sources.
+- **Parser.** `openNotebook` runs in `workers/notebook.js`. A notebook of another version, a cell over the size limit or a cell with too many outputs shows its own failure message.
+- **Reads.** The Preview parses the text the text file panel already read for Source. The 8 MiB cap is on that one read, with Load anyway, so for an 8 to 50 MiB file on a remote host Source also waits for Load anyway. The desktop app's own local daemon has no cap.
+- **Failures.** Every failure view offers Download. A worker failure shows "The preview engine could not be loaded" with Try again.
+- **Limits.** Julia cells carry the Julia label but no highlighting, because the highlighter has no Julia grammar. Every HTML output in the viewport has a frame, with no limit. Outputs within 160 px of the viewport are preloaded only while fewer than 16 frames are mounted. An output that leaves both areas unmounts its frame and keeps its measured height.
 
 ## CSV and TSV
 

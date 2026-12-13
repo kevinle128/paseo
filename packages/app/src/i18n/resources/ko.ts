@@ -2524,6 +2524,7 @@ export const ko: TranslationResources = {
           rtf: "서식 있는 텍스트",
           font: "글꼴",
           mermaid: "Mermaid",
+          notebook: "노트북",
           source: "소스",
           table: "표",
           sqlite: "SQLite",
@@ -2685,6 +2686,9 @@ export const ko: TranslationResources = {
           tiffNoImage: "이 TIFF에는 읽을 수 있는 이미지가 없습니다",
           tiffOrientation: "이 TIFF 방향은 지원하지 않습니다",
           tiffColorFormat: "이 TIFF 색상 형식은 지원하지 않습니다",
+          notebookCellTooLarge: "노트북 셀이 너무 커서 미리 볼 수 없습니다.",
+          notebookUnsupported: "미리 보기는 최대 500개 셀의 버전 4 노트북을 지원합니다.",
+          notebookTooManyOutputs: "노트북 셀의 출력이 너무 많아 미리 볼 수 없습니다.",
         },
         document: {
           notice: "텍스트와 이미지입니다. 레이아웃과 포함된 개체는 원본과 다를 수 있습니다.",
@@ -2718,6 +2722,17 @@ export const ko: TranslationResources = {
           refused:
             "이 다이어그램에는 리소스 URL, 마크업, 노드 메타데이터 또는 사용자 지정 구성이 포함되어 있습니다. 안전하게 확인하려면 소스를 여세요.",
           limited: "미리보기는 {{size}}바이트 파일의 처음 1MB로 제한됩니다.",
+        },
+        notebook: {
+          status: "셀 {{count}}개 · {{language}}",
+          status_one: "셀 {{count}}개 · {{language}}",
+          status_other: "셀 {{count}}개 · {{language}}",
+          savedOnly: "저장된 출력만 표시됩니다. 코드는 실행되지 않습니다.",
+          empty: "이 노트북은 비어 있습니다.",
+          showMore: "셀 더 보기 ({{count}}개 남음)",
+          cell: "셀 {{number}}",
+          cellOutput: "셀 {{number}} 출력",
+          cellHtmlOutput: "셀 {{number}} HTML 출력",
         },
         audio: {
           play: "재생",

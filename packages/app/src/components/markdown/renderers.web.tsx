@@ -47,6 +47,22 @@ function WebCodeBlock({ code, language }: CodeBlockRendererProps) {
   return <ThemedCodeBlock code={code} language={language} uniProps={codeStyle} />;
 }
 
+/** Saved files: a mermaid fence is code, never a diagram. */
+function PlainWebCodeBlock({ code, language }: CodeBlockRendererProps) {
+  return (
+    <ThemedCodeBlock
+      code={code}
+      language={language?.toLowerCase() === "mermaid" ? "text" : language}
+      uniProps={codeStyle}
+    />
+  );
+}
+
+/** Saved files: a link is its text, including the parser's own autolinks of bare URLs. */
+function InertWebLink({ children }: LinkRendererProps) {
+  return <span>{children}</span>;
+}
+
 // The library styles links inline, so a stylesheet :hover rule cannot underline them.
 const LINK_HOVER_STYLE = { textDecoration: "underline" } as const;
 
@@ -189,4 +205,11 @@ export const WEB_RENDERERS: MarkdownRenderers = {
   codeBlock: WebCodeBlock,
   link: WebLink,
   blockquote: WebBlockquote,
+};
+
+/** Renderers for `destinations="none"`: no link, no diagram, nothing that loads or acts. */
+export const INERT_WEB_RENDERERS: MarkdownRenderers = {
+  ...WEB_RENDERERS,
+  codeBlock: PlainWebCodeBlock,
+  link: InertWebLink,
 };

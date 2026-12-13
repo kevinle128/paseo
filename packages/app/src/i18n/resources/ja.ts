@@ -2521,6 +2521,7 @@ export const ja: TranslationResources = {
           rtf: "リッチテキスト",
           font: "フォント",
           mermaid: "Mermaid",
+          notebook: "ノートブック",
           source: "ソース",
           table: "表",
           sqlite: "SQLite",
@@ -2684,6 +2685,10 @@ export const ja: TranslationResources = {
           tiffNoImage: "このTIFFには読み取れる画像がありません",
           tiffOrientation: "このTIFFの向きには対応していません",
           tiffColorFormat: "このTIFFのカラー形式には対応していません",
+          notebookCellTooLarge: "ノートブックのセルが大きすぎてプレビューできません。",
+          notebookUnsupported:
+            "プレビューはバージョン 4 のノートブック（最大 500 セル）に対応しています。",
+          notebookTooManyOutputs: "ノートブックのセルの出力が多すぎてプレビューできません。",
         },
         document: {
           notice:
@@ -2718,6 +2723,17 @@ export const ja: TranslationResources = {
           refused:
             "この図にはリソース URL、マークアップ、ノードのメタデータ、またはカスタム設定が含まれています。安全に確認するにはソースを開いてください。",
           limited: "プレビューは {{size}} バイトのファイルの先頭 1 MB に制限されています。",
+        },
+        notebook: {
+          status: "{{count}} セル · {{language}}",
+          status_one: "{{count}} セル · {{language}}",
+          status_other: "{{count}} セル · {{language}}",
+          savedOnly: "保存済みの出力のみ表示します。コードは実行されません。",
+          empty: "このノートブックは空です。",
+          showMore: "さらにセルを表示（残り {{count}} 件）",
+          cell: "セル {{number}}",
+          cellOutput: "セル {{number}} の出力",
+          cellHtmlOutput: "セル {{number}} の HTML 出力",
         },
         audio: {
           play: "再生",

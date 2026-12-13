@@ -103,6 +103,9 @@ export const PREVIEW_FAILURE_CODES = [
   "tiffNoImage",
   "tiffOrientation",
   "tiffColorFormat",
+  "notebookCellTooLarge",
+  "notebookUnsupported",
+  "notebookTooManyOutputs",
 ] as const;
 
 export type PreviewFailureCode = (typeof PREVIEW_FAILURE_CODES)[number];

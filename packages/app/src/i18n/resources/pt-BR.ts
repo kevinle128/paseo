@@ -2536,6 +2536,7 @@ export const ptBR: TranslationResources = {
           rtf: "Texto formatado",
           font: "Fonte",
           mermaid: "Mermaid",
+          notebook: "Notebook",
           source: "Fonte",
           table: "Tabela",
           sqlite: "SQLite",
@@ -2706,6 +2707,10 @@ export const ptBR: TranslationResources = {
           tiffNoImage: "Este TIFF não tem nenhuma imagem legível",
           tiffOrientation: "Esta orientação TIFF não é compatível",
           tiffColorFormat: "Este formato de cor TIFF não é compatível",
+          notebookCellTooLarge: "Uma célula do notebook é grande demais para a visualização.",
+          notebookUnsupported:
+            "A visualização oferece suporte a notebooks da versão 4 com até 500 células.",
+          notebookTooManyOutputs: "Uma célula do notebook tem saídas demais para a visualização.",
         },
         document: {
           notice: "Texto e imagens. O layout e os objetos incorporados podem diferir do original.",
@@ -2739,6 +2744,17 @@ export const ptBR: TranslationResources = {
           refused:
             "Este diagrama contém URLs de recursos, marcação, metadados de nós ou configuração personalizada. Abra Fonte para inspecioná-lo com segurança.",
           limited: "Prévia limitada ao primeiro 1 MB de um arquivo de {{size}} bytes.",
+        },
+        notebook: {
+          status: "{{count}} células · {{language}}",
+          status_one: "{{count}} célula · {{language}}",
+          status_other: "{{count}} células · {{language}}",
+          savedOnly: "Somente saídas salvas. O código nunca é executado.",
+          empty: "Este notebook está vazio.",
+          showMore: "Mostrar mais células ({{count}} restantes)",
+          cell: "Célula {{number}}",
+          cellOutput: "Saída da célula {{number}}",
+          cellHtmlOutput: "Saída HTML da célula {{number}}",
         },
         audio: {
           play: "Reproduzir",

@@ -2536,6 +2536,7 @@ export const ru: TranslationResources = {
           rtf: "Форматированный текст",
           font: "Шрифт",
           mermaid: "Mermaid",
+          notebook: "Блокнот",
           source: "Исходный текст",
           table: "Таблица",
           sqlite: "SQLite",
@@ -2709,6 +2710,10 @@ export const ru: TranslationResources = {
           tiffNoImage: "В этом TIFF нет читаемого изображения",
           tiffOrientation: "Эта ориентация TIFF не поддерживается",
           tiffColorFormat: "Этот цветовой формат TIFF не поддерживается",
+          notebookCellTooLarge: "Ячейка блокнота слишком велика для предпросмотра.",
+          notebookUnsupported:
+            "Предпросмотр поддерживает блокноты версии 4 не более чем с 500 ячейками.",
+          notebookTooManyOutputs: "У ячейки блокнота слишком много результатов для предпросмотра.",
         },
         document: {
           notice:
@@ -2752,6 +2757,19 @@ export const ru: TranslationResources = {
           refused:
             "Диаграмма содержит URL ресурсов, разметку, метаданные узлов или пользовательскую конфигурацию. Откройте «Исходный текст», чтобы безопасно изучить её.",
           limited: "Предпросмотр ограничен первым 1 МБ файла. Размер файла в байтах: {{size}}.",
+        },
+        notebook: {
+          status: "Ячеек: {{count}} · {{language}}",
+          status_one: "Ячеек: {{count}} · {{language}}",
+          status_few: "Ячеек: {{count}} · {{language}}",
+          status_many: "Ячеек: {{count}} · {{language}}",
+          status_other: "Ячеек: {{count}} · {{language}}",
+          savedOnly: "Только сохранённые результаты. Код никогда не выполняется.",
+          empty: "Этот блокнот пуст.",
+          showMore: "Показать ещё ячейки (осталось: {{count}})",
+          cell: "Ячейка {{number}}",
+          cellOutput: "Результат ячейки {{number}}",
+          cellHtmlOutput: "HTML-результат ячейки {{number}}",
         },
         audio: {
           play: "Воспроизвести",

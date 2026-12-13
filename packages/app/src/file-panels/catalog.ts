@@ -6,6 +6,7 @@ import { docxPreviewPanel } from "./preview/docx/definition";
 import { odtPreviewPanel } from "./preview/odt/definition";
 import { pdfPreviewPanel } from "./preview/pdf/definition";
 import { imagePreviewPanel } from "./preview/image/definition";
+import { notebookPreviewPanel } from "./preview/notebook/definition";
 import { rtfPreviewPanel } from "./preview/rtf/definition";
 import { sqlitePreviewPanel } from "./preview/sqlite/definition";
 import { videoPreviewPanel } from "./preview/video/definition";
@@ -37,6 +38,7 @@ const renderingPanels = [
   audioPreviewPanel.catalog,
   videoPreviewPanel.catalog,
   rtfPreviewPanel.catalog,
+  notebookPreviewPanel.catalog,
   tablePreviewPanel.catalog,
   fontPreviewPanel.catalog,
   mermaidPreviewPanel.catalog,

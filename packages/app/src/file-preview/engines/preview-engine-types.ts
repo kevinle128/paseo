@@ -20,6 +20,7 @@ export interface PreviewEngineUrls {
   pdfjsWasm: string;
   sqljsScript: string;
   rtfWorker: string;
+  notebookWorker: string;
   largeTextWorker: string;
   officePrepareWorker: string;
   wordDocumentWorker: string;

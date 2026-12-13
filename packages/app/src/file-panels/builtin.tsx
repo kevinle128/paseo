@@ -14,6 +14,7 @@ import { FontPanel } from "./preview/font/font-panel";
 import { ImagePreview } from "./preview/image/image-preview";
 import { TEXT_DOCUMENT_PREVIEW_MAX_BYTES } from "./preview/limits";
 import { MermaidFilePreview } from "./preview/mermaid/mermaid-preview";
+import { NotebookPreview } from "./preview/notebook/notebook-preview";
 import { usePreviewReadCap } from "./preview/read-cap";
 import { PdfFilePanel } from "./preview/pdf/pdf-panel";
 import { RtfPreview } from "./preview/rtf/rtf-preview";
@@ -49,6 +50,18 @@ function HtmlPanel(props: BuiltinFilePanelProps) {
 function RtfPanel(props: BuiltinFilePanelProps) {
   const cap = usePreviewReadCap(props.file, TEXT_DOCUMENT_PREVIEW_MAX_BYTES, props.host.id);
   return <TextFilePanel {...props} preview={RtfPreview} readCap={RtfPreview ? cap : undefined} />;
+}
+
+/** Notebook: the text file panel with the saved notebook as its Preview on web; Source on native and GPUI. */
+function NotebookPanel(props: BuiltinFilePanelProps) {
+  const cap = usePreviewReadCap(props.file, TEXT_DOCUMENT_PREVIEW_MAX_BYTES, props.host.id);
+  return (
+    <TextFilePanel
+      {...props}
+      preview={NotebookPreview}
+      readCap={NotebookPreview ? cap : undefined}
+    />
+  );
 }
 
 /** CSV and TSV: the text file panel with the table as its Preview. */
@@ -113,6 +126,7 @@ const components = {
   "builtin:audio": AudioPanel,
   "builtin:video": VideoPanel,
   "builtin:rtf": RtfPanel,
+  "builtin:notebook": NotebookPanel,
   "builtin:table": TablePanel,
   "builtin:font": FontPanel,
   "builtin:mermaid": MermaidPanel,
