@@ -2722,6 +2722,16 @@ export const ko: TranslationResources = {
           archiveNativeUnsupported: "이 압축 파일은 이 기기의 다른 앱에서 열립니다.",
           archiveSaveUnavailable:
             "이 압축 파일은 여기서 열 수 없습니다. 사본을 저장해 다른 앱에서 여세요.",
+          diskImageDamaged: "이 디스크 이미지가 손상되었습니다.",
+          diskImageUnsupported: "미리보기는 HFS+ 볼륨이 있는 디스크 이미지를 지원합니다.",
+          diskImageApfs: "이 디스크 이미지는 APFS를 사용하며 아직 미리 볼 수 없습니다.",
+          diskImageEncrypted: "이 디스크 이미지는 암호화되어 있습니다.",
+          diskImageTooLarge: "이 디스크 이미지의 목록을 만들려면 128MB가 넘는 데이터가 필요합니다.",
+          diskImageTooManyEntries: "이 디스크 이미지에 항목이 100,000개가 넘게 들어 있습니다.",
+          diskImageCompressionUnsupported:
+            "이 디스크 이미지는 미리 볼 수 없는 압축 형식을 사용합니다. Zlib 및 ADC 이미지를 지원합니다.",
+          diskImageEntryCompressed: "이 파일은 압축되어 저장되어 있어 미리 볼 수 없습니다.",
+          diskImageTooMuchWork: "이 디스크 이미지는 미리 보기에 필요한 처리량이 너무 많습니다.",
         },
         archive: {
           backToArchive: "압축 파일로 돌아가기",
@@ -2839,6 +2849,11 @@ export const ko: TranslationResources = {
           nativeUnavailable: "SQLite 데이터베이스는 이 기기의 다른 앱에서 열립니다.",
           saveUnavailable:
             "SQLite 데이터베이스는 여기에서 표시할 수 없습니다. 복사본을 저장해서 여세요.",
+        },
+        diskImage: {
+          nativeUnavailable:
+            "이 기기에는 이 형식을 표시할 수 있는 앱이 없습니다. 저장하거나 공유해 다른 곳에서 여세요.",
+          saveUnavailable: "디스크 이미지는 여기서 표시할 수 없습니다. 사본을 저장해 여세요.",
         },
       },
       editor: {

@@ -2726,6 +2726,16 @@ export const viVN: TranslationResources = {
           archiveNativeUnsupported: "Tệp nén này mở bằng một ứng dụng khác trên thiết bị này.",
           archiveSaveUnavailable:
             "Không thể mở tệp nén này ở đây. Hãy lưu một bản sao để mở bằng ứng dụng khác.",
+          diskImageDamaged: "Ảnh đĩa này bị hỏng.",
+          diskImageUnsupported: "Bản xem trước hỗ trợ ảnh đĩa có ổ HFS+.",
+          diskImageApfs: "Ảnh đĩa này dùng APFS, hiện chưa thể xem trước.",
+          diskImageEncrypted: "Ảnh đĩa này đã được mã hóa.",
+          diskImageTooLarge: "Để liệt kê ảnh đĩa này cần hơn 128 MB dữ liệu.",
+          diskImageTooManyEntries: "Ảnh đĩa này chứa hơn 100.000 mục.",
+          diskImageCompressionUnsupported:
+            "Ảnh đĩa này dùng định dạng nén không thể xem trước. Hỗ trợ ảnh Zlib và ADC.",
+          diskImageEntryCompressed: "Tệp này được lưu ở dạng nén và không thể xem trước.",
+          diskImageTooMuchWork: "Ảnh đĩa này cần xử lý quá nhiều để xem trước.",
         },
         archive: {
           backToArchive: "Quay lại tệp nén",
@@ -2842,6 +2852,11 @@ export const viVN: TranslationResources = {
           nativeUnavailable: "Cơ sở dữ liệu SQLite mở trong ứng dụng khác trên thiết bị này.",
           saveUnavailable:
             "Không thể hiển thị cơ sở dữ liệu SQLite ở đây. Hãy lưu một bản sao để mở.",
+        },
+        diskImage: {
+          nativeUnavailable:
+            "Không có ứng dụng nào trên thiết bị này hiển thị được định dạng này. Hãy lưu hoặc chia sẻ để mở ở nơi khác.",
+          saveUnavailable: "Không thể hiển thị ảnh đĩa ở đây. Hãy lưu một bản sao để mở.",
         },
       },
       editor: {

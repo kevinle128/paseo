@@ -2700,6 +2700,16 @@ export const ar: TranslationResources = {
           archiveEntryNotPreviewable: "يمكن فتح نص UTF-8 والصور فقط داخل الأرشيف.",
           archiveNativeUnsupported: "يُفتح هذا الأرشيف في تطبيق آخر على هذا الجهاز.",
           archiveSaveUnavailable: "لا يمكن فتح هذا الأرشيف هنا. احفظ نسخة لفتحها في تطبيق آخر.",
+          diskImageDamaged: "صورة القرص هذه تالفة.",
+          diskImageUnsupported: "تدعم المعاينة صور الأقراص التي تحتوي على وحدة تخزين HFS+.",
+          diskImageApfs: "تستخدم صورة القرص هذه APFS، ولا يمكن معاينتها بعد.",
+          diskImageEncrypted: "صورة القرص هذه مشفرة.",
+          diskImageTooLarge: "يتطلب سرد محتويات صورة القرص هذه أكثر من 128 ميغابايت من البيانات.",
+          diskImageTooManyEntries: "تحتوي صورة القرص هذه على أكثر من 100,000 عنصر.",
+          diskImageCompressionUnsupported:
+            "تستخدم صورة القرص هذه تنسيق ضغط لا يمكن معاينته. تُدعم صور Zlib وADC.",
+          diskImageEntryCompressed: "هذا الملف مخزّن مضغوطًا ولا يمكن معاينته.",
+          diskImageTooMuchWork: "تتطلب صورة القرص هذه معالجة كبيرة جدًا للمعاينة.",
         },
         archive: {
           backToArchive: "العودة إلى الأرشيف",
@@ -2859,6 +2869,11 @@ export const ar: TranslationResources = {
           noTables: "لا تحتوي قاعدة البيانات هذه على جداول قابلة للقراءة.",
           nativeUnavailable: "تُفتح قواعد بيانات SQLite في تطبيق آخر على هذا الجهاز.",
           saveUnavailable: "لا يمكن عرض قواعد بيانات SQLite هنا. احفظ نسخة لفتحها.",
+        },
+        diskImage: {
+          nativeUnavailable:
+            "لا يوجد تطبيق على هذا الجهاز يمكنه عرض هذا التنسيق. احفظه أو شاركه لفتحه في مكان آخر.",
+          saveUnavailable: "لا يمكن عرض صور الأقراص هنا. احفظ نسخة لفتحها.",
         },
       },
       editor: {

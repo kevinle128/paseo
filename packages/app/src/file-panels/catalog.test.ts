@@ -127,7 +127,7 @@ describe("built-in file panels", () => {
     expect(candidateIds({ path: "data.bin", kind: "binary" })).toEqual([]);
   });
 
-  it.each(["zip", "JAR", "tar", "gz", "tgz"])(
+  it.each(["zip", "JAR", "tar", "gz", "tgz", "dmg"])(
     "opens the archive extension %s in Archive when the daemon reports binary",
     (extension) => {
       expect(candidateIds({ path: `bundle.${extension}`, kind: "binary" })).toEqual([

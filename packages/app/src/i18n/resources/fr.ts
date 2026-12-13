@@ -2760,6 +2760,20 @@ export const fr: TranslationResources = {
             "Cette archive s’ouvre dans une autre application de cet appareil.",
           archiveSaveUnavailable:
             "Cette archive ne peut pas être ouverte ici. Enregistrez une copie pour l’ouvrir dans une autre application.",
+          diskImageDamaged: "Cette image disque est endommagée.",
+          diskImageUnsupported:
+            "L’aperçu prend en charge les images disque contenant un volume HFS+.",
+          diskImageApfs:
+            "Cette image disque utilise APFS, dont l’aperçu n’est pas encore disponible.",
+          diskImageEncrypted: "Cette image disque est chiffrée.",
+          diskImageTooLarge: "Pour lister cette image disque, il faut plus de 128 Mo de données.",
+          diskImageTooManyEntries: "Cette image disque contient plus de 100 000 éléments.",
+          diskImageCompressionUnsupported:
+            "Cette image disque utilise un format de compression dont l’aperçu n’est pas disponible. Les images Zlib et ADC sont prises en charge.",
+          diskImageEntryCompressed:
+            "Ce fichier est stocké compressé et son aperçu n’est pas disponible.",
+          diskImageTooMuchWork:
+            "Cette image disque demande trop de traitement pour être affichée en aperçu.",
         },
         archive: {
           backToArchive: "Retour à l’archive",
@@ -2881,6 +2895,12 @@ export const fr: TranslationResources = {
             "Les bases de données SQLite s’ouvrent dans une autre application sur cet appareil.",
           saveUnavailable:
             "Les bases de données SQLite ne peuvent pas être affichées ici. Enregistrez une copie pour l’ouvrir.",
+        },
+        diskImage: {
+          nativeUnavailable:
+            "Aucune application de cet appareil ne peut afficher ce format. Enregistrez-le ou partagez-le pour l’ouvrir ailleurs.",
+          saveUnavailable:
+            "Les images disque ne peuvent pas être affichées ici. Enregistrez une copie pour l’ouvrir.",
         },
       },
       editor: {

@@ -2724,6 +2724,20 @@ export const ja: TranslationResources = {
           archiveNativeUnsupported: "このアーカイブは、このデバイスの別のアプリで開きます。",
           archiveSaveUnavailable:
             "このアーカイブはここでは開けません。コピーを保存して別のアプリで開いてください。",
+          diskImageDamaged: "このディスクイメージは破損しています。",
+          diskImageUnsupported:
+            "プレビューは HFS+ ボリュームを含むディスクイメージに対応しています。",
+          diskImageApfs: "このディスクイメージは APFS を使用しており、まだプレビューできません。",
+          diskImageEncrypted: "このディスクイメージは暗号化されています。",
+          diskImageTooLarge:
+            "このディスクイメージを一覧表示するには 128 MB を超えるデータが必要です。",
+          diskImageTooManyEntries:
+            "このディスクイメージには 100,000 を超える項目が含まれています。",
+          diskImageCompressionUnsupported:
+            "このディスクイメージはプレビューできない圧縮形式を使用しています。Zlib と ADC のイメージに対応しています。",
+          diskImageEntryCompressed:
+            "このファイルは圧縮されて保存されているため、プレビューできません。",
+          diskImageTooMuchWork: "このディスクイメージはプレビューに必要な処理が多すぎます。",
         },
         archive: {
           backToArchive: "アーカイブに戻る",
@@ -2842,6 +2856,12 @@ export const ja: TranslationResources = {
           nativeUnavailable: "SQLite データベースはこのデバイス上の別のアプリで開きます。",
           saveUnavailable:
             "SQLite データベースはここでは表示できません。コピーを保存して開いてください。",
+        },
+        diskImage: {
+          nativeUnavailable:
+            "このデバイスにはこの形式を表示できるアプリがありません。保存または共有して、別の場所で開いてください。",
+          saveUnavailable:
+            "ディスクイメージはここでは表示できません。コピーを保存して開いてください。",
         },
       },
       editor: {

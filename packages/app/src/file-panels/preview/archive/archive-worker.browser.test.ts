@@ -1,5 +1,6 @@
 // Ported from t3code (MIT), apps/web/src/components/files/binaryPreview.worker.test.ts @ 5769aab5. See ../LICENSE.t3code
 import { describe, expect, it } from "vitest";
+import { server } from "vitest/browser";
 import { ensurePreviewEngines } from "@/file-preview/engines/preview-engines";
 import type { ArchiveWorkerRequest, ArchiveWorkerResult } from "./archive-protocol";
 import { ARCHIVE_ENTRY_MAX_BYTES } from "../zip/bounded-zip";
@@ -16,8 +17,12 @@ function listedEntry(member: { path: string; bytes: Uint8Array }) {
   };
 }
 
+type Request = (input: ArchiveWorkerRequest) => Promise<ArchiveWorkerResult>;
+/** Posts every request at once and resolves with the replies in the order they arrive. */
+type RequestAll = (inputs: ArchiveWorkerRequest[]) => Promise<ArchiveWorkerResult[]>;
+
 async function withWorker<T>(
-  run: (request: (input: ArchiveWorkerRequest) => Promise<ArchiveWorkerResult>) => Promise<T>,
+  run: (request: Request, requestAll: RequestAll) => Promise<T>,
 ): Promise<T> {
   const engines = await ensurePreviewEngines();
   const worker = new Worker(engines.urls.archiveWorker, { type: "module" });
@@ -31,11 +36,33 @@ async function withWorker<T>(
       worker.addEventListener("error", () => reject(new Error("worker failed")), { once: true });
       worker.postMessage(input, []);
     });
+  const requestAll: RequestAll = (inputs) =>
+    new Promise((resolve, reject) => {
+      const replies: ArchiveWorkerResult[] = [];
+      const onMessage = (event: MessageEvent<ArchiveWorkerResult>) => {
+        replies.push(event.data);
+        if (replies.length < inputs.length) return;
+        worker.removeEventListener("message", onMessage);
+        resolve(replies);
+      };
+      worker.addEventListener("message", onMessage);
+      worker.addEventListener("error", () => reject(new Error("worker failed")), { once: true });
+      for (const input of inputs) worker.postMessage(input, []);
+    });
   try {
-    return await run(request);
+    return await run(request, requestAll);
   } finally {
     worker.terminate();
   }
+}
+
+const isApplications = (entry: { path: string }) => entry.path === "Applications";
+
+async function demoImage(): Promise<ArrayBuffer> {
+  const text = await server.commands.readFile("e2e/fixtures/disk-images/demo.dmg", "base64");
+  const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  expect(bytes.length).toBe(19985);
+  return bytes.buffer;
 }
 
 describe("the archive worker", () => {
@@ -119,6 +146,39 @@ describe("the archive worker", () => {
           bytes: new Uint8Array(64).fill(7).buffer,
         }),
       ).toMatchObject({ type: "error", code: "zipUnreadable" });
+    });
+  });
+
+  it("lists a disk image with its volume name", async () => {
+    const bytes = await demoImage();
+    await withWorker(async (request) => {
+      const result = await request({ type: "open", name: "demo.dmg", bytes });
+      expect(result).toMatchObject({ type: "archive", volume: "Demo 1.0" });
+      if (result.type !== "archive") throw new Error("Expected archive");
+      expect(result.entries).toHaveLength(8);
+      const applications = result.entries.find(isApplications);
+      expect(applications).toMatchObject({ link: "/Applications" });
+    });
+  });
+
+  it("answers disk image entries in request order", async () => {
+    const bytes = await demoImage();
+    await withWorker(async (request, requestAll) => {
+      await request({ type: "open", name: "demo.dmg", bytes });
+      const replies = await requestAll([
+        { type: "entry", path: "Demo.app/Contents/Info.plist" },
+        { type: "entry", path: "Demo.app/Contents/MacOS/Demo" },
+        { type: "entry", path: "missing" },
+      ]);
+      expect(replies).toMatchObject([
+        { type: "entry", path: "Demo.app/Contents/Info.plist" },
+        { type: "entry", path: "Demo.app/Contents/MacOS/Demo" },
+        { type: "error", code: "archiveEntryUnavailable" },
+      ]);
+      const [plist, script] = replies;
+      if (plist?.type !== "entry" || script?.type !== "entry") throw new Error("Expected entries");
+      expect(plist.bytes.length).toBe(95);
+      expect(new TextDecoder().decode(script.bytes)).toBe("#!/bin/sh\necho demo\n");
     });
   });
 });

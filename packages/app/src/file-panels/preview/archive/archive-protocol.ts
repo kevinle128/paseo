@@ -44,5 +44,5 @@ export type ArchiveWorkerRequest =
 export type ArchiveWorkerResult =
   | PreviewPassword
   | ({ readonly type: "error" } & PreviewFailure)
-  | { readonly type: "archive"; readonly entries: ArchiveEntry[] }
+  | { readonly type: "archive"; readonly entries: ArchiveEntry[]; readonly volume?: string }
   | { readonly type: "entry"; readonly path: string; readonly bytes: Uint8Array<ArrayBuffer> };

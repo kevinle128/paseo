@@ -2653,6 +2653,16 @@ export const zhCN: TranslationResources = {
           archiveEntryNotPreviewable: "压缩包内只能打开 UTF-8 文本和图片。",
           archiveNativeUnsupported: "此压缩包会在此设备上的其他应用中打开。",
           archiveSaveUnavailable: "无法在此处打开此压缩包。请保存副本，再用其他应用打开。",
+          diskImageDamaged: "此磁盘映像已损坏。",
+          diskImageUnsupported: "预览支持包含 HFS+ 卷的磁盘映像。",
+          diskImageApfs: "此磁盘映像使用 APFS，暂时无法预览。",
+          diskImageEncrypted: "此磁盘映像已加密。",
+          diskImageTooLarge: "列出此磁盘映像的内容需要超过 128 MB 的数据。",
+          diskImageTooManyEntries: "此磁盘映像包含超过 100,000 个条目。",
+          diskImageCompressionUnsupported:
+            "此磁盘映像使用无法预览的压缩格式。支持 Zlib 和 ADC 映像。",
+          diskImageEntryCompressed: "此文件以压缩方式存储，无法预览。",
+          diskImageTooMuchWork: "此磁盘映像需要过多处理，无法预览。",
         },
         archive: {
           backToArchive: "返回压缩包",
@@ -2767,6 +2777,10 @@ export const zhCN: TranslationResources = {
           noTables: "此数据库没有可读取的数据表。",
           nativeUnavailable: "SQLite 数据库会在此设备上的其他应用中打开。",
           saveUnavailable: "此处无法显示 SQLite 数据库。请保存副本后打开。",
+        },
+        diskImage: {
+          nativeUnavailable: "此设备上没有应用可以显示此格式。请保存或分享后在别处打开。",
+          saveUnavailable: "此处无法显示磁盘映像。请保存副本后打开。",
         },
       },
       editor: {

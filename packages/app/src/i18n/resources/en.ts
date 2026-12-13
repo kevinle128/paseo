@@ -2722,6 +2722,16 @@ export const en = {
           archiveNativeUnsupported: "This archive opens in another app on this device.",
           archiveSaveUnavailable:
             "This archive can't be opened here. Save a copy to open it in another app.",
+          diskImageDamaged: "This disk image is damaged.",
+          diskImageUnsupported: "Previews support disk images with an HFS+ volume.",
+          diskImageApfs: "This disk image uses APFS, which cannot be previewed yet.",
+          diskImageEncrypted: "This disk image is encrypted.",
+          diskImageTooLarge: "Listing this disk image needs more than 128 MB of data.",
+          diskImageTooManyEntries: "This disk image contains more than 100,000 entries.",
+          diskImageCompressionUnsupported:
+            "This disk image uses a compression format that cannot be previewed. Zlib and ADC images are supported.",
+          diskImageEntryCompressed: "This file is stored compressed and cannot be previewed.",
+          diskImageTooMuchWork: "This disk image needs too much processing to preview.",
         },
         archive: {
           backToArchive: "Back to archive",
@@ -2838,6 +2848,11 @@ export const en = {
           noTables: "This database has no readable tables.",
           nativeUnavailable: "SQLite databases open in another app on this device.",
           saveUnavailable: "SQLite databases cannot be shown here. Save a copy to open it.",
+        },
+        diskImage: {
+          nativeUnavailable:
+            "No app on this device can show this format. Save or share it to open it elsewhere.",
+          saveUnavailable: "Disk images cannot be shown here. Save a copy to open it.",
         },
       },
       editor: {
