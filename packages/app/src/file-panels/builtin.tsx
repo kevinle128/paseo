@@ -16,6 +16,7 @@ import { TEXT_DOCUMENT_PREVIEW_MAX_BYTES } from "./preview/limits";
 import { MermaidFilePreview } from "./preview/mermaid/mermaid-preview";
 import { usePreviewReadCap } from "./preview/read-cap";
 import { RtfPreview } from "./preview/rtf/rtf-preview";
+import { DocxFilePanel } from "./preview/office/docx-panel";
 import { VideoPanel } from "./preview/video/video-panel";
 import { TextFilePanel, type TextFilePreviewProps } from "./source/panel";
 import type { RenderingFilePanel, SourceFilePanel } from "./catalog";
@@ -112,6 +113,7 @@ const components = {
   "builtin:html": HtmlPanel,
   "builtin:image": ImagePanel,
   "builtin:pdf": PdfPanel,
+  "builtin:docx": DocxFilePanel,
   "builtin:audio": AudioPanel,
   "builtin:video": VideoPanel,
   "builtin:rtf": RtfPanel,

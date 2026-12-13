@@ -1,12 +1,32 @@
 # File previews
 
-Built-in panels that show a workspace file as something other than source text. Each format gets one section. The Rich text, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Font panel opens binary files and has no Source.
+Built-in panels that show a workspace file as something other than source text. Each format gets one section. The Rich text, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word and Font panels open binary files and have no Source.
 
 ## Preview workers
 
-Paseo's own preview parsers run in workers: `workers/rtf.js` for rich text and `workers/large-text.js` for CSV and TSV. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, Try again starts it from a fresh URL.
+Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/large-text.js` for CSV and TSV, and `workers/office-prepare.js` plus `workers/word-document.js` for Word. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
 
-The parsers, the CSV delimiter detector, the table, the page view and the Mermaid file guard are ported from t3code under its MIT licence; see `packages/app/src/file-panels/preview/LICENSE.t3code`.
+- **Licences.** A worker bundle carries the licence of every package it bundles under `workers/licenses/<pkg>/`. The build fails when a bundled package is not in the worker's `licensePackages` list, so a new dependency of a worker needs a line there. A package that ships no licence file gets its text from `packages/app/src/file-panels/preview/LICENSE.<pkg>` (now only `LICENSE.saxes`). Each worker entry carries a `/*! ... */` notice that survives minification and points at `LICENSE.t3code` or `LICENSE.opencode` in the version folder.
+- **Engine imports.** A worker never bundles an `@betteroffice/*` engine. `workerEngineImports` in the copy script maps each engine import to its copied file by relative URL (`../docx/...`): the engine finds its WASM with `new URL(..., import.meta.url)`, and a bundled copy would break that URL and load a second font package.
+
+The parsers, the CSV delimiter detector, the table, the page view, the Office shell and the Mermaid file guard are ported from t3code under its MIT licence; see `packages/app/src/file-panels/preview/LICENSE.t3code`.
+
+## Word (.docx)
+
+`.docx` opens in the Word panel (`builtin:docx`). `.docm`, `.dotx` and `.doc` are not previewed. The engine is `@betteroffice/docx` 0.6.1.
+
+| Platform      | Result                                                                            |
+| ------------- | --------------------------------------------------------------------------------- |
+| Web, Electron | Page viewer with a selectable text layer, links, a page count and a password form |
+| iOS, Android  | "Open in another app" through the share sheet                                     |
+| GPUI          | "Save a copy" through the Save dialog                                             |
+
+- **Workers.** `office-prepare` bounds the archive and opens an encrypted container. `word-document` lays out and paints pages.
+- **Reads.** The panel reads the bytes with a 50 MiB cap and Load anyway. The desktop app's own local daemon has no cap. Load anyway lifts the read cap only: a document whose expanded size is over 50 MiB still fails with "The expanded document is too large to preview safely", the same limit t3code applies.
+- **New versions.** The panel prepares one byte array per mount and mounts it under `bytesKey(bytes)`, so a new file version never shows the error, password prompt or pages of the old one.
+- **Zip patch.** `@zip.js/zip.js` runs with a patch (`patches/@zip.js+zip.js+2.25.0.patch`, applied by `scripts/postinstall-patches.mjs`). It refuses to import a codec from a URL, so a worker never loads code the app did not bundle, and it makes `entry.arrayBuffer` return the read promise directly.
+- **Failures.** Every failure view offers Download.
+- **Limits.** A paragraph that mixes Hangul and Chinese shows boxes for the Chinese glyphs, because the engine's font fallback picks only the Korean face.
 
 ## Rich text (.rtf)
 

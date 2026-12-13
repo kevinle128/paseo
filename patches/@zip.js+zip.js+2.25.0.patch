@@ -1,0 +1,30 @@
+diff --git a/node_modules/@zip.js/zip.js/index-native.cjs b/node_modules/@zip.js/zip.js/index-native.cjs
+index ffa7b61..cf43390 100644
+--- a/node_modules/@zip.js/zip.js/index-native.cjs
++++ b/node_modules/@zip.js/zip.js/index-native.cjs
+@@ -1870,7 +1870,7 @@ function setCodecStreams(format, streams) {
+ 
+ async function ensureCodecStreams(format, codecURI) {
+ 	if (!codecStreams.has(format) && codecURI) {
+-		setCodecStreams(format, await import(/* webpackIgnore: true */ /* @vite-ignore */ codecURI));
++		throw new Error(ERR_UNSUPPORTED_COMPRESSION);
+ 	}
+ }
+ 
+@@ -5228,13 +5228,12 @@ class ZipReader {
+ 				zipReader.entriesMissingZip64ExtraField.add(entry);
+ 			}
+ 			entry.getData = (writer, options) => fileEntry.getData(writer, entry, zipReader, options);
+-			entry.arrayBuffer = async options => {
++			entry.arrayBuffer = options => {
+ 				const writer = new TransformStream();
+ 				const arrayBufferPromise = streamToBlob(writer.readable).then(blob => blob.arrayBuffer());
+ 				arrayBufferPromise.catch(() => { });
+-				await fileEntry.getData(writer, entry, zipReader,
+-					Object.assign({}, options, { preventClose: false }));
+-				return arrayBufferPromise;
++				return fileEntry.getData(writer, entry, zipReader,
++					Object.assign({}, options, { preventClose: false })).then(() => arrayBufferPromise);
+ 			};
+ 			offset = endOffset;
+ 			if (indexFile == filesLength - 1 && recoverWrappedFilesLength) {

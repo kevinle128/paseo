@@ -2,6 +2,7 @@ import { audioPreviewPanel } from "./preview/audio/definition";
 import { tablePreviewPanel } from "./preview/delimited/definition";
 import { fontPreviewPanel } from "./preview/font/definition";
 import { mermaidPreviewPanel } from "./preview/mermaid/definition";
+import { docxPreviewPanel } from "./preview/docx/definition";
 import { rtfPreviewPanel } from "./preview/rtf/definition";
 import { videoPreviewPanel } from "./preview/video/definition";
 import type { FilePanelCandidate } from "./resolve";
@@ -32,6 +33,7 @@ const renderingPanels = [
     builtin: true,
     files: { extensions: ["pdf"] },
   },
+  docxPreviewPanel.catalog,
   audioPreviewPanel.catalog,
   videoPreviewPanel.catalog,
   rtfPreviewPanel.catalog,
