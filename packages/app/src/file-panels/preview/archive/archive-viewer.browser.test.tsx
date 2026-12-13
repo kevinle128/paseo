@@ -1,6 +1,6 @@
 // Ported from t3code (MIT), apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx @ 5769aab5. See ../LICENSE.t3code
 /* oxlint-disable react-perf/jsx-no-new-function-as-prop -- the test host renders each case with its own handlers */
-import React, { act, type ReactNode } from "react";
+import React, { act, useCallback, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -42,6 +42,7 @@ afterEach(async () => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   // `blockRequests` throws while a block is active.
   await commands.unblockRequests();
 });
@@ -65,6 +66,21 @@ async function mountViewer(bytes: Uint8Array, name: string, attempt = 0, node?: 
         </PaneFocusProvider>
       </I18nextProvider>,
     ),
+  );
+}
+
+/** Holds the Try again count the way the panel does, so Try again starts a new worker. */
+function RetryingViewer({ bytes, name }: { bytes: Uint8Array; name: string }) {
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((count) => count + 1), []);
+  return (
+    <ArchiveViewer
+      bytes={bytes}
+      name={name}
+      attempt={attempt}
+      onRetry={retry}
+      download={defaultDownload}
+    />
   );
 }
 
@@ -175,6 +191,61 @@ describe("the archive viewer", () => {
     await vi.waitFor(() => expect(entryText()).toContain("escape body"), { timeout: 10_000 });
     expect(container.textContent).toContain("../escape.txt");
   });
+
+  it("recovers with Try again after an entry request gets no answer", async () => {
+    const bytes = tarBytes([
+      { path: "a.txt", bytes: encode("first body") },
+      { path: "b.txt", bytes: encode("second body") },
+    ]);
+    // A worker that stops answering is the one thing a real worker will not do on demand, so the
+    // first entry request is dropped on its way in.
+    // The viewer passes the transfer list as an array, which the typed overload does not name.
+    const post = Worker.prototype.postMessage as (
+      this: Worker,
+      message: unknown,
+      transfer?: unknown,
+    ) => void;
+    let dropped = false;
+    vi.spyOn(Worker.prototype, "postMessage").mockImplementation(function (
+      this: Worker,
+      message: unknown,
+      transfer?: unknown,
+    ) {
+      if (!dropped && (message as { type?: string }).type === "entry") {
+        dropped = true;
+        return;
+      }
+      post.call(this, message, transfer);
+    });
+    await act(async () =>
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <PaneFocusProvider
+            value={createPaneFocusContextValue({ isWorkspaceFocused: true, isPaneFocused: true })}
+          >
+            <RetryingViewer bytes={bytes} name="two.tar" />
+          </PaneFocusProvider>
+        </I18nextProvider>,
+      ),
+    );
+    await vi.waitFor(() => expect(rowNames()).toEqual(["a.txt", "b.txt"]), { timeout: 10_000 });
+
+    await click(rowButtons()[0]!);
+    await vi.waitFor(
+      () =>
+        expect(container.querySelector('[data-testid="archive-viewer-failure"]')).not.toBeNull(),
+      { timeout: 25_000 },
+    );
+    expect(container.textContent).toContain("Try again");
+
+    await click(
+      container.querySelector<HTMLElement>('[data-testid="archive-viewer-failure-action"]')!,
+    );
+    await vi.waitFor(() => expect(rowNames()).toEqual(["a.txt", "b.txt"]), { timeout: 10_000 });
+    await click(rowButtons()[1]!);
+    await vi.waitFor(() => expect(entryText()).toContain("second body"), { timeout: 10_000 });
+    expect(dropped).toBe(true);
+  }, 60_000);
 
   it("shows the failure with Download when the worker script is blocked, and lists on a new attempt", async () => {
     const bytes = tarBytes([{ path: "a.txt", bytes: encode("a") }]);
