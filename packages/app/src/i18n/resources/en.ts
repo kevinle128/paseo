@@ -2523,6 +2523,7 @@ export const en = {
           video: "Video",
           rtf: "Rich text",
           font: "Font",
+          mermaid: "Mermaid",
           source: "Source",
           table: "Table",
         },
@@ -2567,6 +2568,8 @@ export const en = {
           textLineTooLong: "A line or record exceeds the 1 MB preview limit.",
           textTooManyRows: "Text previews support up to 5 million rows.",
           fontDamaged: "The font is damaged or unsupported",
+          diagramRenderFailed: "The diagram could not be rendered. Source shows the text.",
+          diagramTooLong: "This diagram is too long to render. Source shows the text.",
         },
         document: {
           notice: "Text and images. Layout and embedded objects may differ from the original.",
@@ -2595,6 +2598,11 @@ export const en = {
           empty: "This file is empty.",
           zeroBytes: "0 bytes",
           limited: "Table limited to the first 100 rows and 30 columns. Source shows the rest.",
+        },
+        mermaid: {
+          refused:
+            "This diagram contains resource URLs, markup, node metadata, or custom configuration. Open Source to inspect it safely.",
+          limited: "Preview limited to the first 1 MB of a {{size}} byte file.",
         },
         audio: {
           play: "Play",

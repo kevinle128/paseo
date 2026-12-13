@@ -2518,6 +2518,7 @@ export const ja: TranslationResources = {
           video: "動画",
           rtf: "リッチテキスト",
           font: "フォント",
+          mermaid: "Mermaid",
           source: "ソース",
           table: "表",
         },
@@ -2562,6 +2563,8 @@ export const ja: TranslationResources = {
           textLineTooLong: "1 行またはレコードがプレビュー上限の 1 MB を超えています。",
           textTooManyRows: "テキストプレビューは最大 500 万行までです。",
           fontDamaged: "フォントが破損しているか、対応していません",
+          diagramRenderFailed: "図を表示できませんでした。ソースでテキストを確認できます。",
+          diagramTooLong: "この図は長すぎて表示できません。ソースでテキストを確認できます。",
         },
         document: {
           notice:
@@ -2591,6 +2594,11 @@ export const ja: TranslationResources = {
           empty: "このファイルは空です。",
           zeroBytes: "0 バイト",
           limited: "表は最初の 100 行と 30 列に制限されています。残りはソースで表示します。",
+        },
+        mermaid: {
+          refused:
+            "この図にはリソース URL、マークアップ、ノードのメタデータ、またはカスタム設定が含まれています。安全に確認するにはソースを開いてください。",
+          limited: "プレビューは {{size}} バイトのファイルの先頭 1 MB に制限されています。",
         },
         audio: {
           play: "再生",

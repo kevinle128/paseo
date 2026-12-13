@@ -2464,6 +2464,7 @@ export const zhCN: TranslationResources = {
           video: "视频",
           rtf: "富文本",
           font: "字体",
+          mermaid: "Mermaid",
           source: "源代码",
           table: "表格",
         },
@@ -2508,6 +2509,8 @@ export const zhCN: TranslationResources = {
           textLineTooLong: "某一行或某条记录超过 1 MB 的预览上限。",
           textTooManyRows: "文本预览最多支持 500 万行。",
           fontDamaged: "字体已损坏或不受支持",
+          diagramRenderFailed: "无法渲染该图表。源代码中显示文本。",
+          diagramTooLong: "该图表过长，无法渲染。源代码中显示文本。",
         },
         document: {
           notice: "文本和图片。版式和嵌入对象可能与原文档不同。",
@@ -2536,6 +2539,10 @@ export const zhCN: TranslationResources = {
           empty: "此文件为空。",
           zeroBytes: "0 字节",
           limited: "表格仅限前 100 行和 30 列。其余内容请在源代码中查看。",
+        },
+        mermaid: {
+          refused: "该图表包含资源 URL、标记、节点元数据或自定义配置。请打开源代码以安全地检查。",
+          limited: "预览仅限文件的前 1 MB（文件共 {{size}} 字节）。",
         },
         audio: {
           play: "播放",

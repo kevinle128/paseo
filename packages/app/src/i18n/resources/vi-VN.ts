@@ -2524,6 +2524,7 @@ export const viVN: TranslationResources = {
           video: "Video",
           rtf: "Văn bản định dạng",
           font: "Phông chữ",
+          mermaid: "Mermaid",
           source: "Mã nguồn",
           table: "Bảng",
         },
@@ -2568,6 +2569,8 @@ export const viVN: TranslationResources = {
           textLineTooLong: "Một dòng hoặc bản ghi vượt quá giới hạn xem trước 1 MB.",
           textTooManyRows: "Bản xem trước văn bản hỗ trợ tối đa 5 triệu dòng.",
           fontDamaged: "Phông chữ bị hỏng hoặc không được hỗ trợ",
+          diagramRenderFailed: "Không thể hiển thị sơ đồ. Mã nguồn hiển thị văn bản.",
+          diagramTooLong: "Sơ đồ này quá dài để hiển thị. Mã nguồn hiển thị văn bản.",
         },
         document: {
           notice: "Văn bản và hình ảnh. Bố cục và đối tượng nhúng có thể khác với bản gốc.",
@@ -2596,6 +2599,11 @@ export const viVN: TranslationResources = {
           empty: "Tệp này trống.",
           zeroBytes: "0 byte",
           limited: "Bảng giới hạn ở 100 hàng và 30 cột đầu tiên. Mã nguồn hiển thị phần còn lại.",
+        },
+        mermaid: {
+          refused:
+            "Sơ đồ này chứa URL tài nguyên, đánh dấu, siêu dữ liệu nút hoặc cấu hình tùy chỉnh. Mở Mã nguồn để kiểm tra an toàn.",
+          limited: "Bản xem trước chỉ hiển thị 1 MB đầu tiên của tệp {{size}} byte.",
         },
         audio: {
           play: "Phát",

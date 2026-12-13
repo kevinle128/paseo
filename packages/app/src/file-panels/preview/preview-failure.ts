@@ -31,6 +31,8 @@ export const PREVIEW_FAILURE_CODES = [
   "textLineTooLong",
   "textTooManyRows",
   "fontDamaged",
+  "diagramRenderFailed",
+  "diagramTooLong",
 ] as const;
 
 export type PreviewFailureCode = (typeof PREVIEW_FAILURE_CODES)[number];

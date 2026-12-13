@@ -4,6 +4,7 @@ import type { FilePanel } from "../panels";
 import { audioPreviewPanel } from "../preview/audio/definition";
 import { tablePreviewPanel } from "../preview/delimited/definition";
 import { fontPreviewPanel } from "../preview/font/definition";
+import { mermaidPreviewPanel } from "../preview/mermaid/definition";
 import { rtfPreviewPanel } from "../preview/rtf/definition";
 import { videoPreviewPanel } from "../preview/video/definition";
 import { parseFilePanelSelectorKey } from "../resolve";
@@ -18,6 +19,7 @@ const BUILTIN_PRESENTATION = {
   "builtin:rtf": rtfPreviewPanel.presentation,
   "builtin:table": tablePreviewPanel.presentation,
   "builtin:font": fontPreviewPanel.presentation,
+  "builtin:mermaid": mermaidPreviewPanel.presentation,
   "builtin:source": { title: "source", icon: "Code" },
 } as const;
 

@@ -2551,6 +2551,7 @@ export const es: TranslationResources = {
           video: "Vídeo",
           rtf: "Texto enriquecido",
           font: "Fuente",
+          mermaid: "Mermaid",
           source: "Código fuente",
           table: "Tabla",
         },
@@ -2596,6 +2597,10 @@ export const es: TranslationResources = {
           textLineTooLong: "Una línea o registro supera el límite de vista previa de 1 MB.",
           textTooManyRows: "Las vistas previas de texto admiten hasta 5 millones de filas.",
           fontDamaged: "La fuente está dañada o no es compatible",
+          diagramRenderFailed:
+            "No se pudo representar el diagrama. Código fuente muestra el texto.",
+          diagramTooLong:
+            "Este diagrama es demasiado largo para representarlo. Código fuente muestra el texto.",
         },
         document: {
           notice:
@@ -2627,6 +2632,11 @@ export const es: TranslationResources = {
           zeroBytes: "0 bytes",
           limited:
             "Tabla limitada a las primeras 100 filas y 30 columnas. Código fuente muestra el resto.",
+        },
+        mermaid: {
+          refused:
+            "Este diagrama contiene URL de recursos, marcado, metadatos de nodos o configuración personalizada. Abre Código fuente para inspeccionarlo de forma segura.",
+          limited: "Vista previa limitada a los primeros 1 MB de un archivo de {{size}} bytes.",
         },
         audio: {
           play: "Reproducir",

@@ -1,12 +1,12 @@
 # File previews
 
-Built-in panels that show a workspace file as something other than source text. Each format gets one section. The Rich text and Table panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Font panel opens binary files and has no Source.
+Built-in panels that show a workspace file as something other than source text. Each format gets one section. The Rich text, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Font panel opens binary files and has no Source.
 
 ## Preview workers
 
 Paseo's own preview parsers run in workers: `workers/rtf.js` for rich text and `workers/large-text.js` for CSV and TSV. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, Try again starts it from a fresh URL.
 
-The parsers, the CSV delimiter detector, the table and the page view are ported from t3code under its MIT licence; see `packages/app/src/file-panels/preview/LICENSE.t3code`.
+The parsers, the CSV delimiter detector, the table, the page view and the Mermaid file guard are ported from t3code under its MIT licence; see `packages/app/src/file-panels/preview/LICENSE.t3code`.
 
 ## Rich text (.rtf)
 
@@ -41,3 +41,12 @@ Font files open in the Font panel (`builtin:font`). The daemon reports them as b
 - **Reads.** A 10 MiB cap with Load anyway. The desktop app's own local daemon has no cap.
 - **Failures.** Every failure view offers Download. A font the sanitizer refuses shows "The font is damaged or unsupported", without Try again, because the same bytes give the same result. A check that takes over 30 seconds shows the timeout failure with Try again.
 - **Hidden tabs.** Each new specimen gets a new frame. Chromium can leave a reused frame blank when a hidden tab gets a new `srcDoc` in the same render that shows it.
+
+## Mermaid (.mmd, .mermaid)
+
+`.mmd` and `.mermaid` open in the Mermaid panel (`builtin:mermaid`). On web and Electron the diagram is its Preview, drawn by the same sandboxed Mermaid frame as chat diagrams, with zoom, pan and fullscreen. On iOS, Android and GPUI it is Source only, as in t3code's mobile app.
+
+- **Refused files.** Mermaid lays out DOM before it sanitises its SVG, so the Preview refuses a file before layout when it holds config directives, front matter, any tag, resource URLs or URL schemes, or node metadata (`@{`). The refusal says to open Source.
+- **Limits.** The Preview renders only the first 1 MiB of the text, the read limit of t3code's preview, with a notice that names the file size. Source keeps the whole text. Past 50,000 characters the Preview shows "This diagram is too long to render": Mermaid swaps a longer source for a placeholder diagram and reports success.
+- **Reads.** The Preview reads nothing itself, so the size limits are the Source limits.
+- **Failures.** Every failure view (refused, too long, render failure) offers Download. A render failure also offers Try again.
