@@ -14,7 +14,12 @@ import {
   type SlidePrimitive,
 } from "@betteroffice/pptx";
 import { slideFonts } from "./slide-fonts";
-import type { SlideMethods, SlidePainted, SlideSummary } from "./slide-protocol";
+import {
+  MAX_SLIDES,
+  type SlideMethods,
+  type SlidePainted,
+  type SlideSummary,
+} from "./slide-protocol";
 import { maxImageSide, type VectorBitmap, type VectorRequest } from "./vector-pictures";
 import { deckText } from "./slide-text";
 import { officeImageBitmap } from "./image-bitmap";
@@ -78,17 +83,23 @@ serveWorker<SlideMethods>(globalThis as unknown as WorkerScope, {
     const bytes = new Uint8Array(input.bytes);
     const handle = openPresentation(bytes);
     const snapshot = handle.snapshot();
+    const size = {
+      width: snapshot.widthEmu / emuPerPixel,
+      height: snapshot.heightEmu / emuPerPixel,
+    };
+
+    // The window stops a deck outside the slide limit; it must not wait for the deck's text and fonts first.
+    if (snapshot.slides.length === 0 || snapshot.slides.length > MAX_SLIDES)
+      return snapshot.slides.map(
+        (): SlideSummary => ({ ...size, hidden: false, notes: undefined }),
+      );
+
     const text = deckText(bytes, snapshot);
     const fonts = slideFonts(handle, workerFonts());
 
     await fonts.load(text);
 
     state.deck = createDeck(handle, fonts.layout);
-
-    const size = {
-      width: snapshot.widthEmu / emuPerPixel,
-      height: snapshot.heightEmu / emuPerPixel,
-    };
 
     return snapshot.slides.map(
       (slide, index): SlideSummary => ({

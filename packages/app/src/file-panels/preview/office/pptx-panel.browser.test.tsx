@@ -97,6 +97,38 @@ describe("PowerPoint panel", () => {
     dispose();
   }, 120_000);
 
+  test("Load anyway still stops a deck whose entries expand past 50 MiB, and offers Download", async () => {
+    const { file, dispose } = openFile(await buildDeck({ filler: 51 * 1024 * 1024 }));
+    let downloads = 0;
+    await mount(
+      <PptxPreview
+        file={file}
+        hostId="host"
+        cap={1024}
+        onDownload={() => {
+          downloads += 1;
+        }}
+      />,
+    );
+
+    await vi.waitFor(
+      () => expect(byTestId("file-preview-failure-action")?.textContent).toBe("Load anyway"),
+      { timeout: 30_000 },
+    );
+    await press("file-preview-failure-action");
+    await vi.waitFor(
+      () =>
+        expect(byTestId("file-preview-failure")?.textContent).toContain(
+          "The expanded document is too large to preview safely.",
+        ),
+      { timeout: 50_000 },
+    );
+    expect(byTestId("presentation-position")).toBeNull();
+    await press("file-preview-download");
+    expect(downloads).toBe(1);
+    dispose();
+  }, 120_000);
+
   test("a host that sends no bytes shows the update-host text and offers Download", async () => {
     const { session, file, dispose } = openFile(await buildDeck());
     session.failNextRead(

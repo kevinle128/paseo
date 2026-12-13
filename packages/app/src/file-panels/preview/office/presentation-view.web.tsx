@@ -17,11 +17,8 @@ import { startWorker } from "../start-worker.web";
 import { createWorkerClient } from "../worker-rpc";
 import { OfficePages, type PaintPage } from "./office-pages.web";
 import type { OfficeDocumentViewerProps } from "./open-xml-viewer.web";
-import type { SlideMethods, SlideSummary } from "./slide-protocol";
+import { MAX_SLIDES, type SlideMethods, type SlideSummary } from "./slide-protocol";
 import { rasterize } from "./vector-pictures";
-
-/** The most slides a preview lays out; a longer deck is stopped with a message. */
-const MAX_SLIDES = 500;
 
 interface Opened {
   slides: readonly SlideSummary[];

@@ -127,6 +127,31 @@ test.describe("PowerPoint file preview", () => {
     expect(fileReadCount(gate, "big.pptx")).toBe(1);
   });
 
+  test("Load anyway still stops a deck whose entries expand past 50 MiB", async ({
+    page,
+    withWorkspace,
+  }) => {
+    // Zeros before the archive pass the read cap; a deflated entry of zeros passes the expanded-size limit.
+    const { gate } = await openDeck(
+      page,
+      withWorkspace,
+      "expands.pptx",
+      await buildDeck({ padding: 51 * 1024 * 1024, filler: 51 * 1024 * 1024 }),
+    );
+
+    const pane = filePane(page);
+    await expect(pane.getByText("This file is too large to preview")).toBeVisible({
+      timeout: 60_000,
+    });
+    await pane.getByRole("button", { name: "Load anyway", exact: true }).click();
+    await expect(
+      pane.getByText("The expanded document is too large to preview safely."),
+    ).toBeVisible({ timeout: 90_000 });
+    await expect(pane.getByTestId("file-preview-download")).toBeVisible();
+    await expect(pane.getByTestId("presentation-position")).toHaveCount(0);
+    expect(fileReadCount(gate, "expands.pptx")).toBe(1);
+  });
+
   test("a deck that cannot be read shows Try again and Download, and the fixed file opens", async ({
     page,
     withWorkspace,

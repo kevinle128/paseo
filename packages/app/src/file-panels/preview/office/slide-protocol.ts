@@ -4,6 +4,9 @@
 import type { VectorBitmap, VectorRequest } from "./vector-pictures";
 import type { Method } from "../worker-rpc";
 
+/** The most slides a preview lays out; a longer deck is stopped with a message. */
+export const MAX_SLIDES = 500;
+
 /** What the window shows of one slide besides its bitmap. */
 export type SlideSummary = {
   /** In CSS pixels. */

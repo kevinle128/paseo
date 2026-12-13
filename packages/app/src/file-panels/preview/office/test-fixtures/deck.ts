@@ -25,16 +25,20 @@ const THEME = (fontScheme: boolean) =>
  * `fontScheme`: false leaves the theme without a font scheme.
  * `padding`: bytes of zeros put before the archive. JSZip and the zip directory check find the
  * archive from its end, so the file stays readable and only grows (used to pass the read cap while the expanded size stays small).
+ * `filler`: bytes of zeros in a deflated `ppt/media/filler.bin` entry. The archive stays small while
+ * its expanded entries grow (used to pass the expanded-size limit).
  */
 export async function buildDeck({
   firstText = "Paseo slide one",
   notes = "Say hello first",
   padding = 0,
+  filler = 0,
   fontScheme = true,
 }: {
   firstText?: string;
   notes?: string;
   padding?: number;
+  filler?: number;
   fontScheme?: boolean;
 } = {}): Promise<Uint8Array> {
   const z = new JSZip();
@@ -95,6 +99,8 @@ export async function buildDeck({
     `<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="${R}/theme" Target="../theme/theme1.xml"/></Relationships>`,
   );
   z.file("ppt/theme/theme1.xml", THEME(fontScheme));
+  if (filler > 0)
+    z.file("ppt/media/filler.bin", new Uint8Array(filler), { compression: "DEFLATE" });
   const archive = await z.generateAsync({ type: "uint8array" });
   if (padding === 0) return archive;
   const padded = new Uint8Array(padding + archive.length);
