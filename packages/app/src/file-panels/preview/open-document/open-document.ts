@@ -435,7 +435,13 @@ export async function openDocument(archive: JSZip, kind: OpenDocumentKind): Prom
   const content = await archive.file("content.xml")?.async("uint8array");
   if (!content?.length) throw new PreviewError("odfNoContent");
   const root = parseXml(decodeXml(content));
-  const pages = kind === "odp" ? find(root, "draw:page") : find(root, "office:text");
+  // Slides are the direct pages of the presentation body; a Draw document renamed to .odp has none.
+  const pages =
+    kind === "odp"
+      ? find(root, "office:body")
+          .flatMap((body) => body.children.filter((child) => child.name === "office:presentation"))
+          .flatMap((deck) => deck.children.filter((child) => child.name === "draw:page"))
+      : find(root, "office:text");
   if (!pages.length || pages.length > 500) throw new PreviewError("odfPageCount");
   const listStyles = new Map<string, XmlNode>();
   // Named styles live in styles.xml; it only decides numbering, marks and hidden text, so a bad part loses them.

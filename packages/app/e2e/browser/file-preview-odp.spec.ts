@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "../support/fixtures";
 import { installDaemonWebSocketGate } from "../support/helpers/daemon-websocket-gate";
@@ -102,7 +102,8 @@ test.describe("OpenDocument presentation preview", () => {
     page,
     withWorkspace,
   }) => {
-    await openOdp(page, withWorkspace, "broken.odp", new TextEncoder().encode("not a zip"));
+    const bytes = new TextEncoder().encode("not a zip");
+    await openOdp(page, withWorkspace, "broken.odp", bytes);
 
     const pane = filePane(page);
     await expect(pane.getByText("This is not a readable ZIP archive.")).toBeVisible({
@@ -111,6 +112,9 @@ test.describe("OpenDocument presentation preview", () => {
     await expect(pane.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
     const downloaded = page.waitForEvent("download");
     await pane.getByTestId("file-preview-download").click();
-    expect((await downloaded).suggestedFilename()).toBe("broken.odp");
+    const download = await downloaded;
+    expect(download.suggestedFilename()).toBe("broken.odp");
+    const savedPath = await download.path();
+    expect(new Uint8Array(await readFile(savedPath))).toEqual(bytes);
   });
 });

@@ -15,6 +15,7 @@ const NUMBERED_DECK = odpContent(
     `<draw:page draw:name=" ">${textFrame("<text:p><text:page-number>&lt;number&gt;</text:page-number> of 2</text:p>")}</draw:page>`,
 );
 const TEXT_FIELD = `<office:document-content ${ODP_NS}><office:body><office:text><text:p><text:page-number>&lt;number&gt;</text:page-number></text:p></office:text></office:body></office:document-content>`;
+const DRAWING = `<office:document-content ${ODP_NS}><office:body><office:drawing><draw:page draw:name="page1">${textFrame("<text:p>Sketch</text:p>")}</draw:page></office:drawing></office:body></office:document-content>`;
 
 describe("openDocument for presentations", () => {
   it("leaves out ODP objects on a layer hidden on screen", async () => {
@@ -111,7 +112,7 @@ describe("openDocument for presentations", () => {
 
   it("does not show speaker notes", async () => {
     const result = await slides(
-      `<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0"><office:body><draw:page draw:name="Overview"><text:h>Launch plan</text:h><presentation:notes><draw:frame><draw:text-box><text:p>Speaker only</text:p></draw:text-box></draw:frame></presentation:notes></draw:page></office:body></office:document-content>`,
+      `<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0"><office:body><office:presentation><draw:page draw:name="Overview"><text:h>Launch plan</text:h><presentation:notes><draw:frame><draw:text-box><text:p>Speaker only</text:p></draw:text-box></draw:frame></presentation:notes></draw:page></office:presentation></office:body></office:document-content>`,
     );
     expect(result.pages).toEqual([{ title: "Overview", html: "<h2>Launch plan</h2>" }]);
   });
@@ -146,7 +147,12 @@ describe("openDocument for presentations", () => {
   });
 
   it("throws a coded failure for a deck with no slides or too many slides", async () => {
-    for (const content of [odpContent(""), odpContent("<draw:page/>".repeat(501)), TEXT_FIELD])
+    for (const content of [
+      odpContent(""),
+      odpContent("<draw:page/>".repeat(501)),
+      TEXT_FIELD,
+      DRAWING,
+    ])
       await expect(slides(content)).rejects.toMatchObject({ code: "odfPageCount" });
   });
 });
