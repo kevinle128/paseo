@@ -219,6 +219,30 @@ describe("openNotebook", () => {
     ).toThrow(expect.objectContaining({ code: "notebookCellTooLarge" }));
   });
 
+  it("rejects a stream over 256,000 characters, whole or split into records", () => {
+    const open = (text: string[]) =>
+      openNotebook(
+        bytes(
+          JSON.stringify({
+            nbformat: 4,
+            cells: [
+              {
+                cell_type: "code",
+                outputs: text.map((part) => ({
+                  output_type: "stream",
+                  name: "stdout",
+                  text: part,
+                })),
+              },
+            ],
+          }),
+        ),
+      );
+    const tooLarge = expect.objectContaining({ code: "notebookCellTooLarge" });
+    expect(() => open(["x".repeat(256_001)])).toThrow(tooLarge);
+    expect(() => open(["x".repeat(128_001), "x".repeat(128_000)])).toThrow(tooLarge);
+  });
+
   it("rejects a cell with more than 100 output groups", () => {
     const outputs = Array.from({ length: 101 }, (_, index) => ({
       output_type: "display_data",

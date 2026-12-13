@@ -73,6 +73,8 @@ export function openNotebook(bytes: ArrayBuffer): Notebook {
       source: notebookText(cell.source),
       outputs: Array.from(groups, (group) => {
         if (group.kind === "stream") {
+          // The joined block is shown as one text, so it gets the same limit as one record.
+          if (group.text.length > 256_000) throw new PreviewError("notebookCellTooLarge");
           return {
             kind: "text" as const,
             text: notebookStreamText(group.text, notebookPlainText),

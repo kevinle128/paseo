@@ -1505,6 +1505,10 @@ describe("no-destination Markdown", () => {
     expect(inert("<https://x.dev> and [m](mailto:a@b.c)").render()).not.toContain("](");
   });
 
+  it("keeps TeX that reads as a link inside display math", () => {
+    expect(inert("$$\nf[0,1](x)\n$$").render()).toContain("f[0,1](x)");
+  });
+
   it("does not read workspace files for an image", () => {
     expect(inert("![shot](media/shot.png)").images).toEqual([]);
     expect(inert("![shot](media/shot.png)").render()).toBe("shot");

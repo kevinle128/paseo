@@ -192,6 +192,9 @@ const SAVED_OSC_END = /\u001b(?:\0*\\)?|\u009c|[\u0007\u0018\u001a]/gu;
 
 const SAVED_TAB_WIDTH = 8;
 
+// A cursor move may reach this column on any line, as on a standard 80-column terminal.
+const SAVED_MIN_COLUMNS = 80;
+
 /** Replays saved horizontal edits in original columns, without a terminal scrollback limit.
  * Undefined when erases would revisit too many columns, so hostile input stays linear. */
 export function terminalOutputReplayLineEdits(line: string): string | undefined {
@@ -319,7 +322,9 @@ function replaySavedLine(line: string, mode: "edits" | "redraw"): string | undef
                   ? distance - 1
                   : (second || 1) - 1;
           // Keep existing columns addressable without expanding short lines far beyond their input.
-          moveTo(Math.max(0, Math.min(Math.max(length, col, columnLimit), next)));
+          moveTo(
+            Math.max(0, Math.min(Math.max(length, col, columnLimit, SAVED_MIN_COLUMNS), next)),
+          );
         }
         continue;
       }
@@ -427,20 +432,22 @@ function replaySavedLine(line: string, mode: "edits" | "redraw"): string | undef
   return parts.join("");
 }
 
-const LINE_EDIT = /(?:\u001b\0*\[|\u009b)[\d;\0]*[CDGK]|\u0008/u;
+// 7- and 8-bit escapes and backspace. The replay scanner removes every control it reads, and
+// replays a line only when it holds a horizontal edit.
+const TERMINAL_CONTROL = /[\u001b\u0080-\u009f\u0008]/u;
 
 export function notebookStreamText(
   text: string,
   stripControls: (text: string) => string = terminalOutputPlainText,
 ): string {
-  if (!LINE_EDIT.test(text)) return terminalOutputCollapseRedraws(stripControls(text));
+  if (!TERMINAL_CONTROL.test(text)) return terminalOutputCollapseRedraws(stripControls(text));
 
   // Replay horizontal edits: erases, backspaces and column moves. Other cursor commands stay
   // out of the replay so a saved stream cannot overwrite previous rows.
   const lines = text.split(/(\r?\n)/u);
   for (let index = 0; index < lines.length; index += 2) {
     const line = lines[index]!;
-    lines[index] = LINE_EDIT.test(line)
+    lines[index] = TERMINAL_CONTROL.test(line)
       ? (terminalOutputReplayLineEdits(line) ?? stripControls(line))
       : stripControls(line);
   }

@@ -417,13 +417,13 @@ export function prepareMarkdownSource(
   }
   // An edit to a link, in the way the destinations mode asks for.
   function adaptLink(node: Nodes, start: number, end: number) {
-    const isLink = node.type === "link" || node.type === "linkReference";
-    // Inert text keeps no destination wherever the math parser puts it.
+    if (isOffsetInRanges(start, mathRanges)) return;
+    // Math keeps its TeX, such as `[0,1](x)`; if MD4C reads a link there instead, the inert
+    // link renderer shows only its text.
     if (inert) {
-      if (isLink) dropDestination(node, start, end);
+      if (node.type === "link" || node.type === "linkReference") dropDestination(node, start, end);
       return;
     }
-    if (isOffsetInRanges(start, mathRanges)) return;
     if (httpsOnly) {
       dropUnsafeDestination(node, start, end);
     } else if (node.type === "link") {

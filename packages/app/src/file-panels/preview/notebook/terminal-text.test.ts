@@ -9,6 +9,7 @@ it.each([
   ["10%\u001b[3D20%", "20%"],
   ["\u001b[1mbold\u001b(B\u001b[m text\n", "bold text\n"],
   ["\u001b8\ra\n", "a\n"],
+  ["\u001b[20Gx", `${" ".repeat(19)}x`],
 ])(
   "applies horizontal cursor movement and line erases in a notebook stream (%#)",
   (input, expected) => {
@@ -19,7 +20,8 @@ it.each([
 it("bounds cursor padding across many short notebook lines", () => {
   const input = "\u001b[999999999C\u001b[Kb\n\u009b999999999G\u009bKc\n".repeat(200);
   const output = notebookStreamText(input);
-  expect(output.length).toBeLessThanOrEqual(input.length + 400);
+  // At most the minimum replay width of padding per line.
+  expect(output.length).toBeLessThanOrEqual(input.length + 400 * 80);
   expect(
     output
       .trim()
@@ -30,4 +32,12 @@ it("bounds cursor padding across many short notebook lines", () => {
 
 it("uses terminal columns for a saved redraw", () => {
   expect(terminalOutputCollapseRedraws("12345\r进度")).toBe("进度5");
+});
+
+it.each([
+  ["\u009b31mred\u009b0m done\n", "red done\n"],
+  ["a\u001bPq#0;2;0;0;0\u001b\\b\n", "ab\n"],
+  ["a\u0090q#0\u009cb\n", "ab\n"],
+])("removes controls from a notebook stream with no cursor edit (%#)", (input, expected) => {
+  expect(notebookStreamText(input)).toBe(expected);
 });
