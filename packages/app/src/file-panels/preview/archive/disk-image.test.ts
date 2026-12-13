@@ -470,6 +470,37 @@ describe("listDiskImage bounds on data that the catalog names", () => {
       );
     });
 
+    it("reads only the overflow records the requested bytes need", async () => {
+      // The catalog claims 100 blocks, but the five bytes sit in the first one. The misplaced
+      // overflow record past them is never consulted, so the symlink and the file still read.
+      const image = rawImage(
+        hfsVolume(
+          volumeRecords({
+            parentId: 2,
+            name: "a.txt",
+            fileId: 30,
+            content: encode("hello"),
+            finderInfo: { type: "slnk", creator: "rhap" },
+          }),
+          {
+            overflow: [{ fileId: 30, startBlock: 5, extents: [{ start: 6, count: 1 }] }],
+            // The record's key is 16 bytes, so its data fork's total blocks sit at 2 + 16 + 100.
+            editLeaf: (leaf, offsets) =>
+              new DataView(leaf.buffer, leaf.byteOffset).setUint32(offsets[1]! + 118, 100),
+          },
+        ),
+      );
+      const listing = await listDiskImage(bytesSource(image));
+      expect(rows(listing.entries)).toEqual([{ path: "a.txt", directory: false, link: "hello" }]);
+      expect(decode(await listing.readFile("a.txt", 1024))).toBe("hello");
+    });
+
+    it("refuses an overflow record that names no extents", async () => {
+      await expect(
+        read({ overflow: [{ ...second, extents: [] }, second, third] }),
+      ).rejects.toMatchObject({ code: "diskImageDamaged" });
+    });
+
     it("refuses an overflow record that is one byte long", async () => {
       const image = rawImage(
         hfsVolume(volumeRecords(file), {

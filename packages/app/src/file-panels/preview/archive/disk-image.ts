@@ -521,23 +521,26 @@ class HfsVolume {
         records.push({ startBlock: record.getUint32(offset + 8), extents });
         volume.overflow.set(key, records);
       });
+    // Sorted once here, so a read never sorts a fork's records again.
+    for (const records of volume.overflow.values())
+      records.sort((a, b) => a.startBlock - b.startBlock);
     return { volume, catalog: parseFork(view, 272) };
   }
 
   /**
    * The fork's extents. The eight in the catalog come first, and the overflow records follow. Each
    * overflow record names the block of the fork where it starts, and it must start where the
-   * blocks so far end: a missing record would otherwise shift every later block.
+   * blocks so far end: a missing record would otherwise shift every later block. Only the blocks
+   * that hold the first `length` bytes are looked up, and each record adds at least one block, so
+   * the walk is bounded by the bytes read rather than by the fork's record list.
    */
-  private extentsOf(fileId: number, fork: Fork) {
+  private extentsOf(fileId: number, fork: Fork, length: number) {
     const extents = [...fork.extents];
     let covered = extents.reduce((sum, extent) => sum + extent.count, 0);
-    const records = (this.overflow.get(`${fileId}:0`) ?? []).toSorted(
-      (a, b) => a.startBlock - b.startBlock,
-    );
-    for (const record of records) {
-      if (covered >= fork.blocks) break;
-      if (record.startBlock !== covered) throw damaged();
+    const needed = Math.min(fork.blocks, Math.ceil(length / this.blockSize));
+    for (const record of this.overflow.get(`${fileId}:0`) ?? []) {
+      if (covered >= needed) break;
+      if (record.startBlock !== covered || record.extents.length === 0) throw damaged();
       for (const extent of record.extents) {
         extents.push(extent);
         covered += extent.count;
@@ -550,7 +553,7 @@ class HfsVolume {
     this.disk.charge(length);
     const output = new Uint8Array(length);
     let written = 0;
-    for (const extent of this.extentsOf(fileId, fork)) {
+    for (const extent of this.extentsOf(fileId, fork, length)) {
       if (written >= length) break;
       const take = Math.min(extent.count * this.blockSize, length - written);
       output.set(await this.disk.read(extent.start * this.blockSize, take), written);
