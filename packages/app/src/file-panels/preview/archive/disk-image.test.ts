@@ -197,12 +197,17 @@ describe("listDiskImage bounds on compressed data", () => {
   });
 
   it("gives each file read its own work limit", async () => {
-    const demo = await fixture("demo.dmg");
-    const listing = await listDiskImage(bytesSource(demo), { workBytes: 4 * 1024 * 1024 });
-    for (let count = 0; count < 3; count++)
-      expect(decode(await listing.readFile("Demo.app/Contents/MacOS/Demo", 1024))).toContain(
-        "demo",
-      );
+    // The volume is one raw chunk that the listing caches, so a read costs twice the file's
+    // size. The limit fits the listing or one read, but not the listing and two reads together.
+    const content = new Uint8Array(64 * 1024).fill(120);
+    const volume = rawImage(
+      hfsVolume(volumeRecords({ parentId: 2, name: "big.bin", fileId: 30, content })),
+    );
+    const listing = await listDiskImage(bytesSource(volume), {
+      workBytes: 2 * content.length + 16 * 1024,
+    });
+    for (let count = 0; count < 2; count++)
+      expect((await listing.readFile("big.bin", 1024 * 1024)).length).toBe(content.length);
   });
 });
 
@@ -346,6 +351,72 @@ describe("listDiskImage bounds on data that the catalog names", () => {
     // With room to spare the first volume is merely unreadable and the second one lists.
     const listing = await listDiskImage(bytesSource(bytes));
     expect(listing.entries.map((entry) => entry.path)).toEqual(["a.txt"]);
+  });
+
+  it("shows a slash inside a name as a colon instead of a folder", async () => {
+    const image = rawImage(
+      hfsVolume(
+        volumeRecords({
+          parentId: 2,
+          name: "Meeting 12/13.txt",
+          fileId: 30,
+          content: encode("notes"),
+        }),
+      ),
+    );
+    const listing = await listDiskImage(bytesSource(image));
+    expect(rows(listing.entries)).toEqual([
+      { path: "Meeting 12:13.txt", directory: false, link: undefined },
+    ]);
+    expect(decode(await listing.readFile("Meeting 12:13.txt", 1024))).toBe("notes");
+  });
+
+  it("numbers repeated names in order", async () => {
+    const image = rawImage(
+      hfsVolume(
+        volumeRecords(
+          ...["a", "b", "c", "d"].map((content, index) => ({
+            parentId: 2,
+            name: "same.txt",
+            fileId: 30 + index,
+            content: encode(content),
+          })),
+        ),
+      ),
+    );
+    const listing = await listDiskImage(bytesSource(image));
+    const paths = listing.entries.map((entry) => entry.path);
+    expect(paths).toEqual(["same.txt", "same.txt (2)", "same.txt (3)", "same.txt (4)"]);
+    const texts = await Promise.all(
+      paths.map(async (path) => decode(await listing.readFile(path, 1024))),
+    );
+    expect(texts).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("keeps the listing when a top-level symlink target cannot be read", async () => {
+    const slnk = { type: "slnk", creator: "rhap" };
+    const image = rawImage(
+      hfsVolume(
+        volumeRecords(
+          { parentId: 2, name: "a.txt", fileId: 30, content: encode("hello") },
+          // The fork names no blocks for its bytes, so reading it fails as damaged.
+          {
+            parentId: 2,
+            name: "Applications",
+            fileId: 31,
+            content: encode("/Applications"),
+            inlineBlocks: 0,
+            finderInfo: slnk,
+          },
+        ),
+      ),
+    );
+    const listing = await listDiskImage(bytesSource(image));
+    expect(rows(listing.entries)).toEqual([
+      { path: "a.txt", directory: false, link: undefined },
+      { path: "Applications", directory: false, link: undefined },
+    ]);
+    expect(decode(await listing.readFile("a.txt", 1024))).toBe("hello");
   });
 
   it("keeps two names that normalize to one path apart", async () => {

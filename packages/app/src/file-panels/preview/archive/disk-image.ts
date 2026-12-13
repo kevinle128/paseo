@@ -723,13 +723,16 @@ async function readRecords(
       if (data + 2 > end) throw damaged();
       nameUnits += nameLength;
       if (nameUnits > limits.nameUnits) throw tooMuchWork();
-      const rawName = utf16(node, offset + 8, nameLength);
+      const storedName = utf16(node, offset + 8, nameLength);
+      // HFS+ stores the Finder name, where "/" is an ordinary character and ":" the separator.
+      // POSIX shows that "/" as ":", so a listed path never splits one name into two folders.
+      const rawName = storedName.replaceAll("/", ":");
       const name = rawName.normalize("NFC");
       const type = view.getInt16(data);
       if (type === 1) {
         if (data + 88 > end) throw damaged();
         const folderId = view.getUint32(data + 8);
-        if (folderId === ROOT_FOLDER_ID) volumeName = name;
+        if (folderId === ROOT_FOLDER_ID) volumeName = storedName.normalize("NFC");
         folders.set(folderId, {
           parentId,
           name,
@@ -776,11 +779,19 @@ function buildEntries(
   // composed and its decomposed form), so a listed path is made distinct and never names the
   // bytes of another file.
   const taken = new Set<string>();
+  // The next copy number to try for each colliding path, so repeated names stay linear.
+  const nextCopy = new Map<string, number>();
   const distinct = (parent: string, name: string, rawName: string) => {
     const join = (leaf: string) => (parent ? `${parent}/${leaf}` : leaf);
-    let path = join(name);
+    const base = join(name);
+    let path = base;
     if (taken.has(path)) path = join(rawName);
-    for (let copy = 2; taken.has(path); copy++) path = `${join(name)} (${copy})`;
+    if (taken.has(path)) {
+      let copy = nextCopy.get(base) ?? 2;
+      for (; taken.has(`${base} (${copy})`); copy++);
+      path = `${base} (${copy})`;
+      nextCopy.set(base, copy + 1);
+    }
     taken.add(path);
     return path;
   };
@@ -859,7 +870,12 @@ async function readCatalog(
     if (!file || entry.path.includes("/") || file.type !== "slnk" || file.creator !== "rhap")
       continue;
     if (file.fork.size === 0 || file.fork.size > 1024) continue;
-    entry.link = new TextDecoder().decode(await volume.readFork(file.fileId, file.fork));
+    try {
+      entry.link = new TextDecoder().decode(await volume.readFork(file.fileId, file.fork));
+    } catch (error) {
+      // The target is only an annotation: a damaged link keeps its row without one.
+      if (isTooMuchWork(error)) throw error;
+    }
   }
 
   return {

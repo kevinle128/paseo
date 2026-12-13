@@ -1,4 +1,4 @@
-import { access, copyFile, readFile, writeFile } from "node:fs/promises";
+import { copyFile, lstat, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Locator } from "@playwright/test";
 import { expect, test, type Page } from "../support/fixtures";
@@ -33,10 +33,14 @@ async function openImage(page: Page, workspace: Workspace, name: string) {
   await openWorkspaceFile(page, name);
 }
 
+/** Whether anything, a dangling symlink included, sits at `target`. */
 async function exists(target: string): Promise<boolean> {
-  return access(target).then(
+  return lstat(target).then(
     () => true,
-    () => false,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    },
   );
 }
 
@@ -72,6 +76,7 @@ test.describe("Disk image preview", () => {
     // Names are display text: nothing from the image is written next to the workspace.
     expect(await exists(path.join(workspace.repoPath, "Demo.app"))).toBe(false);
     expect(await exists(path.join(workspace.repoPath, ".background"))).toBe(false);
+    expect(await exists(path.join(workspace.repoPath, "Applications"))).toBe(false);
   });
 
   test("a disk image preview still opens a readable volume after an unreadable catalog", async ({

@@ -20,6 +20,8 @@ export interface HfsRecord {
   readonly content?: Uint8Array;
   /** Blocks of `content` named by the file's own extent; the rest need overflow records. */
   readonly inlineBlocks?: number;
+  /** The file's Finder type and creator, four characters each, such as "slnk" and "rhap". */
+  readonly finderInfo?: { readonly type: string; readonly creator: string };
 }
 
 /** One record of the extents overflow file, for the data fork of `fileId`. */
@@ -93,6 +95,10 @@ function catalogRecord(record: HfsRecord, content: { start: number; blocks: numb
   }
   view.setInt16(data, 2);
   view.setUint32(data + 8, record.fileId ?? 0);
+  if (record.finderInfo) {
+    bytes.set(encoder.encode(record.finderInfo.type), data + 48);
+    bytes.set(encoder.encode(record.finderInfo.creator), data + 52);
+  }
   if (record.content && content) {
     const inline = record.inlineBlocks ?? content.blocks;
     view.setBigUint64(data + 88, BigInt(record.content.length));
