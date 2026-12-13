@@ -85,15 +85,14 @@ describe("pdf viewer", () => {
       const pixels = painted
         .getContext("2d")!
         .getImageData(0, 0, painted.width, painted.height).data;
-      // A blank canvas reads transparent black, so a painted pixel must be opaque as well as dark.
-      const dark = (index: number) =>
-        pixels[index + 3]! > 0 &&
-        pixels[index]! < 128 &&
-        pixels[index + 1]! < 128 &&
-        pixels[index + 2]! < 128;
-      expect(Array.from({ length: pixels.length / 4 }, (_, i) => dark(i * 4)).some(Boolean)).toBe(
-        true,
+      // A blank canvas reads transparent black, or opaque black once the viewer's alpha:false
+      // context exists, so the page must show both its white background and its dark text.
+      const opaque = Array.from({ length: pixels.length / 4 }, (_, i) => i * 4).filter(
+        (index) => pixels[index + 3]! > 0,
       );
+      const rgb = (index: number) => [pixels[index]!, pixels[index + 1]!, pixels[index + 2]!];
+      expect(opaque.some((index) => rgb(index).every((value) => value > 224))).toBe(true);
+      expect(opaque.some((index) => rgb(index).every((value) => value < 128))).toBe(true);
     });
 
     await expect.element(findInput()).not.toBeInTheDocument();
