@@ -5,9 +5,15 @@ import { buildFilePanelSettingsRows } from "./rows";
 
 type HostedCandidate = FilePanelCandidate & { serverId?: string };
 
+function builtinById(id: string): HostedCandidate {
+  const found = filePanelCatalog([]).find((candidate) => candidate.id === id);
+  if (!found) throw new Error(`No built-in panel ${id}`);
+  return found;
+}
+
 const builtinMarkdown: HostedCandidate = filePanelCatalog([])[0];
 const builtinImage: HostedCandidate = filePanelCatalog([])[2];
-const builtinPdf: HostedCandidate = filePanelCatalog([])[3];
+const builtinPdf = builtinById("builtin:pdf");
 const source: HostedCandidate = sourceFilePanel;
 
 /** What Settings reads: the built-ins and every host's plugin panels, in catalog order. */
