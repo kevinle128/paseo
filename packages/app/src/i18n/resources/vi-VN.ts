@@ -2523,6 +2523,7 @@ export const viVN: TranslationResources = {
           audio: "Âm thanh",
           video: "Video",
           rtf: "Văn bản định dạng",
+          font: "Phông chữ",
           source: "Mã nguồn",
           table: "Bảng",
         },
@@ -2566,6 +2567,7 @@ export const viVN: TranslationResources = {
           textBinary: "Tệp này chứa dữ liệu nhị phân.",
           textLineTooLong: "Một dòng hoặc bản ghi vượt quá giới hạn xem trước 1 MB.",
           textTooManyRows: "Bản xem trước văn bản hỗ trợ tối đa 5 triệu dòng.",
+          fontDamaged: "Phông chữ bị hỏng hoặc không được hỗ trợ",
         },
         document: {
           notice: "Văn bản và hình ảnh. Bố cục và đối tượng nhúng có thể khác với bản gốc.",
@@ -2601,6 +2603,10 @@ export const viVN: TranslationResources = {
           loading: "Đang tải…",
           back15: "Lùi 15 giây",
           forward15: "Tiến 15 giây",
+        },
+        font: {
+          heading: "Xem trước phông chữ",
+          sample: "Con cáo nâu nhanh nhẹn nhảy qua con chó lười biếng.",
         },
       },
       editor: {

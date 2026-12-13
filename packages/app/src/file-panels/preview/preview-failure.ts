@@ -30,6 +30,7 @@ export const PREVIEW_FAILURE_CODES = [
   "textBinary",
   "textLineTooLong",
   "textTooManyRows",
+  "fontDamaged",
 ] as const;
 
 export type PreviewFailureCode = (typeof PREVIEW_FAILURE_CODES)[number];

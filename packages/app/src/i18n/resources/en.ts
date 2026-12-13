@@ -2522,6 +2522,7 @@ export const en = {
           audio: "Audio",
           video: "Video",
           rtf: "Rich text",
+          font: "Font",
           source: "Source",
           table: "Table",
         },
@@ -2565,6 +2566,7 @@ export const en = {
           textBinary: "This file contains binary data.",
           textLineTooLong: "A line or record exceeds the 1 MB preview limit.",
           textTooManyRows: "Text previews support up to 5 million rows.",
+          fontDamaged: "The font is damaged or unsupported",
         },
         document: {
           notice: "Text and images. Layout and embedded objects may differ from the original.",
@@ -2600,6 +2602,10 @@ export const en = {
           loading: "Loading…",
           back15: "Back 15 seconds",
           forward15: "Forward 15 seconds",
+        },
+        font: {
+          heading: "Font preview",
+          sample: "The quick brown fox jumps over the lazy dog.",
         },
       },
       editor: {

@@ -2463,6 +2463,7 @@ export const zhCN: TranslationResources = {
           audio: "音频",
           video: "视频",
           rtf: "富文本",
+          font: "字体",
           source: "源代码",
           table: "表格",
         },
@@ -2506,6 +2507,7 @@ export const zhCN: TranslationResources = {
           textBinary: "此文件包含二进制数据。",
           textLineTooLong: "某一行或某条记录超过 1 MB 的预览上限。",
           textTooManyRows: "文本预览最多支持 500 万行。",
+          fontDamaged: "字体已损坏或不受支持",
         },
         document: {
           notice: "文本和图片。版式和嵌入对象可能与原文档不同。",
@@ -2541,6 +2543,10 @@ export const zhCN: TranslationResources = {
           loading: "加载中…",
           back15: "后退 15 秒",
           forward15: "前进 15 秒",
+        },
+        font: {
+          heading: "字体预览",
+          sample: "敏捷的棕色狐狸跳过了懒惰的狗。",
         },
       },
       editor: {

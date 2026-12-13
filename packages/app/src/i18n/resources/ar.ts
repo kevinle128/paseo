@@ -2490,6 +2490,7 @@ export const ar: TranslationResources = {
           audio: "الصوت",
           video: "الفيديو",
           rtf: "نص منسق",
+          font: "الخط",
           source: "المصدر",
           table: "جدول",
         },
@@ -2533,6 +2534,7 @@ export const ar: TranslationResources = {
           textBinary: "يحتوي هذا الملف على بيانات ثنائية.",
           textLineTooLong: "يتجاوز سطر أو سجل حد المعاينة البالغ 1 ميغابايت.",
           textTooManyRows: "تدعم معاينات النص حتى 5 ملايين صف.",
+          fontDamaged: "الخط تالف أو غير مدعوم",
         },
         document: {
           notice: "نص وصور. قد يختلف التخطيط والكائنات المضمنة عن الأصل.",
@@ -2584,6 +2586,10 @@ export const ar: TranslationResources = {
           loading: "جارٍ التحميل…",
           back15: "رجوع 15 ثانية",
           forward15: "تقدم 15 ثانية",
+        },
+        font: {
+          heading: "معاينة الخط",
+          sample: "نص حكيم له سر قاطع وذو شأن عظيم مكتوب على ثوب أخضر وغطاء الجبل.",
         },
       },
       editor: {

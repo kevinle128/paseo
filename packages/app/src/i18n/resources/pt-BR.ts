@@ -2532,6 +2532,7 @@ export const ptBR: TranslationResources = {
           audio: "Áudio",
           video: "Vídeo",
           rtf: "Texto formatado",
+          font: "Fonte",
           source: "Fonte",
           table: "Tabela",
         },
@@ -2576,6 +2577,7 @@ export const ptBR: TranslationResources = {
           textBinary: "Este arquivo contém dados binários.",
           textLineTooLong: "Uma linha ou registro excede o limite de prévia de 1 MB.",
           textTooManyRows: "As prévias de texto aceitam até 5 milhões de linhas.",
+          fontDamaged: "A fonte está danificada ou não é compatível",
         },
         document: {
           notice: "Texto e imagens. O layout e os objetos incorporados podem diferir do original.",
@@ -2611,6 +2613,10 @@ export const ptBR: TranslationResources = {
           loading: "Carregando…",
           back15: "Voltar 15 segundos",
           forward15: "Avançar 15 segundos",
+        },
+        font: {
+          heading: "Pré-visualização da fonte",
+          sample: "A rápida raposa marrom salta sobre o cão preguiçoso.",
         },
       },
       editor: {

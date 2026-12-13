@@ -2550,6 +2550,7 @@ export const es: TranslationResources = {
           audio: "Audio",
           video: "Vídeo",
           rtf: "Texto enriquecido",
+          font: "Fuente",
           source: "Código fuente",
           table: "Tabla",
         },
@@ -2594,6 +2595,7 @@ export const es: TranslationResources = {
           textBinary: "Este archivo contiene datos binarios.",
           textLineTooLong: "Una línea o registro supera el límite de vista previa de 1 MB.",
           textTooManyRows: "Las vistas previas de texto admiten hasta 5 millones de filas.",
+          fontDamaged: "La fuente está dañada o no es compatible",
         },
         document: {
           notice:
@@ -2632,6 +2634,10 @@ export const es: TranslationResources = {
           loading: "Cargando…",
           back15: "Retroceder 15 segundos",
           forward15: "Avanzar 15 segundos",
+        },
+        font: {
+          heading: "Vista previa de la fuente",
+          sample: "El veloz murciélago hindú comía feliz cardillo y kiwi.",
         },
       },
       editor: {

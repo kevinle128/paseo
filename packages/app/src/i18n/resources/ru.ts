@@ -2532,6 +2532,7 @@ export const ru: TranslationResources = {
           audio: "Аудио",
           video: "Видео",
           rtf: "Форматированный текст",
+          font: "Шрифт",
           source: "Исходный текст",
           table: "Таблица",
         },
@@ -2576,6 +2577,7 @@ export const ru: TranslationResources = {
           textBinary: "Этот файл содержит двоичные данные.",
           textLineTooLong: "Строка или запись превышает лимит предпросмотра в 1 МБ.",
           textTooManyRows: "Предпросмотр текста поддерживает до 5 миллионов строк.",
+          fontDamaged: "Шрифт повреждён или не поддерживается",
         },
         document: {
           notice:
@@ -2621,6 +2623,10 @@ export const ru: TranslationResources = {
           loading: "Загрузка…",
           back15: "Назад на 15 секунд",
           forward15: "Вперёд на 15 секунд",
+        },
+        font: {
+          heading: "Предпросмотр шрифта",
+          sample: "Съешь ещё этих мягких французских булок, да выпей чаю.",
         },
       },
       editor: {

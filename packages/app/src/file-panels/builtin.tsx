@@ -11,6 +11,7 @@ import { FilePanelLoading } from "./loading";
 import { FileMarkdownPreview } from "./markdown-preview";
 import { AudioPanel } from "./preview/audio/audio-panel";
 import { DelimitedTablePreview } from "./preview/delimited/table-preview";
+import { FontPanel } from "./preview/font/font-panel";
 import { TEXT_DOCUMENT_PREVIEW_MAX_BYTES } from "./preview/limits";
 import { usePreviewReadCap } from "./preview/read-cap";
 import { RtfPreview } from "./preview/rtf/rtf-preview";
@@ -109,6 +110,7 @@ const components = {
   "builtin:video": VideoPanel,
   "builtin:rtf": RtfPanel,
   "builtin:table": TablePanel,
+  "builtin:font": FontPanel,
   "builtin:source": SourcePanel,
 };
 
