@@ -64,6 +64,7 @@ interface TestPaseoDaemonOptions {
   builtinPlugins?: BuiltinPluginLoader;
   lazyTerminalWorker?: boolean;
   plugins?: PaseoDaemonConfig["plugins"];
+  sessionRecapTiming?: { awayMs?: number; tickMs?: number };
 }
 
 export interface TestPaseoDaemon {
@@ -118,6 +119,7 @@ export async function createTestPaseoDaemon(
       getTailscaleNetwork: options.getTailscaleNetwork,
       builtinPlugins: options.builtinPlugins ?? new BuiltinPluginLoader(undefined, []),
       lazyTerminalWorker: options.lazyTerminalWorker ?? true,
+      sessionRecapTiming: options.sessionRecapTiming,
       serverFeatureOverrides: {
         daemonStatusRpc: options.daemonStatusRpcCapability,
         relayConfig: options.relayConfigCapability,

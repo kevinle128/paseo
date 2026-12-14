@@ -173,6 +173,12 @@ export type PluginTurnOutcome =
   | { kind: "failed"; error: { message: string; code?: string } }
   | { kind: "canceled"; reason: string };
 
+/** The recap text and the ISO time Paseo stored it. */
+export interface PluginAgentRecap {
+  text: string;
+  at: string;
+}
+
 export interface PluginHookEvents {
   "agent.turn.before": { agent: PluginHookAgent; turnId: string | null };
   "agent.turn.after": {
@@ -195,6 +201,7 @@ export interface PluginHookEvents {
   "agent.archive.after": { agent: PluginHookAgent; archivedAt: string };
   "agent.create.after": { agent: PluginHookAgent };
   "agent.close.after": { agent: PluginHookAgent };
+  "agent.recap.after": { agent: PluginHookAgent; recap: PluginAgentRecap };
   "workspace.create.after": { workspace: PluginHookWorkspace };
   "workspace.archive.after": { workspace: PluginHookWorkspace };
 }
@@ -297,6 +304,7 @@ export const pluginHookRegistry = {
   "agent.open.before": { waits: true },
   "agent.close.after": { waits: false },
   "agent.archive.after": { waits: false },
+  "agent.recap.after": { waits: false },
   "agent.turn.request": { waits: true },
   "agent.turn.before": { waits: false },
   "agent.turn.after": { waits: false },

@@ -4108,14 +4108,21 @@ export class AgentManager {
     this.emitState(agent, { persist: false });
   }
 
-  /** Stores the agent's newest session recap and tells subscribers. The history is not touched. */
-  async setLatestRecap(agentId: string, recap: AgentLatestRecap): Promise<void> {
+  /**
+   * Stores the agent's newest session recap and tells subscribers. The history is not touched.
+   * Resolves with the committed record, or `null` when storage skipped the write.
+   */
+  async setLatestRecap(
+    agentId: string,
+    recap: AgentLatestRecap,
+  ): Promise<StoredAgentRecord | null> {
     const agent = this.requireAgent(agentId);
     if (!this.registry) {
       throw new Error("Agent storage is not configured");
     }
-    await this.registry.setLatestRecap(agentId, recap);
+    const record = await this.registry.setLatestRecap(agentId, recap);
     this.emitState(agent, { persist: false });
+    return record;
   }
 
   async setLabels(agentId: string, labels: Record<string, string>): Promise<void> {

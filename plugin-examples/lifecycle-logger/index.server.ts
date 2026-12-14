@@ -57,6 +57,18 @@ export default function contribute(server: PluginServerContext) {
     logHook("agent.archive.after", event);
   });
 
+  // Daemons older than the first fork build with this hook reject the name. Skip only that
+  // error so the other hooks stay registered.
+  try {
+    server.addHook("agent.recap.after", async ({ agent, recap }) => {
+      logHook("agent.recap.after", { agentId: agent.id, at: recap.at });
+    });
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.startsWith("Unknown lifecycle hook")) {
+      throw error;
+    }
+  }
+
   server.addHook("terminal.create.before", async ({ request }) => {
     logHook("terminal.create.before", { request });
     return request;

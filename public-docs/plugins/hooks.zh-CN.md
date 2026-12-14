@@ -59,6 +59,7 @@ Paseo 只观察返回的 Promise，因此独立任务没有错误报告，也没
 | `agent.open.before`       | 是   | `{ request }`                                          | 仅用于启动的 `env`、`appendSystemPrompt`、`tools`、`mcpServers`、`wrap` |
 | `agent.close.after`       | 否   | `{ agent }`                                            |                                                                         |
 | `agent.archive.after`     | 否   | `{ agent, archivedAt }`                                |                                                                         |
+| `agent.recap.after`       | 否   | `{ agent, recap }`                                     | `recap` 为 `{ text, at }`                                               |
 | `agent.turn.before`       | 否   | `{ agent, turnId }`                                    |                                                                         |
 | `agent.turn.after`        | 否   | `{ agent, turnId, outcome }`                           |                                                                         |
 | `agent.permission.before` | 否   | `{ agent, request }`                                   |                                                                         |
@@ -608,6 +609,23 @@ server.addHook("agent.close.after", async ({ agent }) => {
 server.addHook("agent.archive.after", async ({ agent, archivedAt }) => {
   console.log(agent, archivedAt);
 });
+```
+
+## agent.recap.after {#agentrecapafter}
+
+Paseo 保存了 Agent 的新回顾后触发，收到 `{ agent, recap: { text, at } }`，其中 `at` 是 Paseo 保存回顾的 ISO 时间。运行中和已关闭的 Agent 都会触发；内部、后台和已归档的 Agent 不会触发。只保留最新的一条回顾，需要旧回顾的处理器必须自行保存。
+
+此钩子从第一个包含它的 fork 构建开始可用。在较旧的守护进程上，`addHook` 会抛出 `Unknown lifecycle hook`。
+
+```ts
+try {
+  server.addHook("agent.recap.after", async ({ agent, recap }) => {
+    console.log(agent.id, recap.at, recap.text);
+  });
+} catch (error) {
+  // 较旧的守护进程会拒绝该名称。只忽略这一种错误，其他钩子仍会注册。
+  if (!(error instanceof Error) || !error.message.startsWith("Unknown lifecycle hook")) throw error;
+}
 ```
 
 ## agent.turn.before {#agentturnbefore}

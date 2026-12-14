@@ -27,6 +27,7 @@ export type {
   PluginTerminalCreateRequest,
   PluginCommandRunRequest,
   PluginHookAgent,
+  PluginAgentRecap,
   PluginSessionOpenRequest,
   PluginTurnRequest,
   PluginTurnRequestResult,

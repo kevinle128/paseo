@@ -206,7 +206,7 @@ export class AgentStorage {
   private cache: Map<string, StoredAgentRecord> = new Map();
   private pathById: Map<string, string> = new Map();
   private pathsById: Map<string, Set<string>> = new Map();
-  private pendingWrites: Map<string, Promise<void>> = new Map();
+  private pendingWrites: Map<string, Promise<StoredAgentRecord | null>> = new Map();
   private deleting: Set<string> = new Set();
   private daemonAgentIdsByExecution: Map<string, string> = new Map();
   private daemonExecutionKeysByAgentId: Map<string, string> = new Map();
@@ -379,23 +379,24 @@ export class AgentStorage {
     await this.queueRecordWrite(record);
   }
 
-  private queueRecordWrite(record: StoredAgentRecord): Promise<void> {
-    return this.queueRecordMutation(record.id, () => record);
+  private async queueRecordWrite(record: StoredAgentRecord): Promise<void> {
+    await this.queueRecordMutation(record.id, () => record);
   }
 
+  /** Resolves with the written record, or `null` when a delete in progress skipped the write. */
   private queueRecordMutation(
     agentId: string,
     mutate: (existing: StoredAgentRecord | null) => StoredAgentRecord,
-  ): Promise<void> {
+  ): Promise<StoredAgentRecord | null> {
     const prev = this.pendingWrites.get(agentId) ?? Promise.resolve();
-    const next = prev.then(async () => {
+    const next = prev.then(async (): Promise<StoredAgentRecord | null> => {
       if (this.deleting.has(agentId)) {
-        return undefined;
+        return null;
       }
 
       const record = mutate(this.cache.get(agentId) ?? null);
       await this.writeRecord(record);
-      return undefined;
+      return record;
     });
 
     const tracked = next.finally(() => {
@@ -507,10 +508,16 @@ export class AgentStorage {
     );
   }
 
-  /** Replaces the agent's newest recap. Snapshots keep it; it is not rebuilt from the live agent. */
-  async setLatestRecap(agentId: string, latestRecap: AgentLatestRecap): Promise<void> {
+  /**
+   * Replaces the agent's newest recap. Snapshots keep it; it is not rebuilt from the live agent.
+   * Resolves with the written record, or `null` when a delete in progress skipped the write.
+   */
+  async setLatestRecap(
+    agentId: string,
+    latestRecap: AgentLatestRecap,
+  ): Promise<StoredAgentRecord | null> {
     await this.load();
-    await this.queueRecordMutation(agentId, (existing) => {
+    return this.queueRecordMutation(agentId, (existing) => {
       if (!existing) {
         throw new Error(`Agent ${agentId} not found`);
       }

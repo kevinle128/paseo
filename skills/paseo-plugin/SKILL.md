@@ -513,17 +513,17 @@ export default function contribute(server: PluginServerContext) {
 }
 ```
 
-| Hook                                                             | Waits | Use it to                                                                                       |
-| ---------------------------------------------------------------- | ----- | ----------------------------------------------------------------------------------------------- |
-| `workspace.create.before`                                        | Yes   | Change the create request, such as the isolation                                                |
-| `worktree.create.before`                                         | Yes   | Change the branch, slug, or path of a new worktree                                              |
-| `worktree.create.after`                                          | Yes   | Prepare files in the worktree, or throw to stop creation                                        |
-| `agent.create.before`                                            | Yes   | Change the saved configuration, `env`, or `metadata` of a new agent                             |
-| `agent.open.before`                                              | Yes   | Add launch-only `env`, `appendSystemPrompt`, `tools`, and `mcpServers` each time an agent opens |
-| `workspace.create.after`, `workspace.archive.after`              | No    | Observe workspaces                                                                              |
-| `agent.create.after`, `agent.close.after`, `agent.archive.after` | No    | Observe agents                                                                                  |
-| `agent.turn.before`, `agent.turn.after`                          | No    | Observe turns. Read the turn and send a follow-up through `paseo`.                              |
-| `agent.permission.before`, `agent.permission.after`              | No    | Answer a pending permission through `paseo`, or observe its result                              |
+| Hook                                                                                  | Waits | Use it to                                                                                       |
+| ------------------------------------------------------------------------------------- | ----- | ----------------------------------------------------------------------------------------------- |
+| `workspace.create.before`                                                             | Yes   | Change the create request, such as the isolation                                                |
+| `worktree.create.before`                                                              | Yes   | Change the branch, slug, or path of a new worktree                                              |
+| `worktree.create.after`                                                               | Yes   | Prepare files in the worktree, or throw to stop creation                                        |
+| `agent.create.before`                                                                 | Yes   | Change the saved configuration, `env`, or `metadata` of a new agent                             |
+| `agent.open.before`                                                                   | Yes   | Add launch-only `env`, `appendSystemPrompt`, `tools`, and `mcpServers` each time an agent opens |
+| `workspace.create.after`, `workspace.archive.after`                                   | No    | Observe workspaces                                                                              |
+| `agent.create.after`, `agent.close.after`, `agent.archive.after`, `agent.recap.after` | No    | Observe agents                                                                                  |
+| `agent.turn.before`, `agent.turn.after`                                               | No    | Observe turns. Read the turn and send a follow-up through `paseo`.                              |
+| `agent.permission.before`, `agent.permission.after`                                   | No    | Answer a pending permission through `paseo`, or observe its result                              |
 
 - Every handler must be async.
 - A waiting hook that throws, returns invalid data, or runs longer than 30 seconds fails the operation.

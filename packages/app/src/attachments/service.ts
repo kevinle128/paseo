@@ -277,16 +277,12 @@ export async function releaseAttachmentPreviewUrl(input: {
 export async function deleteAttachments(
   attachments: readonly AttachmentMetadata[] | undefined,
 ): Promise<void> {
-  // A retained file is still in use, for example by a submit held for a plugin action; leave it
-  // for garbage collection, which deletes it once nothing retains or references it.
-  const retainedIds = collectRetainedAttachmentIds();
-  const deletable = attachments?.filter((attachment) => !retainedIds.has(attachment.id)) ?? [];
-  if (deletable.length === 0) {
+  if (!attachments || attachments.length === 0) {
     return;
   }
   const store = await getAttachmentStore();
   await Promise.all(
-    deletable.map(async (attachment) => {
+    attachments.map(async (attachment) => {
       try {
         await store.delete({ attachment });
       } catch (error) {

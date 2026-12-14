@@ -536,6 +536,23 @@ describe("AgentStorage", () => {
     test("rejects an unknown agent", async () => {
       await expect(storage.setLatestRecap("missing", recap)).rejects.toThrow(/not found/);
     });
+
+    test("returns the record it wrote", async () => {
+      const agentId = "agent-recap-returned";
+      await storage.applySnapshot(createManagedAgent({ id: agentId, lifecycle: "idle" }));
+      const written = await storage.setLatestRecap(agentId, recap);
+      expect(written?.id).toBe(agentId);
+      expect(written?.latestRecap).toEqual(recap);
+    });
+
+    test("returns null and writes nothing while a delete is in progress", async () => {
+      const agentId = "agent-recap-deleting";
+      await storage.applySnapshot(createManagedAgent({ id: agentId, lifecycle: "idle" }));
+      storage.beginDelete(agentId);
+      expect(await storage.setLatestRecap(agentId, recap)).toBeNull();
+      storage.abandonDelete(agentId);
+      expect((await storage.get(agentId))?.latestRecap).toBeUndefined();
+    });
   });
 
   test("stores titles independently of snapshots", async () => {

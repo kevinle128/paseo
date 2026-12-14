@@ -12,6 +12,7 @@ import {
   RecapProviderCooldown,
   resolveSessionRecapProviders,
 } from "./agent/session-recap-providers.js";
+import { describeHookAgent, type PluginLifecycle } from "./plugins/lifecycle/index.js";
 import type { RecapAgentSummary, SessionRecapPorts } from "./session-recap-service.js";
 
 interface SessionRecapPortDeps {
@@ -21,6 +22,8 @@ interface SessionRecapPortDeps {
   readProviderEntries: () => readonly ProviderSnapshotEntry[];
   lastAgentViewedAtMs: (agentId: string) => number | null;
   logger: { info: (obj: object, msg?: string) => void; warn: (obj: object, msg?: string) => void };
+  /** Told when a recap is stored. Omitted where no plugin host runs. */
+  lifecycle?: Pick<PluginLifecycle, "emit">;
   now?: () => number;
 }
 
@@ -163,11 +166,16 @@ export function createSessionRecapPorts(deps: SessionRecapPortDeps): SessionReca
       };
     },
     async store(agentId, recap) {
-      if (deps.agentManager.getAgent(agentId)) {
-        await deps.agentManager.setLatestRecap(agentId, recap);
-      } else {
-        await deps.agentStorage.setLatestRecap(agentId, recap);
-      }
+      // The committed record is null when storage skipped the write, so a skipped write emits
+      // nothing. The record also says whether the agent was archived while the recap was generated.
+      const record = deps.agentManager.getAgent(agentId)
+        ? await deps.agentManager.setLatestRecap(agentId, recap)
+        : await deps.agentStorage.setLatestRecap(agentId, recap);
+      if (!record || record.archivedAt || record.internal || record.background) return;
+      deps.lifecycle?.emit("agent.recap.after", {
+        agent: describeHookAgent(record),
+        recap: { text: recap.text, at: recap.createdAt },
+      });
     },
   };
 }
