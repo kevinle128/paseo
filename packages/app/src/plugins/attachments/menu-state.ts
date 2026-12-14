@@ -1,3 +1,4 @@
+import type { PluginComposerPane } from "@getpaseo/plugin/client";
 import type { ComposerModel, ComposerState } from "@/composer/model";
 import { toPluginComposer } from "../composer-items/model";
 import type { InstalledPlugin, PluginAttachmentSourceContribution } from "../types";
@@ -14,9 +15,10 @@ function evaluate(
   source: PluginAttachmentSourceContribution,
   model: ComposerModel,
   state: ComposerState,
+  pane: PluginComposerPane,
 ): AttachmentMenuRowState {
   try {
-    const menu = source.menuItem?.(toPluginComposer({ plugin, model, state }));
+    const menu = source.menuItem?.(toPluginComposer({ plugin, model, state }), { pane });
     if (!menu) return DEFAULT_ROW_STATE;
     return {
       disabled: menu.disabled === true,
@@ -37,8 +39,9 @@ export function createMenuStateReader(input: {
   plugin: InstalledPlugin;
   source: PluginAttachmentSourceContribution;
   model: ComposerModel | null;
+  pane: PluginComposerPane;
 }): { subscribe(listener: () => void): () => void; read(): AttachmentMenuRowState } {
-  const { plugin, source, model } = input;
+  const { plugin, source, model, pane } = input;
   let lastState: ComposerState | null = null;
   let lastResult = DEFAULT_ROW_STATE;
   return {
@@ -48,7 +51,7 @@ export function createMenuStateReader(input: {
       const state = model.getState();
       if (state !== lastState) {
         lastState = state;
-        lastResult = evaluate(plugin, source, model, state);
+        lastResult = evaluate(plugin, source, model, state, pane);
       }
       return lastResult;
     },

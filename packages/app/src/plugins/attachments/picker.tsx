@@ -7,6 +7,7 @@ import { DaemonRpcError } from "@getpaseo/client";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type { PluginAttachmentItem, PluginSerializableIcon } from "@getpaseo/plugin";
 import type { PluginAttachmentSourceContribution } from "../types";
+import type { PluginComposerPane } from "@getpaseo/plugin/client";
 import { searchPluginAttachments } from "@getpaseo/plugin/client/host";
 import type { UserComposerAttachment } from "@/attachments/types";
 import type { AttachmentMenuItem } from "@/composer/input/input";
@@ -60,6 +61,8 @@ interface PluginAttachmentPickerInput {
     workspaceId: string | null;
     /** `null` in a pane with no agent yet. */
     agentId: string | null;
+    /** The draft tab's id in a pane with no agent yet; `null` otherwise. */
+    draftId: string | null;
     /** `null` when the composer has no working directory. */
     cwd: string | null;
   };
@@ -92,22 +95,30 @@ function installedAttachmentSources(
     );
 }
 
+/** `onSelect` promises the plugin a pane named by its agent or its draft. */
+function namesPane(pane: PluginComposerPane): boolean {
+  return pane.agentId !== null || pane.draftId !== null;
+}
+
 /**
  * A source that links to the pane needs the composer it will act on, and has nothing to link in
- * the New workspace composer.
+ * the New workspace composer or in a composer that names no pane.
  */
 function isSourceAvailable(
   source: PluginAttachmentSourceContribution,
   context: ComposerState["context"] | null,
+  pane: PluginComposerPane,
 ): boolean {
   if (!source.onSelect && !source.menuItem) return true;
   if (!context) return false;
-  return !(source.onSelect && context === "new-workspace");
+  if (!source.onSelect) return true;
+  return context !== "new-workspace" && namesPane(pane);
 }
 
 function buildMenuItems(input: {
   sources: InstalledAttachmentSource[];
   model: ComposerModel | null;
+  pane: PluginComposerPane;
   t: TFunction;
   onOpen: (key: string) => void;
 }): AttachmentMenuItem[] {
@@ -120,7 +131,14 @@ function buildMenuItems(input: {
       onSelect: () => input.onOpen(key),
       // Read only while the menu is open; see createMenuStateReader.
       ...(source.menuItem
-        ? { liveState: createMenuStateReader({ plugin, source, model: input.model }) }
+        ? {
+            liveState: createMenuStateReader({
+              plugin,
+              source,
+              model: input.model,
+              pane: input.pane,
+            }),
+          }
         : {}),
     };
   });
@@ -142,10 +160,11 @@ function renderTrailing(item: PluginAttachmentItem | undefined): ReactElement | 
 }
 
 /** Links the item through the source's `onSelect`, or toggles it as a tray attachment. False when it could do neither. */
-function selectAttachmentItem(input: {
+export function selectAttachmentItem(input: {
   entry: InstalledAttachmentSource;
   item: PluginAttachmentItem;
   model: ComposerModel | null;
+  pane: PluginComposerPane;
   attachments: UserComposerAttachment[];
   onChangeAttachments: (attachments: UserComposerAttachment[]) => void;
   onPluginAction: (action: Promise<void>) => void;
@@ -154,11 +173,13 @@ function selectAttachmentItem(input: {
   const { item, model } = input;
   const { onSelect } = source;
   if (onSelect) {
-    if (!model) return false;
+    if (!model || !namesPane(input.pane)) return false;
     const composer = toPluginComposer({ plugin, model, state: model.getState() });
     // An async wrapper turns a synchronous throw into a rejection the composer reports. The item
     // is the search cache's own object, so the plugin gets a copy it may change.
-    input.onPluginAction((async () => onSelect({ item: ownCopy(item), composer }))());
+    input.onPluginAction(
+      (async () => onSelect({ item: ownCopy(item), composer, pane: input.pane }))(),
+    );
     return true;
   }
   const attachment = createPluginResourceAttachment(
@@ -263,6 +284,12 @@ export function usePluginAttachmentPicker(
   const { t } = useTranslation();
   const plugins = useInstalledPlugins();
   const { model } = input;
+  const { workspaceId, agentId, draftId } = input.pane;
+  // The identity alone; `cwd` is a search input, not part of which pane this is.
+  const pluginPane = useMemo<PluginComposerPane>(
+    () => Object.freeze({ workspaceId, agentId, draftId }),
+    [workspaceId, agentId, draftId],
+  );
   const allSources = useMemo(
     () => installedAttachmentSources(plugins, input.serverId),
     [input.serverId, plugins],
@@ -271,8 +298,8 @@ export function usePluginAttachmentPicker(
   // state changes with every keystroke in the prompt.
   const composerContext = useMemo(() => (model ? model.getState().context : null), [model]);
   const sources = useMemo(
-    () => allSources.filter(({ source }) => isSourceAvailable(source, composerContext)),
-    [allSources, composerContext],
+    () => allSources.filter(({ source }) => isSourceAvailable(source, composerContext, pluginPane)),
+    [allSources, composerContext, pluginPane],
   );
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -310,13 +337,23 @@ export function usePluginAttachmentPicker(
         entry: active,
         item,
         model,
+        pane: pluginPane,
         attachments: input.attachments,
         onChangeAttachments,
         onPluginAction,
       });
       if (done) close();
     },
-    [active, close, input.attachments, itemById, model, onChangeAttachments, onPluginAction],
+    [
+      active,
+      close,
+      input.attachments,
+      itemById,
+      model,
+      onChangeAttachments,
+      onPluginAction,
+      pluginPane,
+    ],
   );
   const renderOption = useCallback(
     ({
@@ -341,8 +378,8 @@ export function usePluginAttachmentPicker(
     [groupHeaders, itemById],
   );
   const menuItems = useMemo(
-    () => buildMenuItems({ sources, model, t, onOpen: setActiveKey }),
-    [model, sources, t],
+    () => buildMenuItems({ sources, model, pane: pluginPane, t, onOpen: setActiveKey }),
+    [model, pluginPane, sources, t],
   );
   if (!active) return { menuItems, picker: null };
   return {

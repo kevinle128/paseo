@@ -48,6 +48,7 @@ function createTestPlugin(): InstalledPlugin {
       openScreen: () => {},
       openSurface: () => {},
       composers: (() => []) as never,
+      paneMetadata: (() => null) as never,
       openPanel: () => {},
       workspaceLayout: (() => ({})) as never,
       subscribe: (() => ({ close: () => {} })) as never,

@@ -4065,10 +4065,12 @@ check also accepts the stable core of a prerelease version.
 client.supportsLinkedAttachmentSources &&
   client.addAttachmentSource({
     ...tasks, // defineAttachmentSource({ ..., wantsPaneContext: true })
-    async onSelect({ item, composer }) {
+    async onSelect({ item, composer, pane }) {
       await composer.setMetadata({ "acme.task": { id: item.id } });
+      // Later, read exactly this pane again, not the focused one.
+      const live = client.paneMetadata(pane);
     },
-    menuItem(composer) {
+    menuItem(composer, { pane }) {
       const linked = composer.agent.metadata["acme.task"];
       return linked
         ? { disabled: true, hint: "This pane is linked. Open a new pane for another task" }
@@ -4083,12 +4085,31 @@ client.supportsLinkedAttachmentSources &&
 | `group`            | Item                | Header text. The picker puts a header above the first shown row of each run of equal values. Used only with `wantsPaneContext`.                                                                                                                                                                                                                                   |
 | `status`           | Item                | Trailing badge `{ label, tone? }`. `tone` is `neutral` (default), `running`, `success`, `warning`, or `error`.                                                                                                                                                                                                                                                    |
 | `icon`             | Item                | Lucide icon name for the leading slot.                                                                                                                                                                                                                                                                                                                            |
-| `onSelect`         | Source, client only | Runs instead of adding a tray attachment. The composer's send waits until the returned promise settles, in a draft pane and in a pane with a running agent. A rejection shows an error toast.                                                                                                                                                                     |
-| `menuItem`         | Source, client only | Read when the "+" menu renders. `disabled` dims the row; `hint` is its tooltip. Keep it a fast, pure read.                                                                                                                                                                                                                                                        |
+| `onSelect`         | Source, client only | Runs instead of adding a tray attachment, with `{ item, composer, pane }`. The composer's send waits until the returned promise settles, in a draft pane and in a pane with a running agent. A rejection shows an error toast.                                                                                                                                    |
+| `menuItem`         | Source, client only | Called as `menuItem(composer, { pane })` when the "+" menu renders. `disabled` dims the row; `hint` is its tooltip. Keep it a fast, pure read.                                                                                                                                                                                                                    |
 
 A source with `onSelect` is not listed in the New workspace composer, which has no pane to link.
 `composer.setMetadata` on a draft pane is kept with the draft and lands on the agent when it is
 created.
+
+#### Which pane a pick came from
+
+`pane` is `{ workspaceId: string | null; agentId: string | null; draftId: string | null }`
+(`PluginComposerPane`). A pane with an agent sets `agentId`. A pane with no agent yet sets `draftId`,
+the id of the draft tab. Exactly one of the two is set. Both are `null` only in `menuItem` for a
+source shown in the New workspace composer, which has no pane. A draft's `draftId` is its own: two
+draft panes in the same workspace and folder have different ids, and the id stays the same while the
+draft is open. When the first message turns the draft into an agent, the draft's metadata goes to
+the agent as before.
+
+`client.paneMetadata(pane)` (also `paneMetadata` on every command context) reads that one pane's
+metadata now. It takes the `agentId`/`draftId` pair of a `pane` and returns the metadata of a running
+agent, or what a draft will create its agent with. It returns `null` when the agent is not running. A
+draft with no metadata, or one that has already become an agent, gives `{}`. It throws when the input
+names both or neither. Call it again when you process the pick; a value you read earlier can be old.
+
+`client.supportsPaneIdentity` is `true` when the app passes `pane` and has `paneMetadata`; older apps
+leave it `undefined`. Like `supportsLinkedAttachmentSources`, it depends on the app only.
 
 A search handler that throws `Error("Sign in first")` shows exactly `Sign in first` as the picker's
 empty text.

@@ -97,6 +97,18 @@ export function useComposer(): PluginComposer {
 }
 
 /**
+ * Names one pane: the chat of a running agent, or a draft that has no agent yet. Exactly one of
+ * `agentId` and `draftId` is set, except in the New workspace composer, which has no pane and
+ * sets neither. `draftId` is the draft tab's own id. It stays the same while the draft is open,
+ * and it differs between two drafts in the same workspace and folder.
+ */
+export interface PluginComposerPane {
+  readonly workspaceId: string | null;
+  readonly agentId: string | null;
+  readonly draftId: string | null;
+}
+
+/**
  * Names the running agent whose composer a plugin wants. Both forms resolve to the same
  * `PluginComposer` an item of that agent's composer gets from `useComposer()`.
  */

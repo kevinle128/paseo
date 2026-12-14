@@ -37,6 +37,8 @@ function fakeModel() {
   };
 }
 
+const pane = { workspaceId: "ws-1", agentId: "agent-1", draftId: null };
+
 const plugin = {
   id: "tasks",
   locale: "en",
@@ -49,7 +51,7 @@ describe("createMenuStateReader", () => {
     const source = { id: "tasks", menuItem } as unknown as PluginAttachmentSourceContribution;
     const { model, type, listenerCount } = fakeModel();
 
-    createMenuStateReader({ plugin, source, model });
+    createMenuStateReader({ plugin, source, model, pane });
     type("a");
     type("ab");
 
@@ -57,11 +59,21 @@ describe("createMenuStateReader", () => {
     expect(listenerCount()).toBe(0);
   });
 
+  it("hands menuItem the pane the menu belongs to", () => {
+    const menuItem = vi.fn(() => undefined);
+    const source = { id: "tasks", menuItem } as unknown as PluginAttachmentSourceContribution;
+    const { model } = fakeModel();
+
+    createMenuStateReader({ plugin, source, model, pane }).read();
+
+    expect(menuItem).toHaveBeenCalledWith(expect.anything(), { pane });
+  });
+
   it("evaluates once per composer state and returns the same object until it changes", () => {
     const menuItem = vi.fn(() => ({ disabled: true, hint: "Linked" }));
     const source = { id: "tasks", menuItem } as unknown as PluginAttachmentSourceContribution;
     const { model, type } = fakeModel();
-    const reader = createMenuStateReader({ plugin, source, model });
+    const reader = createMenuStateReader({ plugin, source, model, pane });
 
     const first = reader.read();
     expect(reader.read()).toBe(first);
@@ -83,7 +95,7 @@ describe("createMenuStateReader", () => {
     } as unknown as PluginAttachmentSourceContribution;
     const { model } = fakeModel();
 
-    expect(createMenuStateReader({ plugin, source, model }).read()).toEqual({
+    expect(createMenuStateReader({ plugin, source, model, pane }).read()).toEqual({
       disabled: false,
       tooltip: undefined,
     });
