@@ -41,6 +41,9 @@ export function useMarkdownSource(
   links: {
     commandNames?: ReadonlySet<string>;
     forgeReferencePattern?: string;
+    forgeReferenceGuardsPaths?: boolean;
+    forgeUrlLabel?: (url: string) => string | null;
+    streaming?: boolean;
     destinations?: MarkdownDestinations;
   } = {},
   /** Identity of this occurrence's image acquisitions. Defaults to one per call site. */
@@ -48,7 +51,14 @@ export function useMarkdownSource(
 ) {
   const ownOccurrence = useId();
   const occurrenceKey = occurrence ?? ownOccurrence;
-  const { commandNames, forgeReferencePattern, destinations = "host" } = links;
+  const {
+    commandNames,
+    forgeReferencePattern,
+    forgeReferenceGuardsPaths,
+    forgeUrlLabel,
+    streaming,
+    destinations = "host",
+  } = links;
   // Only the default mode reads host files.
   const hostImages = destinations === "host";
   const workspaceRoot = hostImages ? context.workspaceRoot : undefined;
@@ -58,9 +68,21 @@ export function useMarkdownSource(
         supportsSvg: isWeb,
         commandNames,
         forgeReferencePattern,
+        forgeReferenceGuardsPaths,
+        forgeUrlLabel,
+        streaming,
         destinations,
       }),
-    [text, workspaceRoot, commandNames, forgeReferencePattern, destinations],
+    [
+      text,
+      workspaceRoot,
+      commandNames,
+      forgeReferencePattern,
+      forgeReferenceGuardsPaths,
+      forgeUrlLabel,
+      streaming,
+      destinations,
+    ],
   );
   const sources = [...new Set(prepared.images.map((image) => image.source))];
   const acquisitions = sources.map((source) => {

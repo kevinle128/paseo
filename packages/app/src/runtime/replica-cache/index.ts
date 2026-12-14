@@ -7,6 +7,7 @@ import {
   AgentStatusSchema,
   AgentTimelineItemPayloadSchema,
   ForgeWebSchema,
+  WorkspaceSubmoduleSchema,
   WorkspaceGitHubRuntimePayloadSchema,
 } from "@getpaseo/protocol/messages";
 import { AgentProviderSchema } from "@getpaseo/protocol/provider-manifest";
@@ -374,6 +375,7 @@ const StoredWorkspaceSchema = z.strictObject({
   githubRuntime: WorkspaceGitHubRuntimePayloadSchema,
   forge: z.string().optional(),
   forgeWeb: ForgeWebSchema.optional(),
+  submodules: z.array(WorkspaceSubmoduleSchema).optional(),
 });
 
 const StoredProjectSchema = z.strictObject({
@@ -883,6 +885,7 @@ function serializeWorkspace(workspace: WorkspaceDescriptor): StoredWorkspace {
     githubRuntime: workspace.githubRuntime,
     forge: workspace.forge,
     forgeWeb: workspace.forgeWeb,
+    submodules: workspace.submodules,
   };
 }
 

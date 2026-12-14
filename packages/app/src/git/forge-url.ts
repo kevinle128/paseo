@@ -73,7 +73,7 @@ interface ForgeWebLocation {
   repo: string;
 }
 
-function isValidRepoPath(path: string): boolean {
+export function isValidRepoPath(path: string): boolean {
   const segments = path.split("/").filter((segment) => segment.length > 0);
   if (segments.length === 0) {
     return false;

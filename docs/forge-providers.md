@@ -256,6 +256,15 @@ are stale, run `npm run build:server`.
   prose: GitHub has no `!`, and its `#` targets `/issues/`, which GitHub
   redirects to the pull request. `packages/app/src/git/forge-shorthand` builds
   the recognition pattern from the workspace descriptor's forge and remote.
+- Submodules: the daemon reads `.gitmodules` (also after a working-tree edit) and
+  publishes `submodules` on the workspace descriptor. `plane#24` and
+  `owner/repo#24` open on the matching submodule's own remote and host, a bare
+  `#24` always opens on the workspace repository, and an unknown qualifier is
+  plain text once the workspace has submodules. The daemon never probes a
+  submodule host that `.gitmodules` alone names: only cloud hosts and the host of
+  the workspace's own remote resolve to a forge. Full issue, pull request and
+  merge request URLs in prose render with the same short label and keep their
+  address.
 - GitLab pipeline status constants belong to the GitLab adapter/client module,
   not protocol.
 - GitLab `manual` jobs need `allow_failure` to distinguish optional gray jobs

@@ -152,6 +152,7 @@ export interface WorkspaceDescriptor {
   githubRuntime?: WorkspaceDescriptorPayload["githubRuntime"];
   forge?: WorkspaceDescriptorPayload["forge"];
   forgeWeb?: WorkspaceDescriptorPayload["forgeWeb"];
+  submodules?: WorkspaceDescriptorPayload["submodules"];
   project?: ProjectPlacementPayload;
 }
 
@@ -199,6 +200,7 @@ export function normalizeWorkspaceDescriptor(
     githubRuntime: payload.githubRuntime,
     forge: payload.forge,
     forgeWeb: payload.forgeWeb,
+    submodules: payload.submodules,
     project: payload.project,
   };
 }

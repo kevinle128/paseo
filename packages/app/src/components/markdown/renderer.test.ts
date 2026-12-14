@@ -460,14 +460,14 @@ it("recognizes forge references in prose but not in code, links or paths", async
   const shorthand = createForgeShorthand({
     forge: "gitlab",
     remoteUrl: "git@gitlab.com:g/p.git",
-  })!;
+  });
   const source = [
     "Fixed in #12 and !13, see g/sub/q#14 and https://example.com/a#15.",
     "`#16` and [#17](https://example.com) and src/app/index.ts and src/a/b/c#18",
     "```\n#19\n```",
   ].join("\n\n");
   const prepared = prepareMarkdownSource(source, "/repo", {
-    forgeReferencePattern: shorthand.pattern,
+    forgeReferencePattern: shorthand.pattern ?? undefined,
   });
   const tree = recognizeTextLinks(
     await parseMarkdown(prepared.render(), { latexMath: false }),
@@ -494,6 +494,176 @@ it("recognizes forge references in prose but not in code, links or paths", async
   expect(toNativeLinkRecognition(prepared.linkRecognition).text).toMatchObject({
     isDisabled: false,
     isDefault: false,
+  });
+});
+
+const PLANE_SUBMODULE = {
+  name: "plane",
+  path: "plane",
+  remoteUrl: "https://github.com/kevinle128/plane.git",
+  forge: "github",
+  forgeWeb: { host: "github.com" },
+};
+
+async function recognizedLinks(
+  source: string,
+  options: Parameters<typeof prepareMarkdownSource>[2],
+): Promise<string[]> {
+  const prepared = prepareMarkdownSource(source, "/repo", options);
+  const tree = recognizeTextLinks(
+    await parseMarkdown(prepared.render(), { latexMath: false }),
+    prepared.linkRecognition.text,
+    prepared.linkRecognition.inlineCode,
+  );
+  const urls: string[] = [];
+  function collect(node: ASTNode) {
+    if (node.type === "Link" && node.attributes?.recognizedLink === "true") {
+      urls.push(String(node.attributes.url));
+    }
+    node.children?.forEach(collect);
+  }
+  collect(tree);
+  return urls;
+}
+
+describe("forge references in a workspace with submodules", () => {
+  const shorthand = createForgeShorthand({
+    forge: "gitlab",
+    remoteUrl: "https://git.oceanlabs.dev/system/operator-master.git",
+    forgeWeb: { host: "git.oceanlabs.dev" },
+    submodules: [PLANE_SUBMODULE],
+  });
+  const options = {
+    forgeReferencePattern: shorthand.pattern ?? undefined,
+    forgeReferenceGuardsPaths: shorthand.guardsQualifiedPaths,
+  };
+
+  it("links a known qualifier and a bare number, and nothing for an unknown qualifier", async () => {
+    const source = [
+      "plane#24 and #7 and operator-master!11",
+      "unknown/group/repo#3",
+      "a/b/c/d#4",
+      "foo/bar#5 and foo#6",
+    ].join("\n\n");
+
+    expect(await recognizedLinks(source, options)).toEqual([
+      "plane#24",
+      "#7",
+      "operator-master!11",
+    ]);
+  });
+
+  it("still links a prose path that is not followed by a reference", async () => {
+    expect(await recognizedLinks("see src/app/index.ts and a/b/c.", options)).toEqual([
+      "src/app/index.ts",
+      "a/b/c",
+    ]);
+  });
+
+  it("does not read an unknown qualifier as a path when no reference can resolve", async () => {
+    const unresolved = createForgeShorthand({
+      forge: null,
+      remoteUrl: null,
+      submodules: [{ name: "plane", path: "plane" }],
+    });
+    const guarded = {
+      forgeReferencePattern: unresolved.pattern ?? undefined,
+      forgeReferenceGuardsPaths: unresolved.guardsQualifiedPaths,
+    };
+
+    expect(unresolved.pattern).toBeNull();
+    expect(await recognizedLinks("unknown/group/repo#3 and src/a/b.ts", guarded)).toEqual([
+      "src/a/b.ts",
+    ]);
+  });
+
+  it("builds a pattern the native engines accept", () => {
+    const prepared = prepareMarkdownSource("plane#24", "/repo", options);
+
+    expect(toNativeLinkRecognition(prepared.linkRecognition).text).toMatchObject({
+      isDisabled: false,
+      isDefault: false,
+    });
+  });
+});
+
+describe("forge URLs rendered with a short label", () => {
+  const shorthand = createForgeShorthand({
+    forge: "gitlab",
+    remoteUrl: "https://git.oceanlabs.dev/system/operator-master.git",
+    forgeWeb: { host: "git.oceanlabs.dev" },
+    submodules: [PLANE_SUBMODULE],
+  });
+  const forgeUrlLabel = shorthand.labelUrl;
+  const PR = "https://github.com/kevinle128/plane/pull/24";
+
+  it("turns a bare URL into a link that keeps the original URL", async () => {
+    const prepared = prepareMarkdownSource(`See ${PR}.`, "/repo", { forgeUrlLabel });
+
+    expect(prepared.render()).toBe(`See [plane\\#24](<${PR}>).`);
+    const tree = await parseMarkdown(prepared.render(), { latexMath: false });
+    const link = tree.children?.[0]?.children?.find((node) => node.type === "Link");
+    expect(link?.attributes?.url).toBe(PR);
+    expect(link?.children?.[0]?.content).toBe("plane#24");
+  });
+
+  it("labels a merge request of the workspace repository with its sigil", () => {
+    const url = "https://git.oceanlabs.dev/system/operator-master/-/merge_requests/11";
+
+    expect(prepareMarkdownSource(url, "/repo", { forgeUrlLabel }).render()).toBe(
+      `[operator\\-master\\!11](<${url}>)`,
+    );
+  });
+
+  it.each([
+    ["a code span", `\`${PR}\``],
+    ["a fence", `\`\`\`\n${PR}\n\`\`\``],
+    ["an authored link", `[the PR](${PR})`],
+    ["an autolink", `<${PR}>`],
+    ["a URL on an unknown host", "https://example.com/kevinle128/plane/pull/24"],
+    ["a URL with a trailing path", `${PR}/files`],
+  ])("leaves %s as written", (_name, source) => {
+    expect(prepareMarkdownSource(source, "/repo", { forgeUrlLabel }).render()).toBe(source);
+  });
+
+  it("does not shorten a URL that is still arriving", () => {
+    const partial = "see https://github.com/kevinle128/plane/pull/2";
+
+    expect(
+      prepareMarkdownSource(partial, "/repo", { forgeUrlLabel, streaming: true }).render(),
+    ).toBe(partial);
+    expect(prepareMarkdownSource(partial, "/repo", { forgeUrlLabel }).render()).toBe(
+      "see [plane\\#2](<https://github.com/kevinle128/plane/pull/2>)",
+    );
+  });
+
+  it.each([
+    ["bold", `**${PR}**`, `**[plane\\#24](<${PR}>)**`],
+    ["italic with asterisks", `*${PR}*`, `*[plane\\#24](<${PR}>)*`],
+    ["italic with underscores", `_${PR}_`, `_[plane\\#24](<${PR}>)_`],
+    ["bold in a sentence", `Fixed in **${PR}** today`, `Fixed in **[plane\\#24](<${PR}>)** today`],
+  ])("labels a URL that fills a %s span", (_name, source, expected) => {
+    expect(prepareMarkdownSource(source, "/repo", { forgeUrlLabel }).render()).toBe(expected);
+  });
+
+  it("leaves a URL that continues into emphasis right after it", () => {
+    const source = `${PR}*more*`;
+
+    expect(prepareMarkdownSource(source, "/repo", { forgeUrlLabel }).render()).toBe(source);
+  });
+
+  it("applies the label together with the entity and spoiler edits of the same text", () => {
+    const source = `Tom &amp; Jerry ${PR} then ||secret|| &lt;done&gt;`;
+
+    expect(prepareMarkdownSource(source, "/repo", { forgeUrlLabel }).render()).toBe(
+      `Tom \\& Jerry [plane\\#24](<${PR}>) then \\|\\|secret\\|\\| \\<done\\>`,
+    );
+  });
+
+  it("leaves URLs alone when the destinations are not the host's", () => {
+    expect(
+      prepareMarkdownSource(PR, undefined, { forgeUrlLabel, destinations: "https" }).render(),
+    ).toBe(PR);
   });
 });
 
@@ -1430,10 +1600,9 @@ describe("https-only destinations Markdown", () => {
       forge: "github",
       remoteUrl: "https://github.com/acme/widgets.git",
     });
-    expect(shorthand).not.toBeNull();
     const { linkRecognition } = httpsOnly(
       "Fixes #123 and other/repo#456, touches src/index.ts and `package.json`, see https://example.com/docs",
-      shorthand!.pattern,
+      shorthand.pattern ?? undefined,
     );
     expect(
       "Fixes #123 and other/repo#456, touches src/index.ts, see https://example.com/docs".match(

@@ -112,6 +112,17 @@ it("shows the alt text of a file image in Markdown that belongs to no host", asy
   );
 });
 
+it("hands the forge URL label and the streaming state to the Markdown source", () => {
+  const url = "https://github.com/kevinle128/plane/pull/24";
+  const forgeUrlLabel = (candidate: string) => (candidate === url ? "plane#24" : null);
+
+  const settled = renderMarkdownSource(`See ${url}`, {}, { forgeUrlLabel });
+  const streaming = renderMarkdownSource(`See ${url}`, {}, { forgeUrlLabel, streaming: true });
+
+  expect(settled.result.current.markdown).toBe(`See [plane\\#24](<${url}>)`);
+  expect(streaming.result.current.markdown).toBe(`See ${url}`);
+});
+
 it("never calls client.readFile when destinations are restricted to https", async () => {
   const files = createHostFiles();
   const { result, queryClient } = renderMarkdownSource(

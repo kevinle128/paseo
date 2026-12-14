@@ -398,6 +398,30 @@ describe("ReplicaCache", () => {
     expect(restored.workspaces.get(workspace.id)?.forgeWeb).toEqual(forgeWeb);
   });
 
+  it("preserves the workspace's submodules across cache reopen", async () => {
+    const storage = new MemoryStorage();
+    const writer = createCache(storage);
+    const baseline = directory({ workspaces: { generation: "g", afterSeq: 8 } });
+    const submodules = [
+      {
+        name: "plane",
+        path: "plane",
+        remoteUrl: "https://github.com/kevinle128/plane.git",
+        forge: "github",
+        forgeWeb: { host: "github.com" },
+      },
+      { name: "unresolved", path: "libs/unresolved" },
+    ];
+    const workspace = normalizeWorkspaceDescriptor({ ...workspacePayload(), submodules });
+    baseline.workspaces.set(workspace.id, workspace);
+    commitDirectory(writer, SERVER_ID, baseline);
+    await writer.flush();
+
+    const restored = await createCache(storage).readDirectory(SERVER_ID);
+
+    expect(restored.workspaces.get(workspace.id)?.submodules).toEqual(submodules);
+  });
+
   it("preserves workspace sorting timestamps across cache reopen", async () => {
     const storage = new MemoryStorage();
     const writer = createCache(storage);

@@ -204,7 +204,10 @@ const MarkdownPart = memo(function MarkdownPart({
     resolveHostImageContext(destinations, imageContext, environment),
     {
       commandNames: commandHints?.names,
-      forgeReferencePattern: activeForgeShorthand?.pattern,
+      forgeReferencePattern: activeForgeShorthand?.pattern ?? undefined,
+      forgeReferenceGuardsPaths: activeForgeShorthand?.guardsQualifiedPaths,
+      forgeUrlLabel: destinations === "host" ? activeForgeShorthand?.labelUrl : undefined,
+      streaming,
       destinations,
     },
     imageOccurrence,
