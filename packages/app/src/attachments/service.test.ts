@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { AttachmentMetadata, AttachmentStore, SaveAttachmentInput } from "@/attachments/types";
+import { retainAttachmentForGarbageCollection } from "./gc-retention";
 import { __setAttachmentStoreForTests } from "./store";
 import {
+  deleteAttachments,
   encodeAttachmentsForSend,
   garbageCollectAttachments,
   persistAttachmentFromBytes,
@@ -92,6 +94,29 @@ describe("attachment service", () => {
         source: { kind: "bytes", bytes },
       },
     ]);
+  });
+
+  it("leaves a retained attachment for garbage collection when the tray deletes it", async () => {
+    const deleted: string[] = [];
+    __setAttachmentStoreForTests({
+      ...createRecordingStore(),
+      async delete({ attachment }) {
+        deleted.push(attachment.id);
+      },
+    });
+    const held = createAttachment({ id: "att_held" });
+    const free = createAttachment({ id: "att_free" });
+    const release = retainAttachmentForGarbageCollection(held.id);
+
+    try {
+      await deleteAttachments([held, free]);
+      expect(deleted).toEqual(["att_free"]);
+    } finally {
+      release();
+    }
+
+    await deleteAttachments([held]);
+    expect(deleted).toEqual(["att_free", "att_held"]);
   });
 
   it("keeps provider send output byte-compatible", async () => {

@@ -1795,7 +1795,9 @@ function ComposerContentImpl({
       const clientSlashCommand = resolveClientSlashCommand({ text, hasAttachments });
       if (clientSlashCommand && canRunClientSlashCommand(clientSlashCommand)) {
         if (dropCommand) {
-          console.warn(`[Composer] Dropped ${text}: the draft changed while it waited`);
+          console.warn(
+            `[Composer] Dropped /${clientSlashCommand.name}: the draft changed while it waited`,
+          );
           return true;
         }
         runClientSlashCommand(clientSlashCommand);
@@ -1807,7 +1809,9 @@ function ComposerContentImpl({
       });
       if (!pluginSlashCommand) return false;
       if (dropCommand) {
-        console.warn(`[Composer] Dropped ${text}: the draft changed while it waited`);
+        console.warn(
+          `[Composer] Dropped /${pluginSlashCommand.command.name}: the draft changed while it waited`,
+        );
         return true;
       }
       runPluginClientSlashCommand(pluginSlashCommand, hasAttachments, text);
@@ -2198,7 +2202,8 @@ function ComposerContentImpl({
         .finally(() => {
           releaseHeldAttachments();
           if (waits && isMountedRef.current) {
-            setIsWaitingForPlugin(false);
+            // A draft command the send started owns the flag until its own lifecycle ends.
+            if (!pendingPluginAction.isCommandPending()) setIsWaitingForPlugin(false);
             messageInputRef.current?.refreshTextPresence();
           }
         });
