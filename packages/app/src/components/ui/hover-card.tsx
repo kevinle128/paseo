@@ -613,9 +613,14 @@ function HoverCardSurface({
 
   useLayoutEffect(place, [place]);
 
+  // The cap is measured geometry, so it rides the frame style's inline lane with the position.
   const frameStyle = useMemo(
-    () => ({ position: "absolute" as const, ...(position ?? { top: -9999, left: -9999 }) }),
-    [position],
+    () => ({
+      position: "absolute" as const,
+      ...(position ?? { top: -9999, left: -9999 }),
+      ...cap,
+    }),
+    [cap, position],
   );
   const bridgeStyle = useMemo(
     () =>
@@ -630,7 +635,7 @@ function HoverCardSurface({
         : null,
     [bridge],
   );
-  const surfaceStyle = useMemo(() => [styles.surface, style, cap], [cap, style]);
+  const surfaceStyle = useMemo(() => [styles.surface, style], [style]);
   const scrollContentStyle = useMemo(() => childLayoutStyle([styles.surface, style]), [style]);
 
   return (
