@@ -346,6 +346,35 @@ describe("OpenDocument text panel", () => {
   });
 });
 
+describe("OpenDocument spreadsheet panel", () => {
+  it("is listed once, among the rendering panels, before the plugin panels", () => {
+    const ids = builtins.map((candidate) => candidate.id);
+    expect(ids.filter((id) => id === "builtin:ods")).toHaveLength(1);
+    expect(ids.indexOf("builtin:ods")).toBeLessThan(ids.indexOf("builtin:source"));
+    // The OpenDocument panels list in the order text, spreadsheet, presentation.
+    expect(ids.indexOf("builtin:odt")).toBeLessThan(ids.indexOf("builtin:ods"));
+    expect(ids.indexOf("builtin:ods")).toBeLessThan(ids.indexOf("builtin:odp"));
+    const pluginOds: FilePanelCandidate = {
+      id: "plugin:odf-panel/ods",
+      builtin: false,
+      files: { extensions: ["ods"] },
+    };
+    const withPlugin = filePanelCatalog([pluginOds]).map((candidate) => candidate.id);
+    expect(withPlugin.indexOf("builtin:ods")).toBeLessThan(withPlugin.indexOf(pluginOds.id));
+  });
+
+  it("opens a binary .ods, in any case, with the OpenDocument spreadsheet panel alone", () => {
+    for (const path of ["budget.ods", "docs/BUDGET.ODS"]) {
+      expect(candidateIds(binaryFile(path))).toEqual(["builtin:ods"]);
+      expect(panelId(binaryFile(path))).toBe("builtin:ods");
+    }
+  });
+
+  it("keeps an empty .ods that an old daemon reports as text on Source", () => {
+    expect(candidateIds(textFile("empty.ods"))).toEqual(["builtin:source"]);
+  });
+});
+
 describe("Excel panel", () => {
   it("is listed once, among the rendering panels, before the plugin panels", () => {
     const ids = builtins.map((candidate) => candidate.id);

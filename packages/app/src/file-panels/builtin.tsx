@@ -21,6 +21,7 @@ import { PdfFilePanel } from "./preview/pdf/pdf-panel";
 import { RtfPreview } from "./preview/rtf/rtf-preview";
 import { OdpFilePanel } from "./preview/open-document/odp-panel";
 import { EpubFilePanel } from "./preview/epub/epub-panel";
+import { OdsFilePanel } from "./preview/open-document/ods-panel";
 import { OdtFilePanel } from "./preview/open-document/odt-panel";
 import { DocxFilePanel } from "./preview/office/docx-panel";
 import { useFilePreviewDownload } from "./preview/use-file-preview-download";
@@ -128,6 +129,7 @@ const components = {
   "builtin:pdf": PdfFilePanel,
   "builtin:docx": DocxFilePanel,
   "builtin:odt": OdtFilePanel,
+  "builtin:ods": OdsFilePanel,
   "builtin:pptx": PptxFilePanel,
   "builtin:odp": OdpFilePanel,
   "builtin:xlsx": XlsxFilePanel,

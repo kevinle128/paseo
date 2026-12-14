@@ -1,4 +1,4 @@
-// Ported from t3code (MIT), apps/web/src/components/files/extendedDocumentPreview.ts (OpenDocument text and presentation) @ 5769aab5. See ../LICENSE.t3code
+// Ported from t3code (MIT), apps/web/src/components/files/extendedDocumentPreview.ts (OpenDocument text, spreadsheet and presentation) @ 5769aab5. See ../LICENSE.t3code
 /* oxlint-disable complexity, max-depth, no-nested-ternary, no-shadow -- the renderer stays line for line with its source, so its markup rules can be compared with it */
 import type JSZip from "jszip";
 import { archivePath, find, parseXml, repeat, text, type XmlNode } from "../document/document-xml";
@@ -6,6 +6,7 @@ import { escape } from "../document/html-escape";
 import type { PagedDocument } from "../document/paged-document";
 import { imageFits } from "../notebook/image-fit";
 import { officeXmlDecoder } from "../office/office-archive";
+import { isSignedNumberDisplay } from "../office/sheet-cells";
 import { isPreviewError, PreviewError } from "../preview-failure";
 
 // The renderer builds HTML only from fixed tags and escaped text. Links render as their text,
@@ -14,7 +15,8 @@ import { isPreviewError, PreviewError } from "../preview-failure";
 // one worker opens one document at a time.
 // A presentation renders each slide's text and images; speaker notes, master pages and objects on a
 // layer hidden on screen are not shown.
-export type OpenDocumentKind = "odt" | "odp";
+// A spreadsheet keeps cell text only: formulas, link targets, drawings and comments are never read.
+export type OpenDocumentKind = "odt" | "ods" | "odp";
 
 const TABLE_PREVIEW_MAX_ROWS = 500;
 const TABLE_PREVIEW_MAX_COLUMNS = 50;
@@ -429,12 +431,248 @@ async function odfHtml(
   reserveMarkup(count * markup.length - children.length);
   return markup.repeat(count);
 }
-export async function openDocument(archive: JSZip, kind: OpenDocumentKind): Promise<PagedDocument> {
+// A drawing or a nested table can contain paragraphs of its own, even when anchored inside cell text.
+function withoutOdsEmbedded(node: XmlNode): XmlNode | undefined {
+  if (node.name.startsWith("draw:") || node.name === "table:table") return undefined;
+  let children: XmlNode[] | undefined;
+  for (const [index, child] of node.children.entries()) {
+    const content = withoutOdsEmbedded(child);
+    if (content !== child) children ??= node.children.slice(0, index);
+    if (content) children?.push(content);
+  }
+  return children ? { ...node, children } : node;
+}
+function odsCellText(cell: XmlNode): string {
+  const paragraphs = cell.children
+    .filter((child) => child.name !== "office:annotation")
+    .map(withoutOdsEmbedded)
+    .flatMap((child) => (!child ? [] : child.name === "text:p" ? [child] : find(child, "text:p")))
+    .map(text);
+  return paragraphs.some(Boolean) ? paragraphs.join("\n") : "";
+}
+function odsHasParagraph(cell: XmlNode): boolean {
+  return cell.children
+    .filter((child) => child.name !== "office:annotation")
+    .map(withoutOdsEmbedded)
+    .some((child) => !!child && (child.name === "text:p" || find(child, "text:p").length > 0));
+}
+/**
+ * The sheet's own rows or columns, in order, through header, plain and group containers. Only those
+ * containers are entered, so a table nested in a cell or an embedded document adds nothing. A group
+ * whose table:display is false hides every row or column inside it.
+ */
+function odsLines(
+  node: XmlNode,
+  kind: "row" | "column",
+  groupHidden = false,
+): { line: XmlNode; groupHidden: boolean }[] {
+  return node.children.flatMap((child) => {
+    if (child.name === `table:table-${kind}`) return [{ line: child, groupHidden }];
+    if (child.name === `table:table-${kind}-group`) {
+      const display = child.attrs["table:display"]?.trim().toLowerCase() ?? "";
+      return odsLines(child, kind, groupHidden || ["false", "0"].includes(display));
+    }
+    if (child.name === `table:table-${kind}s` || child.name === `table:table-header-${kind}s`)
+      return odsLines(child, kind, groupHidden);
+    return [];
+  });
+}
+function odsColumnRunEnd(node: XmlNode, start: number): number {
+  const end = start + repeat(node.attrs["table:number-columns-repeated"], Number.MAX_SAFE_INTEGER);
+  if (!Number.isSafeInteger(end)) throw new PreviewError("repeatedContentInvalid");
+  return end;
+}
+
+export interface OdsSheet {
+  name: string | undefined;
+  rows: string[][];
+  truncated: boolean;
+  rowCount: number;
+  columns: number;
+  /** Zero-based sheet positions of the rows and columns shown, when some are hidden. */
+  rowIndexes: number[] | undefined;
+  columnIndexes: number[] | undefined;
+}
+export interface ParsedOdsWorkbook {
+  readonly type: "ods";
+  readonly sheets: (OdsSheet & {
+    /** Visible row and column offsets of signed numeric values. */
+    readonly signedNumberColumns: Partial<Record<number, number[]>>;
+  })[];
+}
+export function openDocument(archive: JSZip, kind: "ods"): Promise<ParsedOdsWorkbook>;
+export function openDocument(
+  archive: JSZip,
+  kind: Exclude<OpenDocumentKind, "ods">,
+): Promise<PagedDocument>;
+export function openDocument(
+  archive: JSZip,
+  kind: OpenDocumentKind,
+): Promise<PagedDocument | ParsedOdsWorkbook>;
+export async function openDocument(
+  archive: JSZip,
+  kind: OpenDocumentKind,
+): Promise<PagedDocument | ParsedOdsWorkbook> {
   markupBytes = 0;
   odfNotes.length = 0;
   const content = await archive.file("content.xml")?.async("uint8array");
   if (!content?.length) throw new PreviewError("odfNoContent");
   const root = parseXml(decodeXml(content));
+  if (kind === "ods") {
+    // Sheets are the direct tables of the spreadsheet body. A table inside a DDE link cache or
+    // another element is not a sheet and does not count toward the sheet limit.
+    const tables = find(root, "office:body")
+      .flatMap((body) => body.children.filter((child) => child.name === "office:spreadsheet"))
+      .flatMap((book) => book.children.filter((child) => child.name === "table:table"));
+    if (!tables.length || tables.length > 100) throw new PreviewError("odsSheetCount");
+    // A sheet's display is set by its table style, which may be an automatic style of content.xml
+    // or a style of styles.xml, and may be inherited from a parent style. A damaged styles.xml
+    // fails the file: its hidden sheets could not be told apart from shown ones.
+    const tableStyles = new Map<string, XmlNode>();
+    const styleParts = [root];
+    const stylesPart = await archive.file("styles.xml")?.async("uint8array");
+    if (stylesPart?.length) styleParts.unshift(parseXml(decodeXml(stylesPart)));
+    for (const part of styleParts)
+      for (const style of find(part, "style:style", part === root ? "office:body" : undefined))
+        if (style.attrs["style:family"] === "table" && style.attrs["style:name"])
+          tableStyles.set(style.attrs["style:name"], style);
+    const sheetHidden = (styleName: string | undefined) => {
+      const seen = new Set<XmlNode>();
+      for (
+        let style = tableStyles.get(styleName ?? "");
+        style && !seen.has(style);
+        style = tableStyles.get(style.attrs["style:parent-style-name"] ?? "")
+      ) {
+        seen.add(style);
+        const display = find(style, "style:table-properties")[0]?.attrs["table:display"];
+        // A boolean in the schema is true, false, 1 or 0.
+        if (display !== undefined) return ["false", "0"].includes(display.trim().toLowerCase());
+      }
+      return false;
+    };
+    const visible = tables.filter((table) => !sheetHidden(table.attrs["table:style-name"]));
+    if (!visible.length) throw new PreviewError("odsSheetCount");
+    let cellBytes = 0;
+    return {
+      type: "ods",
+      sheets: visible.map((table) => {
+        const rows: string[][] = [];
+        const signedNumberColumns: Record<number, number[]> = {};
+        const rowIndexes: number[] = [];
+        let truncated = false;
+        const pendingEmptyRows: number[] = [];
+        // Calc hides rows and columns whose table:visibility is collapse or filter. The preview drops
+        // them and labels the rest with their real positions, so addresses still match Calc.
+        const shown = (node: XmlNode) =>
+          !["collapse", "filter"].includes(node.attrs["table:visibility"]?.trim() ?? "");
+        const columnIndexes: number[] = [];
+        const omittedColumns: { start: number; end: number }[] = [];
+        const addVisibleColumns = (start: number, end: number) => {
+          while (start < end && columnIndexes.length < TABLE_PREVIEW_MAX_COLUMNS)
+            columnIndexes.push(start++);
+          if (start < end) omittedColumns.push({ start, end });
+        };
+        // Skip hidden runs without expanding them into individual columns.
+        let sourceColumn = 0;
+        let hidesColumns = false;
+        for (const { line: column, groupHidden } of odsLines(table, "column")) {
+          const end = odsColumnRunEnd(column, sourceColumn);
+          if (!groupHidden && shown(column)) addVisibleColumns(sourceColumn, end);
+          else hidesColumns = true;
+          sourceColumn = end;
+        }
+        addVisibleColumns(sourceColumn, Number.MAX_SAFE_INTEGER);
+        let sourceRow = 0;
+        let hidesRows = false;
+        for (const { line: row, groupHidden } of odsLines(table, "row")) {
+          const firstRow = sourceRow;
+          sourceRow += repeat(row.attrs["table:number-rows-repeated"], Number.MAX_SAFE_INTEGER);
+          // The running row position must stay exact, or later rows would get wrong labels.
+          if (!Number.isSafeInteger(sourceRow)) throw new PreviewError("repeatedContentInvalid");
+          if (groupHidden || !shown(row)) {
+            hidesRows = true;
+            continue;
+          }
+          const cells: string[] = [];
+          const signedColumns: number[] = [];
+          let column = 0;
+          for (const cell of row.children.filter((child) =>
+            ["table:table-cell", "table:covered-table-cell"].includes(child.name),
+          )) {
+            const display = odsCellText(cell);
+            const value =
+              cell.name === "table:covered-table-cell" ||
+              // An empty display paragraph, with or without empty spans, is how Calc stores a value
+              // its number format hides; the stored value is for a cell with no paragraph at all.
+              (!display && odsHasParagraph(cell))
+                ? ""
+                : display ||
+                  cell.attrs["office:value"] ||
+                  cell.attrs["office:date-value"] ||
+                  cell.attrs["office:time-value"] ||
+                  cell.attrs["office:boolean-value"] ||
+                  cell.attrs["office:string-value"] ||
+                  "";
+            const end = odsColumnRunEnd(cell, column);
+            if ((columnIndexes[cells.length] ?? Infinity) < end && value.length > 10_000)
+              throw new PreviewError("odsCellTooLarge");
+            const type = cell.attrs["office:value-type"];
+            const signedNumber =
+              (type === "float" || type === "percentage" || type === "currency") &&
+              isSignedNumberDisplay(value);
+            while ((columnIndexes[cells.length] ?? Infinity) < end) {
+              if (signedNumber) signedColumns.push(cells.length);
+              cells.push(value);
+            }
+            if (value && !truncated) {
+              // Find the first omitted range whose exclusive end is after this run starts.
+              let lower = 0;
+              let upper = omittedColumns.length;
+              while (lower < upper) {
+                const middle = Math.floor((lower + upper) / 2);
+                if (omittedColumns[middle]!.end <= column) lower = middle + 1;
+                else upper = middle;
+              }
+              truncated = (omittedColumns[lower]?.start ?? Infinity) < end;
+            }
+            column = end;
+          }
+          while (cells.at(-1) === "") cells.pop();
+          const count = Math.min(sourceRow - firstRow, TABLE_PREVIEW_MAX_ROWS + 1);
+          if (!cells.length) {
+            for (let i = 0; i < count && pendingEmptyRows.length <= TABLE_PREVIEW_MAX_ROWS; i++)
+              pendingEmptyRows.push(firstRow + i);
+            continue;
+          }
+          for (const index of pendingEmptyRows) {
+            if (rows.length >= TABLE_PREVIEW_MAX_ROWS) break;
+            rows.push([]);
+            rowIndexes.push(index);
+          }
+          pendingEmptyRows.length = 0;
+          if (rows.length + count > TABLE_PREVIEW_MAX_ROWS) truncated = true;
+          if (rows.length >= TABLE_PREVIEW_MAX_ROWS) break;
+          for (let i = 0; i < count && rows.length < TABLE_PREVIEW_MAX_ROWS; i++) {
+            cellBytes += cells.reduce((size, cell) => size + cell.length, 0);
+            if (cellBytes > 8 * 1024 * 1024) throw new PreviewError("odsTooMuchText");
+            if (signedColumns.length) signedNumberColumns[rows.length] = signedColumns;
+            rows.push(cells);
+            rowIndexes.push(firstRow + i);
+          }
+        }
+        return {
+          name: table.attrs["table:name"]?.trim() ? table.attrs["table:name"] : undefined,
+          rows,
+          signedNumberColumns,
+          rowCount: rows.length,
+          columns: rows.length && rows.reduce((columns, row) => Math.max(columns, row.length), 1),
+          truncated,
+          rowIndexes: hidesRows ? rowIndexes : undefined,
+          columnIndexes: hidesColumns ? columnIndexes : undefined,
+        };
+      }),
+    };
+  }
   // Slides are the direct pages of the presentation body; a Draw document renamed to .odp has none.
   const pages =
     kind === "odp"

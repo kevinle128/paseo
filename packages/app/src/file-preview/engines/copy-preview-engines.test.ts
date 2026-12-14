@@ -165,6 +165,21 @@ describe("copyPreviewEngines", () => {
     expect(existsSync(path.join(dir, "pptx/index.js"))).toBe(true);
   }, 120_000);
 
+  test("builds the OpenDocument worker against the copied engine files", async () => {
+    const { dir } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
+
+    const worker = readFileSync(path.join(dir, "workers/open-document.js"), "utf8");
+
+    // The spreadsheet copy text comes from the copied engine file, not from a bundled copy. Only
+    // module imports count: the bundled zip library also holds relative `require` strings.
+    const imports = [...worker.matchAll(/\bfrom\s*"(\.\.\/[^"]+)"/g)].map((match) => match[1]);
+    expect(imports).toContain("../xlsx/headless.js");
+    for (const url of imports) expect(existsSync(path.join(dir, "workers", url))).toBe(true);
+    expect(worker).not.toContain("node_modules");
+    expect(worker).toContain("See ../LICENSE.t3code");
+    expect(worker).toContain("Contains code adapted from opencode (MIT)");
+  }, 120_000);
+
   test("builds the Excel worker against the copied engine files", async () => {
     const { dir } = await copyPreviewEngines({ appDir: workDir, log: () => {} });
 
