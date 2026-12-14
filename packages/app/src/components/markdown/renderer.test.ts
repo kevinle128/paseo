@@ -637,6 +637,14 @@ describe("forge URLs rendered with a short label", () => {
     );
   });
 
+  it("does not shorten a URL that is still arriving inside a stabilized emphasis span", () => {
+    const partial = "see **https://github.com/kevinle128/plane/pull/2**";
+
+    expect(
+      prepareMarkdownSource(partial, "/repo", { forgeUrlLabel, streaming: true }).render(),
+    ).toBe(partial);
+  });
+
   it.each([
     ["bold", `**${PR}**`, `**[plane\\#24](<${PR}>)**`],
     ["italic with asterisks", `*${PR}*`, `*[plane\\#24](<${PR}>)*`],

@@ -146,14 +146,19 @@ function remoteHost(remoteUrl: string): string | null {
  * The submodule list available without any network access. Cloud hosts and hosts an earlier
  * probe already identified resolve at once. Tracked `.gitmodules` content must not make the
  * daemon contact arbitrary hosts with the user's forge credentials, so only the host of the
- * workspace's own origin remote (which the user already uses) is listed for a probe.
+ * workspace's own origin remote (which the user already uses) is listed for a probe. An scp or
+ * ssh parent remote may name an SSH alias of that host, so every host is listed then, and
+ * `resolveSubmodulesWithProbes` compares each against the parent's host after alias resolution.
  */
 export function describeSubmodules(
   declared: readonly DeclaredSubmodule[],
   parentRemoteUrl: string | null,
   resolver: Pick<ForgeResolver, "resolveFromRemoteUrl">,
 ): { list: WorkspaceSubmodule[]; probeHosts: string[] } {
-  const parentHost = parentRemoteUrl ? remoteHost(parentRemoteUrl) : null;
+  const parentLocation = parentRemoteUrl ? parseGitRemoteLocation(parentRemoteUrl) : null;
+  const parentHost = parentLocation ? normalizeHost(parentLocation.host) : null;
+  const parentMayBeAlias =
+    parentLocation?.transport === "scp" || parentLocation?.transport === "ssh";
   const probeHosts = new Set<string>();
   const list = declared.map((entry): WorkspaceSubmodule => {
     const remoteUrl = resolveSubmoduleRemoteUrl(entry.url, parentRemoteUrl);
@@ -164,8 +169,9 @@ export function describeSubmodules(
     if (resolution) {
       submodule.forge = resolution.forge;
       submodule.forgeWeb = { host: forgeWebHost(resolution.forge, resolution.host) };
-    } else if (parentHost && remoteHost(remoteUrl) === parentHost) {
-      probeHosts.add(parentHost);
+    } else {
+      const host = remoteHost(remoteUrl);
+      if (host && parentHost && (host === parentHost || parentMayBeAlias)) probeHosts.add(host);
     }
     return submodule;
   });

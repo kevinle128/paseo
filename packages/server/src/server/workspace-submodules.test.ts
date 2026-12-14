@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ForgeResolution, ForgeResolver } from "../services/forge-resolver.js";
+import { isPlatform } from "../test-utils/platform.js";
 import {
   MAX_GITMODULES_BYTES,
   MAX_SUBMODULES,
@@ -215,6 +216,30 @@ describe("describeSubmodules", () => {
     expect(settled.list[0]).not.toHaveProperty("forge");
   });
 
+  it("probes the canonical host of a parent remote that uses an ssh alias", async () => {
+    const { port, probes } = createResolverPort({ probed: { "git.example.com": "gitlab" } });
+    const parent = "git@example-alias:g/parent.git";
+    const initial = describeSubmodules(
+      [
+        { name: "lib", path: "lib", url: "https://git.example.com/g/lib.git" },
+        { name: "evil", path: "evil", url: "https://evil.invalid/g/evil.git" },
+      ],
+      parent,
+      port,
+    );
+
+    const settled = await resolveSubmodulesWithProbes(initial.list, initial.probeHosts, {
+      resolver: port,
+      parentRemoteUrl: parent,
+      resolveSshHostname: async (host) => (host === "example-alias" ? "git.example.com" : null),
+    });
+
+    expect(probes).toEqual(["git.example.com"]);
+    expect(settled.list.find((entry) => entry.name === "lib")?.forge).toBe("gitlab");
+    expect(settled.list.find((entry) => entry.name === "evil")).not.toHaveProperty("forge");
+    expect(settled.skipped).toEqual(["evil"]);
+  });
+
   it("publishes the probed forge of the parent host", async () => {
     const { port } = createResolverPort({ probed: { "git.example.com": "gitlab" } });
     const initial = describeSubmodules(
@@ -259,13 +284,19 @@ describe("readGitmodules", () => {
     expect(await readGitmodules(await folder())).toEqual({ kind: "absent" });
   });
 
-  it("does not hang on a symlink to a pipe that never closes", async () => {
-    const root = await folder();
-    execFileSync("mkfifo", [path.join(root, "pipe")]);
-    await symlink(path.join(root, "pipe"), path.join(root, ".gitmodules"));
+  it.skipIf(isPlatform("win32"))(
+    "does not hang on a symlink to a pipe that never closes",
+    async () => {
+      const root = await folder();
+      execFileSync("mkfifo", [path.join(root, "pipe")]);
+      await symlink(path.join(root, "pipe"), path.join(root, ".gitmodules"));
 
-    expect(await readGitmodules(root)).toEqual({ kind: "rejected", reason: "not-a-regular-file" });
-  });
+      expect(await readGitmodules(root)).toEqual({
+        kind: "rejected",
+        reason: "not-a-regular-file",
+      });
+    },
+  );
 
   it("does not follow a symlink to a regular file", async () => {
     const root = await folder();

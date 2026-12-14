@@ -306,8 +306,9 @@ export function prepareMarkdownSource(
       const from = start + match.index;
       const to = from + match[0].length;
       if (isOffsetInRanges(from, mathRanges)) continue;
-      // A URL at the end of the arriving source may still grow.
-      if (options.streaming && to === source.length) continue;
+      // A URL at the end of the arriving source may still grow. The streaming stabilizer closes an
+      // open emphasis span after it, so closing markers alone do not end it.
+      if (options.streaming && /^[*_~]*$/.test(source.slice(to))) continue;
       // A URL that ends its text node right before more markup may continue in the next node.
       // The closing marker of an emphasis span that holds the URL ends it as well.
       if (to === end && end < source.length && !endsSpan && !/\s/.test(source[end]!)) continue;

@@ -169,6 +169,7 @@ export const gitlabForgeLogic = {
       { kind: "change_request", infix: "/-/merge_requests/", sigil: "!" },
       { kind: "issue", infix: "/-/issues/", sigil: "#" },
     ],
+    nestedGroups: true,
   },
   facts: defineForgeFacts({
     family: "gitlab",

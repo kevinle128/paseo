@@ -11,6 +11,7 @@ import type pino from "pino";
 import { ForgeAuthenticationError, ForgeCliMissingError } from "../services/forge-cli-command.js";
 import { readGitmodules, type GitmodulesRead } from "./workspace-submodules.js";
 import { createForgeResolver, type ForgeResolver } from "../services/forge-resolver.js";
+import { isPlatform } from "../test-utils/platform.js";
 import type { ForgeService } from "../services/forge-service.js";
 import { createGitHubService } from "../services/github-service.js";
 import type {
@@ -4413,28 +4414,31 @@ describe("WorkspaceGitServiceImpl submodules", () => {
     await service.dispose();
   });
 
-  test("a .gitmodules that is a symlink to a pipe is ignored and logged once", async () => {
-    const workspace = await createWorkspace(null);
-    execFileSync("mkfifo", [join(workspace, "pipe")]);
-    await symlink(join(workspace, "pipe"), join(workspace, ".gitmodules"));
-    const git = createFolderBackedGit();
-    const logger = createLogger();
-    const service = createService({ ...git.deps, readGitmodules, logger });
-    const snapshots: WorkspaceGitRuntimeSnapshot[] = [];
-    const subscription = service.registerWorkspace({ cwd: workspace }, (snap) =>
-      snapshots.push(snap),
-    );
-    await waitForObservationToSettle(service, 1);
-    await service.refresh(workspace);
-    await service.refresh(workspace);
+  test.skipIf(isPlatform("win32"))(
+    "a .gitmodules that is a symlink to a pipe is ignored and logged once",
+    async () => {
+      const workspace = await createWorkspace(null);
+      execFileSync("mkfifo", [join(workspace, "pipe")]);
+      await symlink(join(workspace, "pipe"), join(workspace, ".gitmodules"));
+      const git = createFolderBackedGit();
+      const logger = createLogger();
+      const service = createService({ ...git.deps, readGitmodules, logger });
+      const snapshots: WorkspaceGitRuntimeSnapshot[] = [];
+      const subscription = service.registerWorkspace({ cwd: workspace }, (snap) =>
+        snapshots.push(snap),
+      );
+      await waitForObservationToSettle(service, 1);
+      await service.refresh(workspace);
+      await service.refresh(workspace);
 
-    expect(snapshots.at(-1)).not.toHaveProperty("submodules");
-    const ignored = logger.warn.mock.calls.filter(([, message]) =>
-      String(message).startsWith("Ignoring .gitmodules"),
-    );
-    expect(ignored).toHaveLength(1);
+      expect(snapshots.at(-1)).not.toHaveProperty("submodules");
+      const ignored = logger.warn.mock.calls.filter(([, message]) =>
+        String(message).startsWith("Ignoring .gitmodules"),
+      );
+      expect(ignored).toHaveLength(1);
 
-    subscription.unsubscribe();
-    await service.dispose();
-  });
+      subscription.unsubscribe();
+      await service.dispose();
+    },
+  );
 });

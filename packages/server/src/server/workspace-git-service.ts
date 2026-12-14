@@ -4450,6 +4450,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       this.rememberSnapshot(target, this.combineSnapshot(target), { forceEmit: false });
     }
     this.queueForgeWebReferenceLookupIfDue(target);
+    this.queueSubmoduleResolutionIfDue(target);
   }
 
   private restoreRetainedForgeWeb(
@@ -4610,6 +4611,8 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       forceEmit: false,
     });
     this.queueForgeWebReferenceLookup(target);
+    // The status poll is an idle workspace's only periodic work, so it retries failed probes too.
+    this.queueSubmoduleResolutionIfDue(target);
   }
 
   private queueForgeWebReferenceLookupIfDue(target: WorkspaceGitTarget): void {

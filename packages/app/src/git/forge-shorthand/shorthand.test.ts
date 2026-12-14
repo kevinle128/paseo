@@ -308,6 +308,10 @@ describe("ForgeShorthand.labelUrl", () => {
       "https://example.com/kevinle128/plane/issues/24",
       "https://github.com/a/../b/issues/24",
       "ftp://github.com/kevinle128/plane/issues/24",
+      "https://github.com/kevinle128/plane/tree/fix/pull/24",
+      "https://codeberg.org/acme/app/src/branch/main/issues/12",
+      "https://github.com/orgs/issues/24",
+      "https://git.oceanlabs.dev/dashboard/-/issues/24",
     ]) {
       expect(shorthand.labelUrl(url), url).toBeNull();
     }

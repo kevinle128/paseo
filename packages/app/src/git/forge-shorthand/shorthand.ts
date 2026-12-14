@@ -251,8 +251,9 @@ function createUrlLabeler(known: readonly Target[]): (url: string) => string | n
     if (!parsed) return null;
     const forge = forgeByOrigin.get(parsed.origin);
     if (!forge) return null;
-    for (const path of getClientForgeLogicModule(forge)?.urlGrammar?.referencePaths ?? []) {
-      const reference = splitReferencePath(parsed.pathname, path.infix);
+    const grammar = getClientForgeLogicModule(forge)?.urlGrammar;
+    for (const path of grammar?.referencePaths ?? []) {
+      const reference = splitReferencePath(parsed.pathname, path.infix, grammar?.nestedGroups);
       if (!reference) continue;
       const name = lastSegment(reference.repo);
       const isShort =
@@ -281,17 +282,22 @@ function parseReferenceUrl(url: string): { origin: string; pathname: string } | 
   return { origin, pathname: parsed.pathname };
 }
 
+// A repository is `owner/repo`; only a forge with nested groups allows more segments, so a tree
+// or branch URL that ends in `/pull/12` is not read as a reference.
 function splitReferencePath(
   pathname: string,
   infix: string,
+  nestedGroups = false,
 ): { repo: string; digits: string } | null {
   const at = pathname.lastIndexOf(infix);
   if (at <= 1) return null;
   const repo = pathname.slice(1, at);
   const digits = pathname.slice(at + infix.length);
+  const segments = repo.split("/");
   const valid =
     LABEL_NUMBER.test(digits) &&
+    (nestedGroups ? segments.length >= 2 : segments.length === 2) &&
     isValidRepoPath(repo) &&
-    repo.split("/").every((segment) => LABEL_SEGMENT.test(segment) && segment !== "-");
+    segments.every((segment) => LABEL_SEGMENT.test(segment) && segment !== "-");
   return valid ? { repo, digits } : null;
 }
