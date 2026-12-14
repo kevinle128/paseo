@@ -1,5 +1,5 @@
 // Ported from t3code (MIT), scripts/scenarios/ods-*.e2e.ts @ 5769aab5. See ../../src/file-panels/preview/LICENSE.t3code
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "../support/fixtures";
 import { installDaemonWebSocketGate } from "../support/helpers/daemon-websocket-gate";
@@ -149,7 +149,11 @@ test.describe("OpenDocument spreadsheet preview", () => {
     page,
     withWorkspace,
   }) => {
-    await openOds(page, withWorkspace, "broken.ods", new TextEncoder().encode("not a zip"));
+    // NUL and bytes that are not valid UTF-8, so a text round trip in the download path would fail.
+    const bytes = new Uint8Array([
+      0x00, 0xff, 0x6e, 0x6f, 0x74, 0x20, 0x7a, 0x69, 0x70, 0xc3, 0x80, 0xfe,
+    ]);
+    await openOds(page, withWorkspace, "broken.ods", bytes);
 
     const pane = filePane(page);
     await expect(pane.getByText("This is not a readable ZIP archive.")).toBeVisible({
@@ -158,6 +162,9 @@ test.describe("OpenDocument spreadsheet preview", () => {
     await expect(pane.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
     const downloaded = page.waitForEvent("download");
     await pane.getByTestId("file-preview-download").click();
-    expect((await downloaded).suggestedFilename()).toBe("broken.ods");
+    const download = await downloaded;
+    expect(download.suggestedFilename()).toBe("broken.ods");
+    const savedPath = await download.path();
+    expect(new Uint8Array(await readFile(savedPath))).toEqual(bytes);
   });
 });

@@ -456,6 +456,27 @@ function odsHasParagraph(cell: XmlNode): boolean {
     .map(withoutOdsDrawings)
     .some((child) => !!child && (child.name === "text:p" || find(child, "text:p").length > 0));
 }
+/**
+ * The sheet's own rows or columns, in order, through header, plain and group containers. Only those
+ * containers are entered, so a table nested in a cell or an embedded document adds nothing. A group
+ * whose table:display is false hides every row or column inside it.
+ */
+function odsLines(
+  node: XmlNode,
+  kind: "row" | "column",
+  groupHidden = false,
+): { line: XmlNode; groupHidden: boolean }[] {
+  return node.children.flatMap((child) => {
+    if (child.name === `table:table-${kind}`) return [{ line: child, groupHidden }];
+    if (child.name === `table:table-${kind}-group`) {
+      const display = child.attrs["table:display"]?.trim().toLowerCase() ?? "";
+      return odsLines(child, kind, groupHidden || ["false", "0"].includes(display));
+    }
+    if (child.name === `table:table-${kind}s` || child.name === `table:table-header-${kind}s`)
+      return odsLines(child, kind, groupHidden);
+    return [];
+  });
+}
 function odsColumnRunEnd(node: XmlNode, start: number): number {
   const end = start + repeat(node.attrs["table:number-columns-repeated"], Number.MAX_SAFE_INTEGER);
   if (!Number.isSafeInteger(end)) throw new PreviewError("repeatedContentInvalid");
@@ -554,21 +575,21 @@ export async function openDocument(
         // Skip hidden runs without expanding them into individual columns.
         let sourceColumn = 0;
         let hidesColumns = false;
-        for (const column of find(table, "table:table-column")) {
+        for (const { line: column, groupHidden } of odsLines(table, "column")) {
           const end = odsColumnRunEnd(column, sourceColumn);
-          if (shown(column)) addVisibleColumns(sourceColumn, end);
+          if (!groupHidden && shown(column)) addVisibleColumns(sourceColumn, end);
           else hidesColumns = true;
           sourceColumn = end;
         }
         addVisibleColumns(sourceColumn, Number.MAX_SAFE_INTEGER);
         let sourceRow = 0;
         let hidesRows = false;
-        for (const row of find(table, "table:table-row")) {
+        for (const { line: row, groupHidden } of odsLines(table, "row")) {
           const firstRow = sourceRow;
           sourceRow += repeat(row.attrs["table:number-rows-repeated"], Number.MAX_SAFE_INTEGER);
           // The running row position must stay exact, or later rows would get wrong labels.
           if (!Number.isSafeInteger(sourceRow)) throw new PreviewError("repeatedContentInvalid");
-          if (!shown(row)) {
+          if (groupHidden || !shown(row)) {
             hidesRows = true;
             continue;
           }

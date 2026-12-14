@@ -73,6 +73,36 @@ describe("OpenDocument spreadsheet", () => {
     expect(json).not.toContain('"X"');
   });
 
+  it("drops the rows and columns of collapsed groups, also nested, and keeps sheet positions", async () => {
+    const result = await workbook(
+      odsContent(
+        `<table:table table:name="Data"><table:table-header-columns><table:table-column/></table:table-header-columns><table:table-column-group table:display="false"><table:table-column/><table:table-column-group><table:table-column/></table:table-column-group></table:table-column-group><table:table-columns><table:table-column/></table:table-columns><table:table-header-rows>${row(cell("A"), cell("B"), cell("C"), cell("D"))}</table:table-header-rows><table:table-row-group><table:table-row-group table:display="false">${row(cell("X"), cell("X"), cell("X"), cell("X"))}</table:table-row-group><table:table-rows>${row(cell("E"), cell("F"), cell("G"), cell("H"))}</table:table-rows></table:table-row-group></table:table>`,
+      ),
+    );
+    const data = result.sheets[0]!;
+    expect(data.rows).toEqual([
+      ["A", "D"],
+      ["E", "H"],
+    ]);
+    expect(data.rowIndexes).toEqual([0, 2]);
+    expect(data.columnIndexes?.slice(0, 2)).toEqual([0, 3]);
+    expect(JSON.stringify(result)).not.toContain('"X"');
+  });
+
+  it("ignores the rows and columns of tables nested in cells or embedded documents", async () => {
+    const inner = '<table:table-cell office:value-type="float" office:value="9"/>';
+    const nested = `<table:table table:name="Inner"><table:table-column table:visibility="collapse"/><table:table-column table:visibility="collapse"/>${row(inner)}${row(inner)}</table:table>`;
+    const result = await workbook(
+      odsContent(
+        `<table:table table:name="Data"><table:table-shapes><draw:frame><draw:object><office:document><office:body><office:spreadsheet>${nested}</office:spreadsheet></office:body></office:document></draw:object></draw:frame></table:table-shapes><table:table-column/><table:table-column/>${row(cell("A"), `<table:table-cell>${nested}</table:table-cell>`, cell("C"))}</table:table>`,
+      ),
+    );
+    const data = result.sheets[0]!;
+    expect(data.rows).toEqual([["A", "", "C"]]);
+    expect(data.columnIndexes).toBeUndefined();
+    expect(data.rowIndexes).toBeUndefined();
+  });
+
   it("shows a typed value when a cell has no display paragraph, and nothing when its paragraph is empty", async () => {
     const result = await workbook(
       odsContent(
