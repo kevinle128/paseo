@@ -1,10 +1,10 @@
 # File previews
 
-Built-in panels that show a workspace file as something other than source text. Each format gets one section; [Large text](#large-text) covers plain text files that are too big for the Source view. The Rich text, Notebook, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, PowerPoint, Excel, OpenDocument text, OpenDocument presentation, PDF, Font, Image, SQLite and Archive panels open binary files and have no Source.
+Built-in panels that show a workspace file as something other than source text. Each format gets one section; [Large text](#large-text) covers plain text files that are too big for the Source view. The Rich text, Notebook, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, PowerPoint, Excel, OpenDocument text, OpenDocument presentation, EPUB, PDF, Font, Image, SQLite and Archive panels open binary files and have no Source.
 
 ## Preview workers
 
-Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/notebook.js` for Jupyter notebooks, `workers/large-text.js` for CSV, TSV and large text, `workers/office-prepare.js` plus `workers/word-document.js` for Word, `workers/office-prepare.js` plus `workers/presentation.js` for PowerPoint, `workers/office-prepare.js` plus `workers/spreadsheet.js` for Excel, `workers/open-document.js` for OpenDocument text and presentations, `workers/image-decode.js` for HEIC, HEIF and TIFF, `workers/sqlite.js` for SQLite, and `workers/archive.js` for archives. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
+Paseo's own preview code runs in workers: `workers/rtf.js` for rich text, `workers/notebook.js` for Jupyter notebooks, `workers/large-text.js` for CSV, TSV and large text, `workers/office-prepare.js` plus `workers/word-document.js` for Word, `workers/office-prepare.js` plus `workers/presentation.js` for PowerPoint, `workers/office-prepare.js` plus `workers/spreadsheet.js` for Excel, `workers/open-document.js` for OpenDocument text and presentations, `workers/epub.js` for EPUB, `workers/image-decode.js` for HEIC, HEIF and TIFF, `workers/sqlite.js` for SQLite, and `workers/archive.js` for archives. `scripts/copy-preview-engines.mjs` builds each one into the engine folder; Metro has no worker graph, so a worker cannot ship with the app bundle. When a worker does not load, dies or is blocked, the failure is "The preview engine could not be loaded", and Try again starts it from a fresh URL.
 
 - **Licences.** A worker bundle carries the licence of every package it bundles under `workers/licenses/<pkg>/`. The build fails when a bundled package is not in the worker's `licensePackages` list, so a new dependency of a worker needs a line there. A package that ships no licence file gets its text from `packages/app/src/file-panels/preview/LICENSE.<pkg>` (now `LICENSE.saxes` and `LICENSE.nodable-entities`). Each worker entry carries a `/*! ... */` notice that survives minification and points at `LICENSE.t3code` or `LICENSE.opencode` in the version folder.
 - **Engine imports.** A worker never bundles an `@betteroffice/*` engine. `workerEngineImports` in the copy script maps each engine import to its copied file by relative URL (`../docx/...`): the engine finds its WASM with `new URL(..., import.meta.url)`, and a bundled copy would break that URL and load a second font package.
@@ -94,6 +94,25 @@ The parsers, the CSV delimiter detector, the table, the page view, the Office sh
 - **Failures.** Every failure view offers Download. A sheet that fails to open, or whose switch times out, fails alone: the notice "This sheet could not be opened." shows and a worker that timed out restarts on the sheet the reader was on, with the selection and scroll kept.
 - **Language.** A language change updates the sheet count in the details row and keeps the same worker.
 - **Limits.** The grid is read only and always light. A workbook with no visible sheet shows "This workbook has no visible sheets."
+
+## EPUB (.epub)
+
+`.epub` opens in the EPUB panel (`builtin:epub`). DRM-protected books (LCP and similar) are not previewed.
+
+| Platform      | Result                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------- |
+| Web, Electron | Chapter reader: contents picker, Previous and Next, reading size, links, narration, a password form           |
+| iOS, Android  | The same reader inside a WebView page; the file goes over in 512 KiB chunks; audio and video open in a dialog |
+| GPUI          | "Save a copy" through the Save dialog                                                                         |
+
+- **Worker.** `epub` is a long-lived worker: one per open book. It bounds the zip (8,192 entries, 50 MiB expanded), opens an encrypted container with the password the user types, and renders one chapter at a time on request through an allowlist renderer. On iOS and Android the same code runs inside the WebView page (`runtime/html.gen.ts`, built by `npm run build:epub-runtime`); the generated file is committed and must be rebuilt in every change to a file it bundles.
+- **Reads.** The panel reads the bytes with a 50 MiB cap and Load anyway; Load anyway lifts the read cap only, so a book whose expanded size is over 50 MiB still fails with "The expanded document is too large to preview safely".
+- **Deadlines.** One module (`epub-deadlines.ts`) holds every wait of the open path: the engine and worker start (or the WebView `ready`), each chunk, the open, an unlock and a chapter request. Each is 30 seconds and ends in "The preview engine could not be loaded"-style failure (`timeout`) with Try again and Download. A zoom, anchor or title change is not a chapter request and arms nothing. The engine host load itself is dropped after 20 seconds, so Try again starts a fresh load.
+- **What renders.** XHTML and SVG chapters, images, CSS (scoped and bounded), tables, MathML, ruby text, audio and video from the book, and media-overlay narration. Remote resources, scripts, event attributes and external stylesheets never load.
+- **Links.** A link inside the book moves to its chapter. An outside link opens only on a trusted click, and only for `http`, `https` and `mailto`. Until the frame has registered its click handler it is closed to input and chapter links carry no `href`, so a click sent early cannot navigate it.
+- **Floor.** The native page supports iOS 15.1: the media dialog is a plain element (no `<dialog>.showModal()`), the chapter links and media lookup use no `:has()`, and the runtime build adds `Object.hasOwn`, `Array.prototype.at`, `String.prototype.at` and `Array.prototype.toReversed` when missing. The AES zip reader needs `WritableStream`; compatibility data lists it from Safari 14.1, but no iOS 15.1 run has confirmed it yet.
+- **Failures.** Every failure view offers Download. A chapter that cannot be shown keeps the toolbar and shows "No preview for this file" with the reason and Download.
+- **Limits.** The reading size is 50% to 200%. Text direction of the picker follows the platform's bidi rules. Fixed-layout books scale to fit.
 
 ## PDF (.pdf)
 

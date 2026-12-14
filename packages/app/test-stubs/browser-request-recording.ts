@@ -98,6 +98,7 @@ interface Blocking {
 }
 
 const blockings = new WeakMap<BrowserContext, Blocking>();
+const stallings = new WeakMap<BrowserContext, Blocking>();
 
 /** Fails every request whose URL contains `fragment`, as a network error would. */
 export const requestBlockingCommands = {
@@ -118,6 +119,29 @@ export const requestBlockingCommands = {
     if (!blocking) return;
     blockings.delete(context);
     await context.unroute(blocking.matches, blocking.onRoute);
+  },
+};
+
+/** Holds every request whose URL contains `fragment` without answering, as a stalled network does. */
+export const requestStallingCommands = {
+  async stallRequests({ context }: { context: BrowserContext }, fragment: string): Promise<void> {
+    if (stallings.has(context)) {
+      throw new Error("Requests are already stalled.");
+    }
+    const stalling: Blocking = {
+      matches: (url) => url.href.includes(fragment),
+      // The route is never resolved, so the request stays pending until the context closes.
+      onRoute: () => new Promise<void>(() => {}),
+    };
+    await context.route(stalling.matches, stalling.onRoute);
+    stallings.set(context, stalling);
+  },
+
+  async unstallRequests({ context }: { context: BrowserContext }): Promise<void> {
+    const stalling = stallings.get(context);
+    if (!stalling) return;
+    stallings.delete(context);
+    await context.unroute(stalling.matches, stalling.onRoute);
   },
 };
 

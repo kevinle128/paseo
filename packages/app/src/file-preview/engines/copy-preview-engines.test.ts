@@ -105,6 +105,7 @@ describe("copyPreviewEngines", () => {
           "sqlite",
           "presentation",
           "archive",
+          "epub",
         ].map((name) => ({
           name,
           entry,

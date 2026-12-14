@@ -7,6 +7,7 @@ import { build } from "esbuild";
 import {
   requestBlockingCommands,
   requestFulfillingCommands,
+  requestStallingCommands,
   requestRecordingCommands,
 } from "./test-stubs/browser-request-recording";
 import { timezoneCommands } from "./test-stubs/browser-timezone";
@@ -233,6 +234,7 @@ export default defineConfig({
               ...requestBlockingCommands,
               ...requestFulfillingCommands,
               ...timezoneCommands,
+              ...requestStallingCommands,
             },
           },
           globalSetup: [

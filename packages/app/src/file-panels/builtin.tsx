@@ -20,6 +20,7 @@ import { usePreviewReadCap } from "./preview/read-cap";
 import { PdfFilePanel } from "./preview/pdf/pdf-panel";
 import { RtfPreview } from "./preview/rtf/rtf-preview";
 import { OdpFilePanel } from "./preview/open-document/odp-panel";
+import { EpubFilePanel } from "./preview/epub/epub-panel";
 import { OdtFilePanel } from "./preview/open-document/odt-panel";
 import { DocxFilePanel } from "./preview/office/docx-panel";
 import { useFilePreviewDownload } from "./preview/use-file-preview-download";
@@ -130,6 +131,7 @@ const components = {
   "builtin:pptx": PptxFilePanel,
   "builtin:odp": OdpFilePanel,
   "builtin:xlsx": XlsxFilePanel,
+  "builtin:epub": EpubFilePanel,
   "builtin:audio": AudioPanel,
   "builtin:video": VideoPanel,
   "builtin:rtf": RtfPanel,

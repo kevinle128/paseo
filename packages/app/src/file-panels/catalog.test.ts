@@ -372,6 +372,32 @@ describe("Excel panel", () => {
   });
 });
 
+describe("EPUB panel", () => {
+  it("is listed once, among the rendering panels, before the plugin panels", () => {
+    const ids = builtins.map((candidate) => candidate.id);
+    expect(ids.filter((id) => id === "builtin:epub")).toHaveLength(1);
+    expect(ids.indexOf("builtin:epub")).toBeLessThan(ids.indexOf("builtin:source"));
+    const pluginEpub: FilePanelCandidate = {
+      id: "plugin:book-panel/epub",
+      builtin: false,
+      files: { extensions: ["epub"] },
+    };
+    const withPlugin = filePanelCatalog([pluginEpub]).map((candidate) => candidate.id);
+    expect(withPlugin.indexOf("builtin:epub")).toBeLessThan(withPlugin.indexOf(pluginEpub.id));
+  });
+
+  it("opens a binary .epub, in any case, with the EPUB panel alone", () => {
+    for (const path of ["book.epub", "library/BOOK.EPUB"]) {
+      expect(candidateIds(binaryFile(path))).toEqual(["builtin:epub"]);
+      expect(panelId(binaryFile(path))).toBe("builtin:epub");
+    }
+  });
+
+  it("keeps an empty .epub that an old daemon reports as text on Source", () => {
+    expect(candidateIds(textFile("empty.epub"))).toEqual(["builtin:source"]);
+  });
+});
+
 describe("audio panel", () => {
   const extensions = ["mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "opus", "aiff", "weba"];
 
