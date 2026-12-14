@@ -8,7 +8,7 @@ import {
 import { __setAttachmentStoreForTests } from "@/attachments/store";
 import { createTestAttachmentFileSystem } from "@/attachments/test-attachment-file-system";
 import type { UserComposerAttachment } from "@/attachments/types";
-import { submitAgentInput } from "./submit";
+import { retainSubmittedAttachments, submitAgentInput } from "./submit";
 
 function createDeferredPromise<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -524,6 +524,36 @@ describe("submitAgentInput", () => {
       });
 
       expect(result).toBe("queued");
+      await garbageCollectAttachments({ referencedIds: new Set() });
+      expect(fileSystem.files.size).toBe(0);
+    } finally {
+      __setAttachmentStoreForTests(null);
+    }
+  });
+
+  it("keeps a held submit's image files through GC until the hold is released", async () => {
+    const fileSystem = createTestAttachmentFileSystem();
+    const store = createLocalFileAttachmentStore({
+      storageType: "native-file",
+      baseDirectoryName: "attachments",
+      fileSystem,
+      resolvePreviewUrl: async (attachment) => attachment.storageKey,
+    });
+    __setAttachmentStoreForTests(store);
+
+    try {
+      const image = await persistAttachmentFromBytes({
+        id: "held-image",
+        bytes: new Uint8Array([4, 5, 6]),
+        mimeType: "image/png",
+      });
+      const release = retainSubmittedAttachments([{ kind: "image", metadata: image }]);
+
+      // The user removed the image from the tray while the submit waited.
+      await garbageCollectAttachments({ referencedIds: new Set() });
+      await expect(readAttachmentBytes(image)).resolves.toEqual(new Uint8Array([4, 5, 6]));
+
+      release();
       await garbageCollectAttachments({ referencedIds: new Set() });
       expect(fileSystem.files.size).toBe(0);
     } finally {

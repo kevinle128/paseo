@@ -226,7 +226,10 @@ export interface MessageInputProps {
   defaultSendBehavior: "interrupt" | "steer" | "queue";
   sendShortcut: SendShortcut;
   /** Callback for queue button when agent is running */
-  /** Return `false` when the composer did not accept the message, so the input is kept. */
+  /**
+   * Return `false` to keep the input: the composer did not accept the message, or holds it and
+   * clears the input itself once it sends.
+   */
   onQueue?: (payload: MessagePayload) => boolean | void;
   /** Optional handler used when submit button is in loading state. */
   onSubmitLoadingPress?: () => void;
@@ -261,6 +264,11 @@ export interface MessageInputRef {
   getText: () => string;
   getInputSnapshot: () => ComposerInputSnapshot;
   replaceText: (text: string, selection?: { start: number; end: number }) => void;
+  /**
+   * Re-reads whether the editor holds text. Send marks the input empty when pressed; call this when
+   * the submit left the text in place.
+   */
+  refreshTextPresence: () => void;
   /** Clamped to the text the input holds. */
   setSelection: (selection: { start: number; end: number }) => void;
   runKeyboardAction: (action: MessageInputKeyboardActionKind) => boolean;
@@ -1654,6 +1662,8 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       },
       releaseGridHold,
       getText: () => textInputRef.current?.getText() ?? valueRef.current,
+      refreshTextPresence: () =>
+        updateLiveTextPresence(textInputRef.current?.getText() ?? valueRef.current),
       getInputSnapshot: () =>
         getComposerInputSnapshot(textInputRef.current, valueRef.current, selectionRef.current),
       replaceText,

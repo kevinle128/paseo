@@ -37,6 +37,19 @@ function collectManagedAttachmentIds(attachments: readonly unknown[]): string[] 
   return ids;
 }
 
+/**
+ * Keeps the local files of `attachments` from attachment garbage collection until the returned
+ * release runs, for a submit that holds them while they may leave the draft.
+ */
+export function retainSubmittedAttachments(attachments: readonly unknown[]): () => void {
+  const releases = collectManagedAttachmentIds(attachments).map((id) =>
+    retainAttachmentForGarbageCollection(id),
+  );
+  return () => {
+    for (const release of releases) release();
+  };
+}
+
 export interface AgentInputSubmitActionInput<TAttachment> {
   message: string;
   attachments: TAttachment[];
@@ -97,9 +110,7 @@ export async function submitAgentInput<TAttachment>(
   // Retain local attachment files before clearing the draft so scheduled GC cannot
   // delete them while delivery is in flight (especially queued sends that add no
   // timeline row) or before a failed send restores them to the composer.
-  const releaseAttachments = collectManagedAttachmentIds(attachments).map((id) =>
-    retainAttachmentForGarbageCollection(id),
-  );
+  const releaseAttachments = retainSubmittedAttachments(attachments);
 
   try {
     // Clear immediately so the submitted timeline row and composer state stay in sync.
@@ -134,8 +145,6 @@ export async function submitAgentInput<TAttachment>(
       return "failed";
     }
   } finally {
-    for (const release of releaseAttachments) {
-      release();
-    }
+    releaseAttachments();
   }
 }

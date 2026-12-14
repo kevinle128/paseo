@@ -16,6 +16,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { useFetchQuery } from "@/data/query";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { toPluginComposer } from "../composer-items/model";
+import { ownCopy } from "../freeze";
 import { createMenuStateReader } from "./menu-state";
 import { PluginIconView } from "../icons";
 import { useInstalledPlugins } from "../registry";
@@ -155,8 +156,9 @@ function selectAttachmentItem(input: {
   if (onSelect) {
     if (!model) return false;
     const composer = toPluginComposer({ plugin, model, state: model.getState() });
-    // An async wrapper turns a synchronous throw into a rejection the composer reports.
-    input.onPluginAction((async () => onSelect({ item, composer }))());
+    // An async wrapper turns a synchronous throw into a rejection the composer reports. The item
+    // is the search cache's own object, so the plugin gets a copy it may change.
+    input.onPluginAction((async () => onSelect({ item: ownCopy(item), composer }))());
     return true;
   }
   const attachment = createPluginResourceAttachment(
