@@ -57,4 +57,16 @@ describe("selectAttachmentItem", () => {
 
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ pane }));
   });
+
+  it("does not call onSelect for a composer that names no pane", () => {
+    const { done, onSelect, actions } = select({
+      workspaceId: "ws-1",
+      agentId: null,
+      draftId: null,
+    });
+
+    expect(done).toBe(false);
+    expect(actions).toHaveLength(0);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
 });

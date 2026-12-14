@@ -95,17 +95,24 @@ function installedAttachmentSources(
     );
 }
 
+/** `onSelect` promises the plugin a pane named by its agent or its draft. */
+function namesPane(pane: PluginComposerPane): boolean {
+  return pane.agentId !== null || pane.draftId !== null;
+}
+
 /**
  * A source that links to the pane needs the composer it will act on, and has nothing to link in
- * the New workspace composer.
+ * the New workspace composer or in a composer that names no pane.
  */
 function isSourceAvailable(
   source: PluginAttachmentSourceContribution,
   context: ComposerState["context"] | null,
+  pane: PluginComposerPane,
 ): boolean {
   if (!source.onSelect && !source.menuItem) return true;
   if (!context) return false;
-  return !(source.onSelect && context === "new-workspace");
+  if (!source.onSelect) return true;
+  return context !== "new-workspace" && namesPane(pane);
 }
 
 function buildMenuItems(input: {
@@ -166,7 +173,7 @@ export function selectAttachmentItem(input: {
   const { item, model } = input;
   const { onSelect } = source;
   if (onSelect) {
-    if (!model) return false;
+    if (!model || !namesPane(input.pane)) return false;
     const composer = toPluginComposer({ plugin, model, state: model.getState() });
     // An async wrapper turns a synchronous throw into a rejection the composer reports. The item
     // is the search cache's own object, so the plugin gets a copy it may change.
@@ -280,7 +287,7 @@ export function usePluginAttachmentPicker(
   const { workspaceId, agentId, draftId } = input.pane;
   // The identity alone; `cwd` is a search input, not part of which pane this is.
   const pluginPane = useMemo<PluginComposerPane>(
-    () => ({ workspaceId, agentId, draftId }),
+    () => Object.freeze({ workspaceId, agentId, draftId }),
     [workspaceId, agentId, draftId],
   );
   const allSources = useMemo(
@@ -291,8 +298,8 @@ export function usePluginAttachmentPicker(
   // state changes with every keystroke in the prompt.
   const composerContext = useMemo(() => (model ? model.getState().context : null), [model]);
   const sources = useMemo(
-    () => allSources.filter(({ source }) => isSourceAvailable(source, composerContext)),
-    [allSources, composerContext],
+    () => allSources.filter(({ source }) => isSourceAvailable(source, composerContext, pluginPane)),
+    [allSources, composerContext, pluginPane],
   );
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [query, setQuery] = useState("");
