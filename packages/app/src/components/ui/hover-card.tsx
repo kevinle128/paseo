@@ -17,15 +17,19 @@ import { FadeIn, FadeOut } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { Portal } from "@gorhom/portal";
 import { OverlayLayerProvider, useOverlayLayer } from "@/lib/overlay-root";
-import { FloatingSurface } from "@/components/ui/floating";
+import { FloatingScrollView, FloatingSurface } from "@/components/ui/floating";
 import { useFloatingPanelPortalHostName } from "@/components/ui/floating-panel-portal";
 import { isWeb } from "@/constants/platform";
 import { usePointerCapabilities } from "@/hooks/pointer-capabilities";
 import { computeHoverBridgeRect, type RectLike } from "@/hooks/hover-safe-zone-tracker";
 import { useHoverSafeZone } from "@/hooks/use-hover-safe-zone";
+import { useWorkspaceGridCell } from "@/pinned-grid/grid-cell-context";
+import { useGridScrollSignalSource } from "@/pinned-grid/grid-scroll-signal";
 import {
   computePosition,
+  intersectRects,
   measureElement,
+  surfaceLimits,
   type Alignment,
   type Placement,
   type Rect,
@@ -407,6 +411,32 @@ function measureCardLayout(
   });
 }
 
+interface SurfaceCap {
+  maxWidth?: number;
+  maxHeight?: number;
+}
+
+function isSameCap(current: SurfaceCap | null, next: SurfaceCap): boolean {
+  return current?.maxWidth === next.maxWidth && current?.maxHeight === next.maxHeight;
+}
+
+// A card in a grid cell is cut by the cell, so it is bounded by the part of the cell the user
+// sees: the cell's portal host, the scrolling grid that holds the cell, and the window.
+function visibleCellArea(
+  overlay: Rect,
+  window: Rect,
+  gridViewport: { left: number; top: number; right: number; bottom: number } | null,
+): Rect {
+  const hostInWindow = intersectRects(overlay, window);
+  if (!gridViewport) return hostInWindow;
+  return intersectRects(hostInWindow, {
+    x: gridViewport.left,
+    y: gridViewport.top,
+    width: gridViewport.right - gridViewport.left,
+    height: gridViewport.bottom - gridViewport.top,
+  });
+}
+
 function isSameBridge(current: RectLike | null, next: RectLike | null): boolean {
   if (current === next) return true;
   if (!current || !next) return false;
@@ -440,7 +470,11 @@ function HoverCardSurface({
   pointerHandlers: HoverCardContextValue["contentPointerHandlers"];
 }): ReactElement {
   const overlayRef = useRef<View>(null);
+  const inGridCell = useWorkspaceGridCell() !== null;
+  const gridSignal = useGridScrollSignalSource();
   const [position, setPosition] = useState<CardPosition | null>(null);
+  // Only tightens while the card is open, so capping a card cannot make it look uncappable.
+  const [cap, setCap] = useState<SurfaceCap | null>(null);
   const [bridge, setBridge] = useState<RectLike | null>(null);
 
   const place = useCallback(() => {
@@ -450,10 +484,39 @@ function HoverCardSurface({
     if (!trigger || !overlay || !content) return;
     measureCardLayout(trigger, overlay, content, (layout) => {
       const { width, height } = Dimensions.get("window");
+      const windowArea: Rect = { x: 0, y: 0, width, height };
+      let displayArea = windowArea;
+      let fitted = layout.content;
+      if (inGridCell) {
+        displayArea = visibleCellArea(
+          layout.overlay,
+          windowArea,
+          gridSignal?.getViewportRect() ?? null,
+        );
+        const limits = surfaceLimits(displayArea);
+        // The card is placed at the size it has once the cap is rendered, so it is final in
+        // the first frame whether or not a layout event follows.
+        fitted = {
+          width: Math.min(layout.content.width, limits.width),
+          height: Math.min(layout.content.height, limits.height),
+        };
+        const nextCap: SurfaceCap = {
+          maxWidth:
+            layout.content.width > limits.width ? limits.width : (cap?.maxWidth ?? undefined),
+          maxHeight:
+            layout.content.height > limits.height ? limits.height : (cap?.maxHeight ?? undefined),
+        };
+        if (
+          !isSameCap(cap, nextCap) &&
+          (nextCap.maxWidth !== undefined || nextCap.maxHeight !== undefined)
+        ) {
+          setCap(nextCap);
+        }
+      }
       const { x, y, actualPlacement } = computePosition({
         triggerRect: layout.trigger,
-        contentSize: layout.content,
-        displayArea: { x: 0, y: 0, width, height },
+        contentSize: fitted,
+        displayArea,
         placement,
         flipHorizontal: true,
         alignment,
@@ -464,7 +527,7 @@ function HoverCardSurface({
         actualPlacement === "top"
           ? {
               left,
-              bottom: layout.overlay.height - (y + layout.content.height - layout.overlay.y),
+              bottom: layout.overlay.height - (y + fitted.height - layout.overlay.y),
             }
           : { left, top: y - layout.overlay.y };
       setPosition((current) => (isSamePosition(current, next) ? current : next));
@@ -481,15 +544,25 @@ function HoverCardSurface({
           },
           {
             left,
-            right: left + layout.content.width,
+            right: left + fitted.width,
             top: contentTop,
-            bottom: contentTop + layout.content.height,
+            bottom: contentTop + fitted.height,
           },
         );
         setBridge((current) => (isSameBridge(current, nextBridge) ? current : nextBridge));
       }
     });
-  }, [alignment, contentRef, offset, placement, pointerHandlers, triggerRef]);
+  }, [
+    alignment,
+    cap,
+    contentRef,
+    gridSignal,
+    inGridCell,
+    offset,
+    placement,
+    pointerHandlers,
+    triggerRef,
+  ]);
 
   useLayoutEffect(place, [place]);
 
@@ -510,7 +583,7 @@ function HoverCardSurface({
         : null,
     [bridge],
   );
-  const surfaceStyle = useMemo(() => [styles.surface, style], [style]);
+  const surfaceStyle = useMemo(() => [styles.surface, style, cap], [cap, style]);
 
   return (
     <View
@@ -532,7 +605,13 @@ function HoverCardSurface({
         frameStyle={frameStyle}
         {...pointerHandlers}
       >
-        {children}
+        {inGridCell ? (
+          <FloatingScrollView bounces={false} showsVerticalScrollIndicator>
+            {children}
+          </FloatingScrollView>
+        ) : (
+          children
+        )}
       </FloatingSurface>
     </View>
   );
