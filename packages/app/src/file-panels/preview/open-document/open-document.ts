@@ -431,12 +431,12 @@ async function odfHtml(
   reserveMarkup(count * markup.length - children.length);
   return markup.repeat(count);
 }
-// A drawing can contain paragraphs of its own, even when anchored inside cell text.
-function withoutOdsDrawings(node: XmlNode): XmlNode | undefined {
-  if (node.name.startsWith("draw:")) return undefined;
+// A drawing or a nested table can contain paragraphs of its own, even when anchored inside cell text.
+function withoutOdsEmbedded(node: XmlNode): XmlNode | undefined {
+  if (node.name.startsWith("draw:") || node.name === "table:table") return undefined;
   let children: XmlNode[] | undefined;
   for (const [index, child] of node.children.entries()) {
-    const content = withoutOdsDrawings(child);
+    const content = withoutOdsEmbedded(child);
     if (content !== child) children ??= node.children.slice(0, index);
     if (content) children?.push(content);
   }
@@ -445,7 +445,7 @@ function withoutOdsDrawings(node: XmlNode): XmlNode | undefined {
 function odsCellText(cell: XmlNode): string {
   const paragraphs = cell.children
     .filter((child) => child.name !== "office:annotation")
-    .map(withoutOdsDrawings)
+    .map(withoutOdsEmbedded)
     .flatMap((child) => (!child ? [] : child.name === "text:p" ? [child] : find(child, "text:p")))
     .map(text);
   return paragraphs.some(Boolean) ? paragraphs.join("\n") : "";
@@ -453,7 +453,7 @@ function odsCellText(cell: XmlNode): string {
 function odsHasParagraph(cell: XmlNode): boolean {
   return cell.children
     .filter((child) => child.name !== "office:annotation")
-    .map(withoutOdsDrawings)
+    .map(withoutOdsEmbedded)
     .some((child) => !!child && (child.name === "text:p" || find(child, "text:p").length > 0));
 }
 /**

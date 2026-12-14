@@ -91,14 +91,16 @@ describe("OpenDocument spreadsheet", () => {
 
   it("ignores the rows and columns of tables nested in cells or embedded documents", async () => {
     const inner = '<table:table-cell office:value-type="float" office:value="9"/>';
+    const nestedText = `<table:table table:name="Text">${row(cell("NestedText"))}</table:table>`;
     const nested = `<table:table table:name="Inner"><table:table-column table:visibility="collapse"/><table:table-column table:visibility="collapse"/>${row(inner)}${row(inner)}</table:table>`;
     const result = await workbook(
       odsContent(
-        `<table:table table:name="Data"><table:table-shapes><draw:frame><draw:object><office:document><office:body><office:spreadsheet>${nested}</office:spreadsheet></office:body></office:document></draw:object></draw:frame></table:table-shapes><table:table-column/><table:table-column/>${row(cell("A"), `<table:table-cell>${nested}</table:table-cell>`, cell("C"))}</table:table>`,
+        `<table:table table:name="Data"><table:table-shapes><draw:frame><draw:object><office:document><office:body><office:spreadsheet>${nested}</office:spreadsheet></office:body></office:document></draw:object></draw:frame></table:table-shapes><table:table-column/><table:table-column/><table:table-column/>${row(cell("A"), `<table:table-cell>${nested}</table:table-cell>`, `<table:table-cell office:value-type="float" office:value="7">${nestedText}</table:table-cell>`, cell("C"))}</table:table>`,
       ),
     );
     const data = result.sheets[0]!;
-    expect(data.rows).toEqual([["A", "", "C"]]);
+    expect(data.rows).toEqual([["A", "", "7", "C"]]);
+    expect(JSON.stringify(result)).not.toContain("NestedText");
     expect(data.columnIndexes).toBeUndefined();
     expect(data.rowIndexes).toBeUndefined();
   });
