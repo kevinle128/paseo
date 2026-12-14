@@ -35,6 +35,8 @@ export interface ForgeUrlGrammar {
    * so links for another repository are never auto-attached.
    */
   referencePaths?: readonly ForgeReferencePath[];
+  /** Whether a repository path may hold more than `owner/repo`, e.g. GitLab subgroups. */
+  nestedGroups?: boolean;
 }
 
 export interface ForgeReferencePath {

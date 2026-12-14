@@ -71,12 +71,19 @@ const FILE_NAME = String.raw`${PATH_SEGMENT}\.(?:${FILE_EXTENSIONS})`;
 // Bare prose paths need a known extension, a line suffix, or at least two separators.
 const PROSE_PATH = String.raw`(?:${PATH_PREFIX}${HAS_PATH_LETTER}${SEPARATED_PATH}|${HAS_PATH_LETTER}(?:${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT})*[\\/]${FILE_NAME}|${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT}){2,}|${SEPARATED_PATH}(?=:)))`;
 
-function createTextPattern(path: string, forgeReferencePattern?: string): RegExp {
+function createTextPattern(
+  path: string,
+  forgeReferencePattern?: string,
+  guardQualifiedPaths = false,
+): RegExp {
   // Forge references come before paths so `group/project#12` is not read as a path.
   const forgeReference = forgeReferencePattern ? `|${forgeReferencePattern}` : "";
+  // A qualifier the workspace does not know is plain text; without this guard its path part,
+  // such as `unknown/group/repo` in `unknown/group/repo#12`, would link as a file.
+  const referenceGuard = guardQualifiedPaths ? String.raw`(?![#!][1-9])` : "";
   // The native adapter mistakes a literal + in lookbehind for a quantifier; use its hex escape.
   return new RegExp(
-    String.raw`(?:${BARE_URL}${forgeReference}|(?<![a-zA-Z0-9${PATH_NON_ASCII}_@.%\x2b~:/\\-])(?:${path}|${FILE_NAME})${LINE_SUFFIX}(?![a-zA-Z0-9${PATH_NON_ASCII}_@%+:/\\-]|\.${PATH_CHARACTER}))`,
+    String.raw`(?:${BARE_URL}${forgeReference}|(?<![a-zA-Z0-9${PATH_NON_ASCII}_@.%\x2b~:/\\-])(?:${path}|${FILE_NAME})${LINE_SUFFIX}(?![a-zA-Z0-9${PATH_NON_ASCII}_@%+:/\\-]|\.${PATH_CHARACTER})${referenceGuard})`,
     "g",
   );
 }
@@ -87,15 +94,17 @@ const URL_CHARACTER = String.raw`[^\s<>()"'\x60${URL_BOUNDARY}]`;
 const URL_GROUP = String.raw`\(${URL_CHARACTER}*\)`;
 const BARE_URL = String.raw`https?://(?:${URL_CHARACTER}|${URL_GROUP})*(?:[^\s<>()"'\x60.,;:!?${URL_BOUNDARY}]|${URL_GROUP})`;
 
+const BARE_URL_PATTERN = new RegExp(BARE_URL, "g");
 const TEXT_PATTERN = createTextPattern(PROSE_PATH);
 // One entry per distinct workspace forge remote; reuse keeps the engine's regex identity stable.
 const textPatternsByForgeReference = new Map<string, RegExp>();
-function textPattern(forgeReferencePattern?: string): RegExp {
-  if (!forgeReferencePattern) return TEXT_PATTERN;
-  let pattern = textPatternsByForgeReference.get(forgeReferencePattern);
+function textPattern(forgeReferencePattern?: string, guardQualifiedPaths = false): RegExp {
+  if (!forgeReferencePattern && !guardQualifiedPaths) return TEXT_PATTERN;
+  const key = `${guardQualifiedPaths ? "guarded" : "open"}\0${forgeReferencePattern ?? ""}`;
+  let pattern = textPatternsByForgeReference.get(key);
   if (!pattern) {
-    pattern = createTextPattern(PROSE_PATH, forgeReferencePattern);
-    textPatternsByForgeReference.set(forgeReferencePattern, pattern);
+    pattern = createTextPattern(PROSE_PATH, forgeReferencePattern, guardQualifiedPaths);
+    textPatternsByForgeReference.set(key, pattern);
   }
   return pattern;
 }
@@ -123,7 +132,11 @@ export type MarkdownDestinations = "host" | "https" | "none";
 const NEVER_MATCH_TEXT = /(?!)/g;
 const NEVER_MATCH_INLINE_CODE = /(?!)/;
 
-function linkMetadata(inlineCodePaths: ReadonlySet<string>, forgeReferencePattern?: string) {
+function linkMetadata(
+  inlineCodePaths: ReadonlySet<string>,
+  forgeReferencePattern?: string,
+  guardQualifiedPaths = false,
+) {
   // The engine accepts regexes on both platforms. Classify complete code spans
   // first, then pass literal matches rather than maintaining a second path grammar.
   const alternatives = [...inlineCodePaths].map((path) =>
@@ -131,7 +144,7 @@ function linkMetadata(inlineCodePaths: ReadonlySet<string>, forgeReferencePatter
   );
   return {
     linkRecognition: {
-      text: textPattern(forgeReferencePattern),
+      text: textPattern(forgeReferencePattern, guardQualifiedPaths),
       inlineCode: new RegExp(
         String.raw`^(?:https?://[^\s<>]+${alternatives.length ? `|${alternatives.join("|")}` : ""})$`,
       ),
@@ -226,6 +239,15 @@ export function prepareMarkdownSource(
     commandNames?: ReadonlySet<string>;
     /** Regex source for forge references such as `#12`; see `@/git/forge-shorthand`. */
     forgeReferencePattern?: string;
+    /** Whether prose paths must not swallow a forge reference with an unknown qualifier. */
+    forgeReferenceGuardsPaths?: boolean;
+    /**
+     * Short label for a full forge issue or change request URL in prose, or null to leave it. The
+     * URL becomes a link with that label and keeps its address. Host destinations only.
+     */
+    forgeUrlLabel?: (url: string) => string | null;
+    /** The source is still arriving: a URL at its very end may be incomplete and keeps its text. */
+    streaming?: boolean;
     /**
      * Allowed link and image destinations:
      * - `"host"` (default): host/workspace file links, host images, and web URLs.
@@ -271,9 +293,39 @@ export function prepareMarkdownSource(
     return linkMetadata(
       collectInlineCodePaths(source, workspaceRoot, options.commandNames),
       options.forgeReferencePattern,
+      options.forgeReferenceGuardsPaths,
     );
   }
   const edits: { start: number; end: number; text: string }[] = [];
+  const forgeUrlLabel = foreignDestinations ? undefined : options.forgeUrlLabel;
+  // Bare URLs in source[start, end) that get a short label, by source offset.
+  function findLabelledUrls(start: number, end: number, endsSpan = false) {
+    const found: { start: number; end: number; url: string; label: string }[] = [];
+    if (!forgeUrlLabel) return found;
+    for (const match of source.slice(start, end).matchAll(BARE_URL_PATTERN)) {
+      const from = start + match.index;
+      const to = from + match[0].length;
+      if (isOffsetInRanges(from, mathRanges)) continue;
+      // A URL at the end of the arriving source may still grow. The streaming stabilizer closes an
+      // open emphasis span after it, so closing markers alone do not end it.
+      if (options.streaming && /^[*_~]*$/.test(source.slice(to))) continue;
+      // A URL that ends its text node right before more markup may continue in the next node.
+      // The closing marker of an emphasis span that holds the URL ends it as well.
+      if (to === end && end < source.length && !endsSpan && !/\s/.test(source[end]!)) continue;
+      const label = forgeUrlLabel(match[0]);
+      if (label) found.push({ start: from, end: to, url: match[0], label });
+    }
+    return found;
+  }
+  // A cheap pre-check on the raw source, before any parse. A URL that fills an emphasis span is
+  // still followed by its closing markers here, so they are tried both ways.
+  function hasLabelableUrl() {
+    if (!forgeUrlLabel || !source.includes("http")) return false;
+    for (const match of source.matchAll(BARE_URL_PATTERN)) {
+      if (forgeUrlLabel(match[0]) || forgeUrlLabel(match[0].replace(/[*_~]+$/, ""))) return true;
+    }
+    return false;
+  }
   if (
     !source.includes("![") &&
     !source.includes("||") &&
@@ -283,7 +335,8 @@ export function prepareMarkdownSource(
       source,
     ) &&
     !(!foreignDestinations && mayLinkIntoWorkspace(source, workspaceRoot)) &&
-    !(foreignDestinations && /\]|<[a-z]+:/i.test(source))
+    !(foreignDestinations && /\]|<[a-z]+:/i.test(source)) &&
+    !hasLabelableUrl()
   ) {
     return { images, ...metadata, render: () => source };
   }
@@ -403,9 +456,10 @@ export function prepareMarkdownSource(
       edits.push({ start: start + match.index + 1, end: start + match.index + 1, text: " " });
     }
   }
-  function adaptTextNode(start: number, end: number) {
+  // Entities and spoiler delimiters of source[start, end), as the text the library should read.
+  function adaptPlainText(start: number, end: number): string {
     const slice = source.slice(start, end);
-    const text = slice.replace(
+    return slice.replace(
       /(?<!\\)(?:(&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]+);)|(\|\|))/g,
       (match, entity: string | undefined, _bars: string | undefined, offset: number) => {
         if (isOffsetInRanges(start + offset, mathRanges)) return match;
@@ -413,7 +467,18 @@ export function prepareMarkdownSource(
         return "\\|\\|";
       },
     );
-    if (text !== slice) edits.push({ start, end, text });
+  }
+  // One edit per text node: a short URL label and the entity and spoiler edits of the same node
+  // would otherwise overlap, because the edits apply by original offsets.
+  function adaptTextNode(start: number, end: number, insideLink: boolean, endsSpan: boolean) {
+    let text = "";
+    let cursor = start;
+    for (const url of insideLink ? [] : findLabelledUrls(start, end, endsSpan)) {
+      text += `${adaptPlainText(cursor, url.start)}[${escapeMarkdownText(url.label)}](<${url.url}>)`;
+      cursor = url.end;
+    }
+    text += adaptPlainText(cursor, end);
+    if (text !== source.slice(start, end)) edits.push({ start, end, text });
   }
   // An edit to a link, in the way the destinations mode asks for.
   function adaptLink(node: Nodes, start: number, end: number) {
@@ -438,7 +503,7 @@ export function prepareMarkdownSource(
     if (isOffsetInRanges(start, mathRanges)) return;
     if (!/^<br\s*\/?>$/i.test(source.slice(start, end))) edits.push({ start, end, text: "" });
   }
-  function visit(node: Nodes, previous?: Nodes) {
+  function visit(node: Nodes, previous?: Nodes, insideLink = false, endsSpan = false) {
     const position = node.position;
     if (position?.start.offset !== undefined && position.end.offset !== undefined) {
       const start = position.start.offset;
@@ -455,10 +520,20 @@ export function prepareMarkdownSource(
         if (inert || !isOffsetInRanges(start, mathRanges)) collectImage(node, start, end);
         return;
       }
-      if (node.type === "text") adaptTextNode(start, end);
+      if (node.type === "text") adaptTextNode(start, end, insideLink, endsSpan);
     }
-    if ("children" in node)
-      node.children.forEach((child, index) => visit(child, node.children[index - 1]));
+    if ("children" in node) {
+      const withinLink = insideLink || node.type === "link" || node.type === "linkReference";
+      const isSpan = node.type === "emphasis" || node.type === "strong";
+      node.children.forEach((child, index) =>
+        visit(
+          child,
+          node.children[index - 1],
+          withinLink,
+          isSpan && index === node.children.length - 1,
+        ),
+      );
+    }
   }
   visit(getTree());
   return {

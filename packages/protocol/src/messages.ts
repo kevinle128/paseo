@@ -4865,6 +4865,23 @@ export const ForgeWebSchema = z.object({
 
 export type ForgeWeb = z.infer<typeof ForgeWebSchema>;
 
+/**
+ * A git submodule of the workspace checkout, read from `.gitmodules`. The daemon
+ * resolves the forge and web host of its remote so clients link `name#12` to the
+ * submodule's own repository. Credentials never appear in `remoteUrl`.
+ */
+export const WorkspaceSubmoduleSchema = z.object({
+  name: z.string(),
+  path: z.string(),
+  /** Absolute remote URL; absent when a relative URL cannot be resolved. */
+  remoteUrl: z.string().optional(),
+  /** Absent until resolved, and when the host is not a known forge. */
+  forge: z.string().optional(),
+  forgeWeb: ForgeWebSchema.optional(),
+});
+
+export type WorkspaceSubmodule = z.infer<typeof WorkspaceSubmoduleSchema>;
+
 const WorkspaceGitRuntimePayloadSchema = z
   .object({
     currentBranch: z.string().nullable().optional(),
@@ -5003,6 +5020,8 @@ export const WorkspaceDescriptorPayloadSchema = z
     forge: z.string().optional(),
     // Absent from daemons older than v0.16.0; clients then derive links from the origin remote.
     forgeWeb: ForgeWebSchema.optional(),
+    // Absent from daemons that predate submodule links and when the checkout has no submodules.
+    submodules: z.array(WorkspaceSubmoduleSchema).optional(),
     project: ProjectPlacementPayloadSchema.optional(),
     // COMPAT(directorySync): sequence of this latest directory projection.
     syncSeq: z.number().int().positive().optional(),

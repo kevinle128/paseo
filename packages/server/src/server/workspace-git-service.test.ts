@@ -3,11 +3,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { existsSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import os from "node:os";
 import path, { join } from "node:path";
 import type pino from "pino";
 import { ForgeAuthenticationError, ForgeCliMissingError } from "../services/forge-cli-command.js";
+import { readGitmodules, type GitmodulesRead } from "./workspace-submodules.js";
+import { createForgeResolver, type ForgeResolver } from "../services/forge-resolver.js";
+import { isPlatform } from "../test-utils/platform.js";
 import type { ForgeService } from "../services/forge-service.js";
 import { createGitHubService } from "../services/github-service.js";
 import type {
@@ -273,12 +277,15 @@ interface CreateServiceTestOptions {
   getCheckoutWorktreeState?: ReturnType<typeof vi.fn>;
   getPullRequestStatus?: ReturnType<typeof vi.fn>;
   github?: ForgeService;
+  forgeResolver?: ForgeResolver;
+  resolveSshHostname?: (host: string) => Promise<string | null>;
   resolveAbsoluteGitDir?: ReturnType<typeof vi.fn>;
   hasOriginRemote?: ReturnType<typeof vi.fn>;
   runGitFetch?: ReturnType<typeof vi.fn>;
   runGitCommand?: ReturnType<typeof vi.fn>;
   getWorkspaceGitSelfHealPhaseMs?: (cwd: string) => number;
   workspaceFolderExists?: (cwd: string) => Promise<boolean>;
+  readGitmodules?: (worktreeRoot: string) => Promise<GitmodulesRead>;
   now?: () => Date;
 }
 
@@ -313,6 +320,7 @@ function buildDefaultTestServiceDeps() {
     })),
     getWorkspaceGitSelfHealPhaseMs: vi.fn(() => 30_000),
     workspaceFolderExists: vi.fn(async () => true),
+    readGitmodules: vi.fn(async (): Promise<GitmodulesRead> => ({ kind: "absent" })),
     createWatcherLivenessCanary: vi.fn(() => ({
       path: "",
       filterEvents: (events) => events,
@@ -4100,4 +4108,337 @@ describe("WorkspaceGitServiceImpl background fetch backoff", () => {
     aliasSub.unsubscribe();
     await service.dispose();
   });
+});
+
+describe("WorkspaceGitServiceImpl submodules", () => {
+  const temporaryFolders: string[] = [];
+  const PARENT_HOST = "git.parent.invalid";
+  const PARENT_REMOTE = `https://${PARENT_HOST}/group/parent.git`;
+
+  async function createWorkspace(gitmodules: string | null): Promise<string> {
+    const folder = await mkdtemp(join(os.tmpdir(), "paseo-workspace-submodules-"));
+    temporaryFolders.push(folder);
+    if (gitmodules !== null) {
+      await writeFile(join(folder, ".gitmodules"), gitmodules);
+    }
+    return folder;
+  }
+
+  function gitmodulesWith(entries: Array<{ name: string; url: string }>): string {
+    return entries
+      .map((entry) => `[submodule "${entry.name}"]\n\tpath = ${entry.name}\n\turl = ${entry.url}\n`)
+      .join("");
+  }
+
+  // The real resolver with a typed fake at its probe port: no host is contacted.
+  function createProbingResolver(probeForge: (host: string) => Promise<string | null>) {
+    return createForgeResolver({
+      createService: () => createGitHubServiceStub(),
+      probeForge,
+      resolveSshHostname: async () => null,
+    });
+  }
+
+  function createParentOnSelfHostedHost() {
+    const git = createFolderBackedGit({
+      facts: (cwd) => ({ ...createCheckoutSnapshotFacts(cwd), remoteUrl: PARENT_REMOTE }),
+    });
+    git.deps.getCheckoutStatus = vi.fn(async (cwd: string) =>
+      createCheckoutStatus(cwd, { remoteUrl: PARENT_REMOTE }),
+    ) as typeof git.deps.getCheckoutStatus;
+    return git;
+  }
+
+  async function editGitmodules(
+    git: ReturnType<typeof createFolderBackedGit>,
+    workspace: string,
+    content: string | null,
+  ) {
+    if (content === null) {
+      await rm(join(workspace, ".gitmodules"));
+    } else {
+      await writeFile(join(workspace, ".gitmodules"), content);
+    }
+    git.watchCallbackFor(workspace)(null, [
+      { path: join(workspace, ".gitmodules"), type: "update" },
+    ]);
+    await vi.advanceTimersByTimeAsync(1_000);
+  }
+
+  const isResolvedLib = (entry: { name: string; forge?: string }) =>
+    entry.name === "lib" && entry.forge !== undefined;
+  const remoteUrlsOf = (snapshot: WorkspaceGitRuntimeSnapshot | undefined) =>
+    snapshot?.submodules?.map(remoteUrlOf);
+  const namesOf = (snapshot: WorkspaceGitRuntimeSnapshot | undefined) =>
+    snapshot?.submodules?.map(nameOf);
+  const remoteUrlOf = (entry: { remoteUrl?: string }) => entry.remoteUrl;
+  const nameOf = (entry: { name: string }) => entry.name;
+  const isEvil = (entry: { name: string }) => entry.name === "evil";
+  const forgeOf = (snapshot: WorkspaceGitRuntimeSnapshot | undefined, name: string) =>
+    snapshot?.submodules?.find((entry) => entry.name === name)?.forge;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    await Promise.all(
+      temporaryFolders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })),
+    );
+  });
+
+  test("publishes the submodules declared in .gitmodules with the forge of cloud hosts", async () => {
+    const workspace = await createWorkspace(
+      gitmodulesWith([
+        { name: "plane", url: "git@github.com:kevinle128/plane.git" },
+        { name: "sibling", url: "../sibling.git" },
+      ]),
+    );
+    const git = createFolderBackedGit();
+    const service = createService({
+      ...git.deps,
+      readGitmodules,
+      forgeOverrides: { github: createGitHubServiceStub() },
+    });
+    const snapshots: WorkspaceGitRuntimeSnapshot[] = [];
+    const subscription = service.registerWorkspace({ cwd: workspace }, (snap) =>
+      snapshots.push(snap),
+    );
+
+    await settle(() => {
+      expect(snapshots.at(-1)?.submodules).toEqual([
+        {
+          name: "plane",
+          path: "plane",
+          remoteUrl: "git@github.com:kevinle128/plane.git",
+          forge: "github",
+          forgeWeb: { host: "github.com" },
+        },
+        {
+          name: "sibling",
+          path: "sibling",
+          remoteUrl: "https://github.com/acme/sibling.git",
+          forge: "github",
+          forgeWeb: { host: "github.com" },
+        },
+      ]);
+    });
+
+    subscription.unsubscribe();
+    await service.dispose();
+  });
+
+  test("a checkout without .gitmodules publishes no submodules", async () => {
+    const workspace = await createWorkspace(null);
+    const git = createFolderBackedGit();
+    const service = createService({ ...git.deps, readGitmodules });
+    const snapshots: WorkspaceGitRuntimeSnapshot[] = [];
+    const subscription = service.registerWorkspace({ cwd: workspace }, (snap) =>
+      snapshots.push(snap),
+    );
+
+    await settle(() => expect(snapshots.length).toBeGreaterThan(0));
+    expect(snapshots.at(-1)).not.toHaveProperty("submodules");
+
+    subscription.unsubscribe();
+    await service.dispose();
+  });
+
+  test("a working-tree edit or deletion of .gitmodules updates the published list", async () => {
+    const workspace = await createWorkspace(
+      gitmodulesWith([{ name: "plane", url: "https://github.com/kevinle128/plane.git" }]),
+    );
+    const git = createFolderBackedGit();
+    const service = createService({
+      ...git.deps,
+      readGitmodules,
+      forgeOverrides: { github: createGitHubServiceStub() },
+    });
+    const snapshots: WorkspaceGitRuntimeSnapshot[] = [];
+    const subscription = service.registerWorkspace({ cwd: workspace }, (snap) =>
+      snapshots.push(snap),
+    );
+    await waitForObservationToSettle(service, 1);
+    expect(remoteUrlsOf(snapshots.at(-1))).toEqual(["https://github.com/kevinle128/plane.git"]);
+
+    await editGitmodules(
+      git,
+      workspace,
+      gitmodulesWith([{ name: "plane", url: "https://github.com/kevinle128/plane-next.git" }]),
+    );
+    await settle(() => {
+      expect(remoteUrlsOf(snapshots.at(-1))).toEqual([
+        "https://github.com/kevinle128/plane-next.git",
+      ]);
+    });
+
+    await editGitmodules(git, workspace, null);
+    await settle(() => expect(snapshots.at(-1)).not.toHaveProperty("submodules"));
+
+    subscription.unsubscribe();
+    await service.dispose();
+  });
+
+  test("a resolution that finishes after .gitmodules changed does not publish the old list", async () => {
+    const workspace = await createWorkspace(gitmodulesWith([{ name: "lib", url: "../lib.git" }]));
+    const probe = createDeferred<string | null>();
+    const probeForge = vi.fn(() => probe.promise);
+    const git = createParentOnSelfHostedHost();
+    const service = createService({
+      ...git.deps,
+      readGitmodules,
+      forgeResolver: createProbingResolver(probeForge),
+    });
+    const snapshots: WorkspaceGitRuntimeSnapshot[] = [];
+    const subscription = service.registerWorkspace({ cwd: workspace }, (snap) =>
+      snapshots.push(snap),
+    );
+    await settle(() => {
+      expect(snapshots.at(-1)?.submodules?.[0]?.remoteUrl).toBe(
+        `https://${PARENT_HOST}/group/lib.git`,
+      );
+      expect(probeForge).toHaveBeenCalled();
+    });
+    expect(snapshots.at(-1)?.submodules?.[0]).not.toHaveProperty("forge");
+
+    await editGitmodules(git, workspace, gitmodulesWith([{ name: "other", url: "../other.git" }]));
+    await settle(() => {
+      expect(namesOf(snapshots.at(-1))).toEqual(["other"]);
+    });
+    probe.resolve("gitlab");
+
+    await settle(() => {
+      expect(snapshots.at(-1)?.submodules).toEqual([
+        {
+          name: "other",
+          path: "other",
+          remoteUrl: `https://${PARENT_HOST}/group/other.git`,
+          forge: "gitlab",
+          forgeWeb: { host: PARENT_HOST },
+        },
+      ]);
+    });
+    expect(snapshots.flatMap((snap) => snap.submodules ?? []).filter(isResolvedLib)).toEqual([]);
+
+    subscription.unsubscribe();
+    await service.dispose();
+  });
+
+  test("a resolution that finishes after .gitmodules was deleted publishes nothing", async () => {
+    const workspace = await createWorkspace(gitmodulesWith([{ name: "lib", url: "../lib.git" }]));
+    const probe = createDeferred<string | null>();
+    const probeForge = vi.fn(() => probe.promise);
+    const git = createParentOnSelfHostedHost();
+    const service = createService({
+      ...git.deps,
+      readGitmodules,
+      forgeResolver: createProbingResolver(probeForge),
+    });
+    const snapshots: WorkspaceGitRuntimeSnapshot[] = [];
+    const subscription = service.registerWorkspace({ cwd: workspace }, (snap) =>
+      snapshots.push(snap),
+    );
+    await settle(() => expect(probeForge).toHaveBeenCalled());
+
+    await editGitmodules(git, workspace, null);
+    await settle(() => expect(snapshots.at(-1)).not.toHaveProperty("submodules"));
+    probe.resolve("gitlab");
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(snapshots.at(-1)).not.toHaveProperty("submodules");
+
+    subscription.unsubscribe();
+    await service.dispose();
+  });
+
+  test("tracked .gitmodules content never makes the daemon probe a foreign host or leak credentials", async () => {
+    const workspace = await createWorkspace(
+      gitmodulesWith([
+        { name: "evil", url: "https://user:secret-token@evil.invalid/g/evil.git" },
+        { name: "own", url: "../own.git" },
+      ]),
+    );
+    const probeForge = vi.fn(async (_host: string) => "gitlab" as string | null);
+    const git = createParentOnSelfHostedHost();
+    const service = createService({
+      ...git.deps,
+      readGitmodules,
+      forgeResolver: createProbingResolver(probeForge),
+    });
+    const snapshots: WorkspaceGitRuntimeSnapshot[] = [];
+    const subscription = service.registerWorkspace({ cwd: workspace }, (snap) =>
+      snapshots.push(snap),
+    );
+
+    await settle(() => {
+      expect(forgeOf(snapshots.at(-1), "own")).toBe("gitlab");
+    });
+
+    expect(snapshots.at(-1)?.submodules?.find(isEvil)).toEqual({
+      name: "evil",
+      path: "evil",
+      remoteUrl: "https://evil.invalid/g/evil.git",
+    });
+    expect(probeForge.mock.calls.map(([host]) => host)).not.toContain("evil.invalid");
+    expect(JSON.stringify(snapshots)).not.toContain("secret-token");
+
+    subscription.unsubscribe();
+    await service.dispose();
+  });
+
+  test("a submodule whose ssh alias leads to another host than the parent is never probed", async () => {
+    const workspace = await createWorkspace(
+      gitmodulesWith([{ name: "lib", url: `git@${PARENT_HOST}:group/lib.git` }]),
+    );
+    const probeForge = vi.fn(async (_host: string) => "gitlab" as string | null);
+    const git = createParentOnSelfHostedHost();
+    const service = createService({
+      ...git.deps,
+      readGitmodules,
+      resolveSshHostname: async (host) => (host === PARENT_HOST ? "elsewhere.invalid" : null),
+      forgeResolver: createProbingResolver(probeForge),
+    });
+    const snapshots: WorkspaceGitRuntimeSnapshot[] = [];
+    const subscription = service.registerWorkspace({ cwd: workspace }, (snap) =>
+      snapshots.push(snap),
+    );
+
+    await settle(() => expect(namesOf(snapshots.at(-1))).toEqual(["lib"]));
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(probeForge.mock.calls.map(([host]) => host)).not.toContain("elsewhere.invalid");
+    expect(forgeOf(snapshots.at(-1), "lib")).toBeUndefined();
+
+    subscription.unsubscribe();
+    await service.dispose();
+  });
+
+  test.skipIf(isPlatform("win32"))(
+    "a .gitmodules that is a symlink to a pipe is ignored and logged once",
+    async () => {
+      const workspace = await createWorkspace(null);
+      execFileSync("mkfifo", [join(workspace, "pipe")]);
+      await symlink(join(workspace, "pipe"), join(workspace, ".gitmodules"));
+      const git = createFolderBackedGit();
+      const logger = createLogger();
+      const service = createService({ ...git.deps, readGitmodules, logger });
+      const snapshots: WorkspaceGitRuntimeSnapshot[] = [];
+      const subscription = service.registerWorkspace({ cwd: workspace }, (snap) =>
+        snapshots.push(snap),
+      );
+      await waitForObservationToSettle(service, 1);
+      await service.refresh(workspace);
+      await service.refresh(workspace);
+
+      expect(snapshots.at(-1)).not.toHaveProperty("submodules");
+      const ignored = logger.warn.mock.calls.filter(([, message]) =>
+        String(message).startsWith("Ignoring .gitmodules"),
+      );
+      expect(ignored).toHaveLength(1);
+
+      subscription.unsubscribe();
+      await service.dispose();
+    },
+  );
 });

@@ -6808,6 +6808,7 @@ export class Session {
       // status projection without a second resolve.
       forge: snapshot.forge.forge,
       forgeWeb: snapshot.forgeWeb,
+      submodules: snapshot.submodules,
     };
   }
 

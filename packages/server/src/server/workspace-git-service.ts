@@ -5,7 +5,11 @@ import { LRUCache } from "lru-cache";
 import { CheckoutDiffCache } from "./checkout-diff-cache.js";
 import pLimit from "p-limit";
 import type pino from "pino";
-import type { ForgeWeb, ProjectCheckoutLitePayload } from "@getpaseo/protocol/messages";
+import type {
+  ForgeWeb,
+  ProjectCheckoutLitePayload,
+  WorkspaceSubmodule,
+} from "@getpaseo/protocol/messages";
 import { parseGitRemoteLocation } from "@getpaseo/protocol/git-remote";
 import type { CheckoutReadSession } from "../utils/checkout-read-session.js";
 import type { CheckoutContext, UpstreamState } from "../utils/checkout-git.js";
@@ -86,7 +90,15 @@ import {
   resolveForgeWebReference,
   type ForgeWebEntry,
 } from "./forge-web.js";
-import type { SshHostnameResolver } from "../utils/ssh-hostname.js";
+import {
+  describeSubmodules,
+  hasUnresolvedProbe,
+  loadDeclaredSubmodules,
+  readGitmodules,
+  resolveSubmodulesWithProbes,
+  type GitmodulesRead,
+} from "./workspace-submodules.js";
+import { resolveSshHostname, type SshHostnameResolver } from "../utils/ssh-hostname.js";
 import { checkoutLiteFromGitSnapshot } from "./workspace-registry-model.js";
 import { createWatcherLivenessCanary } from "./watcher-liveness-canary.js";
 
@@ -246,6 +258,8 @@ export interface WorkspaceGitRuntimeSnapshot {
   };
   /** Absent when the remote resolves to no forge. */
   forgeWeb?: ForgeWeb;
+  /** Absent when the checkout declares no submodules. */
+  submodules?: WorkspaceSubmodule[];
 }
 
 export interface WorkspaceGitService {
@@ -607,6 +621,8 @@ interface WorkspaceGitServiceDependencies {
   getWorkspaceGitSelfHealPhaseMs: typeof getWorkspaceGitObservationReensurePhaseMs;
   createWatcherLivenessCanary: typeof createWatcherLivenessCanary;
   workspaceFolderExists: (cwd: string) => Promise<boolean>;
+  /** The `.gitmodules` file of a checkout. */
+  readGitmodules: (worktreeRoot: string) => Promise<GitmodulesRead>;
   now: () => Date;
   monotonicNow: () => number;
 }
@@ -655,6 +671,9 @@ interface WorkspaceGitTarget {
   latestForge: WorkspaceGitRuntimeSnapshot["forge"] | null;
   latestForgeLoadedAtMs: number | null;
   latestForgeWeb: ForgeWebEntry | null;
+  latestSubmodules: SubmoduleState | null;
+  /** Whether the current rejection of `.gitmodules` was already logged. */
+  gitmodulesRejectionLogged: boolean;
   /** The entry whose reference repository is being looked up, so one remote costs one call. */
   forgeWebLookupEntry: ForgeWebEntry | null;
   /** The remote the forge snapshot was last refreshed for; null until the first forge refresh. */
@@ -677,6 +696,24 @@ interface WorkspaceGitTarget {
   // always read its git facts later than every earlier target for that cwd.
   generation: number;
 }
+
+/**
+ * The submodules read from one `.gitmodules` text and one parent remote. A newer state replaces
+ * the object, so a background resolution that holds an older one knows its answer is obsolete.
+ */
+interface SubmoduleState {
+  key: string;
+  parentRemoteUrl: string | null;
+  list: WorkspaceSubmodule[];
+  probeHosts: string[];
+  /** Entries whose host an SSH alias maps away from the parent's host; they are never probed. */
+  skipped: string[];
+  resolving: boolean;
+  retryAtMs: number | null;
+}
+
+// A probe that found no forge is tried again after this long, like the forge resolver's own cache.
+const SUBMODULE_PROBE_RETRY_MS = 60_000;
 
 interface RetainedWorkspaceSnapshot {
   generation: number;
@@ -840,6 +877,7 @@ function buildDefaultWorkspaceGitServiceDeps(
     getWorkspaceGitSelfHealPhaseMs: getWorkspaceGitObservationReensurePhaseMs,
     createWatcherLivenessCanary,
     workspaceFolderExists,
+    readGitmodules,
     now: () => new Date(),
     monotonicNow: () => performance.now(),
   };
@@ -1593,6 +1631,8 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       latestGitLoadedAtMs: null,
       latestForge: null,
       latestForgeWeb: null,
+      latestSubmodules: null,
+      gitmodulesRejectionLogged: false,
       forgeWebLookupEntry: null,
       forgeRefreshedForRemote: null,
       latestForgeLoadedAtMs: null,
@@ -3973,6 +4013,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
             request.force || (request.emitUnchanged === true && request.movedRemoteRefs.size > 0),
         });
         this.queueForgeWebReferenceLookupIfDue(target);
+        this.queueSubmoduleResolutionIfDue(target);
         failure = null;
       } catch (error) {
         failure = { error };
@@ -4057,9 +4098,110 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       );
     }
 
+    // Every non-ref refresh reads it: a working-tree edit never reaches `refreshGitSnapshot`.
+    await this.refreshSubmodules(target, runRefreshGitCommand);
+
     const snapshot = this.combineSnapshot(target);
     target.latestSnapshotLoadedAtMs = this.deps.now().getTime();
     return snapshot;
+  }
+
+  private async refreshSubmodules(
+    target: WorkspaceGitTarget,
+    runRefreshGitCommand: RunGitCommand,
+  ): Promise<void> {
+    const git = target.latestGit;
+    const facts = target.latestFacts;
+    if (!git?.isGit || !facts?.isGit) {
+      target.latestSubmodules = null;
+      return;
+    }
+    const read = await this.deps.readGitmodules(facts.worktreeRoot);
+    if (read.kind !== "content") {
+      target.latestSubmodules = null;
+      if (read.kind === "rejected" && !target.gitmodulesRejectionLogged) {
+        this.logger.warn(
+          { cwd: target.cwd, reason: read.reason },
+          "Ignoring .gitmodules: it is not a small regular file",
+        );
+      }
+      target.gitmodulesRejectionLogged = read.kind === "rejected";
+      return;
+    }
+    target.gitmodulesRejectionLogged = false;
+    const content = read.text;
+    const key = `${git.remoteUrl ?? ""}\0${content}`;
+    if (target.latestSubmodules?.key === key) {
+      return;
+    }
+    const declared = await loadDeclaredSubmodules(facts.worktreeRoot, runRefreshGitCommand);
+    const described = describeSubmodules(declared, git.remoteUrl, this.forgeResolver);
+    target.latestSubmodules = {
+      key,
+      parentRemoteUrl: git.remoteUrl,
+      list: described.list,
+      probeHosts: described.probeHosts,
+      skipped: [],
+      resolving: false,
+      retryAtMs: null,
+    };
+    this.queueSubmoduleResolution(target);
+  }
+
+  private queueSubmoduleResolutionIfDue(target: WorkspaceGitTarget): void {
+    if (target.latestSubmodules?.retryAtMs != null) {
+      this.queueSubmoduleResolution(target);
+    }
+  }
+
+  // Resolves the hosts the daemon may probe in the background and publishes the answer, unless
+  // `.gitmodules`, the remote or the target changed meanwhile.
+  private queueSubmoduleResolution(target: WorkspaceGitTarget): void {
+    const state = target.latestSubmodules;
+    const nowMs = this.deps.now().getTime();
+    if (
+      !state ||
+      state.resolving ||
+      !hasUnresolvedProbe(state.list, state.probeHosts, state.skipped) ||
+      (state.retryAtMs !== null && nowMs < state.retryAtMs)
+    ) {
+      return;
+    }
+    state.resolving = true;
+    const resolution = (async () => {
+      try {
+        const { list, skipped } = await resolveSubmodulesWithProbes(state.list, state.probeHosts, {
+          resolver: this.forgeResolver,
+          parentRemoteUrl: state.parentRemoteUrl,
+          resolveSshHostname: this.deps.resolveSshHostname ?? resolveSshHostname,
+        });
+        if (
+          this.disposed ||
+          target.closed ||
+          this.workspaceTargets.get(target.cwd) !== target ||
+          target.latestSubmodules !== state
+        ) {
+          return;
+        }
+        state.list = list;
+        state.skipped = skipped;
+        state.retryAtMs = hasUnresolvedProbe(list, state.probeHosts, skipped)
+          ? this.deps.now().getTime() + SUBMODULE_PROBE_RETRY_MS
+          : null;
+        this.rememberSnapshot(target, this.combineSnapshot(target), { forceEmit: false });
+      } finally {
+        state.resolving = false;
+      }
+    })()
+      .catch((error) => {
+        if (!this.disposed) {
+          this.logger.warn({ err: error, cwd: target.cwd }, "Failed to resolve submodule forges");
+        }
+      })
+      .finally(() => {
+        this.pendingForgeWebLookups.delete(resolution);
+      });
+    this.pendingForgeWebLookups.add(resolution);
   }
 
   private async refreshRefDerivedSnapshot(
@@ -4308,6 +4450,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       this.rememberSnapshot(target, this.combineSnapshot(target), { forceEmit: false });
     }
     this.queueForgeWebReferenceLookupIfDue(target);
+    this.queueSubmoduleResolutionIfDue(target);
   }
 
   private restoreRetainedForgeWeb(
@@ -4410,6 +4553,12 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       ...(target.latestForgeWeb?.remoteUrl === target.latestGit.remoteUrl
         ? { forgeWeb: target.latestForgeWeb.forgeWeb }
         : {}),
+      // Relative submodule urls depend on the parent remote, so the list follows it too.
+      ...(target.latestSubmodules &&
+      target.latestSubmodules.list.length > 0 &&
+      target.latestSubmodules.parentRemoteUrl === target.latestGit.remoteUrl
+        ? { submodules: target.latestSubmodules.list }
+        : {}),
     };
   }
 
@@ -4462,6 +4611,8 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       forceEmit: false,
     });
     this.queueForgeWebReferenceLookup(target);
+    // The status poll is an idle workspace's only periodic work, so it retries failed probes too.
+    this.queueSubmoduleResolutionIfDue(target);
   }
 
   private queueForgeWebReferenceLookupIfDue(target: WorkspaceGitTarget): void {

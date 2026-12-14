@@ -1262,6 +1262,49 @@ describe("workspace message schemas", () => {
     ).toEqual({ host: "github.com", referenceRepository: "main-owner/repo" });
   });
 
+  test("workspace summary carries submodules when present and parses without them", () => {
+    const baseWorkspace = {
+      id: "ws-submodules",
+      projectId: "proj",
+      projectDisplayName: "repo",
+      projectRootPath: "/repo",
+      workspaceDirectory: "/repo",
+      projectKind: "git",
+      workspaceKind: "checkout",
+      name: "main",
+      status: "done",
+      activityAt: null,
+      scripts: [],
+    } as const;
+
+    expect(WorkspaceDescriptorPayloadSchema.parse(baseWorkspace).submodules).toBeUndefined();
+
+    const parsed = WorkspaceDescriptorPayloadSchema.parse({
+      ...baseWorkspace,
+      submodules: [
+        {
+          name: "plane",
+          path: "plane",
+          remoteUrl: "https://github.com/kevinle128/plane.git",
+          forge: "github",
+          forgeWeb: { host: "github.com" },
+          futureField: true,
+        },
+        { name: "unresolved", path: "libs/unresolved" },
+      ],
+    });
+    expect(parsed.submodules).toEqual([
+      {
+        name: "plane",
+        path: "plane",
+        remoteUrl: "https://github.com/kevinle128/plane.git",
+        forge: "github",
+        forgeWeb: { host: "github.com" },
+      },
+      { name: "unresolved", path: "libs/unresolved" },
+    ]);
+  });
+
   test("workspace.create.request rejects old flat backing shape and accepts new source envelope", () => {
     // Old flat shape with backing enum must be rejected.
     const oldFlat = WorkspaceCreateRequestSchema.safeParse({

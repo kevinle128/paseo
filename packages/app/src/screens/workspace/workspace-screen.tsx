@@ -3604,6 +3604,7 @@ function WorkspaceMarkdownLinks({
         forge={workspace?.forge}
         remoteUrl={workspace?.gitRuntime?.remoteUrl}
         forgeWeb={workspace?.forgeWeb}
+        submodules={workspace?.submodules}
       >
         {children}
       </ForgeShorthandProvider>
