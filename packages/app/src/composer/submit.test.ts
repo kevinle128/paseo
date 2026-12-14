@@ -24,6 +24,65 @@ function createDeferredPromise<T>() {
   };
 }
 
+describe("submitAgentInput after a held submit", () => {
+  it("sends the held message and leaves the input, attachments and draft with their later edits", async () => {
+    const submitMessage = vi.fn(async () => undefined);
+    const clearDraft = vi.fn();
+    const setUserInput = vi.fn();
+    const setAttachments = vi.fn();
+
+    const result = await submitAgentInput({
+      message: "text when Send was pressed",
+      attachments: [],
+      preserveInput: true,
+      isAgentRunning: false,
+      canSubmit: true,
+      queueMessage: vi.fn(),
+      submitMessage,
+      getDraftRevision: () => 7,
+      clearDraft,
+      setUserInput,
+      setAttachments,
+      setSendError: vi.fn(),
+      setIsProcessing: vi.fn(),
+    });
+
+    expect(result).toBe("submitted");
+    expect(submitMessage).toHaveBeenCalledWith({
+      message: "text when Send was pressed",
+      attachments: [],
+    });
+    expect(setUserInput).not.toHaveBeenCalled();
+    expect(setAttachments).not.toHaveBeenCalled();
+    expect(clearDraft).not.toHaveBeenCalled();
+  });
+
+  it("does not restore over a newer edit when the held send fails", async () => {
+    const setUserInput = vi.fn();
+
+    const result = await submitAgentInput({
+      message: "held",
+      attachments: [],
+      preserveInput: true,
+      isAgentRunning: false,
+      canSubmit: true,
+      queueMessage: vi.fn(),
+      submitMessage: async () => {
+        throw new Error("failed");
+      },
+      getDraftRevision: () => 7,
+      clearDraft: vi.fn(),
+      setUserInput,
+      setAttachments: vi.fn(),
+      setSendError: vi.fn(),
+      setIsProcessing: vi.fn(),
+    });
+
+    expect(result).toBe("failed");
+    expect(setUserInput).not.toHaveBeenCalled();
+  });
+});
+
 describe("submitAgentInput", () => {
   it("clears the composer before an in-flight submit resolves", async () => {
     const deferred = createDeferredPromise<void>();

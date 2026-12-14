@@ -1088,6 +1088,10 @@ the agent. Built-in client commands win name and alias collisions, plugin comman
 provider-command collisions, and the first plugin in stable catalog order wins collisions between
 plugins. Plugin slash commands do not run when the composer has attachments.
 
+Agent commands are hidden in a pane with no agent unless they set `draft`. Its result is a first
+message, so the app sends it only when the same draft is still open and unchanged after the command
+settles; otherwise it drops the result.
+
 ## Contribute composer attachments
 
 Register a declarative attachment source backed by a plugin RPC. Paseo owns the attachment menu,
@@ -1121,6 +1125,12 @@ Attachment sources stay scoped to the composer's host. Unlike sidebar contributi
 on several hosts are not coalesced. The selected snapshot submits as a text attachment with neutral
 external-resource presentation, so it remains readable if the plugin is removed or an older peer
 drops the optional presentation fields.
+
+A source with `onSelect` links instead of attaching: the app owns the ordering (send waits for the
+returned promise) and hides such sources where there is no pane to link. The plugin owns what the link
+means. The app treats a source's `wantsPaneContext` rows as final and never filters them. Plugins
+detect all of this through `supportsLinkedAttachmentSources`, which only the app sets; the daemon has
+no part in it.
 
 ## Contribute settings
 

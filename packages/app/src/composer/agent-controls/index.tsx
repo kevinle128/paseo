@@ -103,7 +103,7 @@ import { useComposerSheetBridge } from "@/composer/agent-controls/sheet-bridge";
 import { draftComposerAgent } from "@/composer/draft/composer-agent";
 import { agentComposer } from "@/composer/agent-composer";
 import { composerModelFromHalves } from "@/composer/halves-model";
-import { ComposerModelProvider } from "@/composer/model";
+import { ComposerModelProvider, useReportComposerModel } from "@/composer/model";
 import { ComposerAgentProvider, useComposerInput } from "@/composer/session";
 import { PluginComposerItems, usePluginComposerItemCount } from "@/plugins/composer-items";
 import {
@@ -1866,6 +1866,7 @@ export function DraftAgentControls({
         : null,
     [composerAgent, composerInput],
   );
+  useReportComposerModel(composerModel);
 
   const commandCenterControls = useMemo<AgentControlCommandCenterSource>(
     () => ({

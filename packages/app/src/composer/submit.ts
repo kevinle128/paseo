@@ -44,6 +44,8 @@ export interface AgentInputSubmitActionInput<TAttachment> {
   allowEmptySubmit?: boolean;
   submitBehavior?: "clear" | "preserve-and-lock";
   forceSend?: boolean;
+  /** Leaves the input, attachments and draft as they are: they hold what the user typed since. */
+  preserveInput?: boolean;
   isAgentRunning: boolean;
   canSubmit: boolean;
   /** Resolves once the host has the message in its queue. */
@@ -59,12 +61,23 @@ export interface AgentInputSubmitActionInput<TAttachment> {
   failedToSendMessage?: string;
 }
 
+/** A send that left the input alone must leave the draft alone too: it holds newer edits. */
+function shouldClearDraftAfterSend(
+  input: { preserveInput?: boolean; getDraftRevision: () => number },
+  clearedInput: boolean,
+  submittedRevision: number | null,
+): boolean {
+  if (input.preserveInput === true) return false;
+  return !clearedInput || input.getDraftRevision() === submittedRevision;
+}
+
 export async function submitAgentInput<TAttachment>(
   input: AgentInputSubmitActionInput<TAttachment>,
 ): Promise<AgentInputSubmitResult> {
   const trimmedMessage = input.message.trim();
   const attachments = input.attachments;
-  const shouldClearOnSubmit = input.submitBehavior !== "preserve-and-lock";
+  const shouldClearOnSubmit =
+    input.submitBehavior !== "preserve-and-lock" && input.preserveInput !== true;
 
   if (
     !trimmedMessage &&
@@ -101,7 +114,7 @@ export async function submitAgentInput<TAttachment>(
     try {
       const deliver = shouldQueue ? input.queueMessage : input.submitMessage;
       await deliver({ message: trimmedMessage, attachments });
-      if (!shouldClearOnSubmit || input.getDraftRevision() === submittedRevision) {
+      if (shouldClearDraftAfterSend(input, shouldClearOnSubmit, submittedRevision)) {
         input.clearDraft("sent");
       }
       input.setIsProcessing(false);

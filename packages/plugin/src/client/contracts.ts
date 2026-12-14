@@ -34,6 +34,7 @@ import type {
   PluginTimelineTransformResult,
   PluginCleanup,
 } from "../contracts.js";
+import type { PluginAttachmentItem } from "../attachments.js";
 import type { PluginIconProps, PluginSerializableIcon } from "../icons.js";
 import type { PluginNotificationOpenHandler } from "./notifications.js";
 
@@ -323,7 +324,32 @@ interface PluginClientContextAliases {
   addSidebarItem(contribution: PluginSidebarContribution<PluginText>): PluginCleanup;
 }
 
+export interface PluginAttachmentMenuState<Text extends PluginText = string> {
+  disabled?: boolean;
+  /** Shown as the row tooltip. */
+  hint?: Text;
+}
+
+export interface PluginClientAttachmentSource<
+  Text extends PluginText = string,
+> extends PluginAttachmentSourceContribution<Text> {
+  /**
+   * Choosing an item calls this instead of adding a tray attachment. The composer's send waits
+   * until the returned promise settles. A source with `onSelect` is not listed in the New workspace
+   * composer, which has no pane to link.
+   */
+  onSelect?(input: { item: PluginAttachmentItem; composer: PluginComposer }): void | Promise<void>;
+  /** Read when the menu renders. Keep it a fast, pure read. */
+  menuItem?(composer: PluginComposer): PluginAttachmentMenuState<Text> | undefined;
+}
+
 export interface PluginClientContext extends PluginCommandCapabilities, PluginClientContextAliases {
+  /**
+   * `true` when this app supports `onSelect`, `menuItem`, `wantsPaneContext`, item `group`,
+   * `status` and `icon`, and draft slash commands. `undefined` on older apps; register those
+   * contributions only when it is `true`. It depends on the app only, never on the daemon.
+   */
+  readonly supportsLinkedAttachmentSources?: boolean;
   readonly i18n: import("./translations.js").PluginI18n;
   /** Play a base64-encoded audio file on this client; resolves when playback ends. */
   playAudio(source: { base64: string; mimeType: string }): Promise<void>;
@@ -382,7 +408,7 @@ export interface PluginClientContext extends PluginCommandCapabilities, PluginCl
     contribution: PluginComposerPillContribution<PluginText>,
   ): PluginButtonRegistration<PluginText>;
   addComposerPillItem(contribution: PluginComposerPillItemContribution<PluginText>): PluginCleanup;
-  addAttachmentSource(contribution: PluginAttachmentSourceContribution<PluginText>): PluginCleanup;
+  addAttachmentSource(contribution: PluginClientAttachmentSource<PluginText>): PluginCleanup;
   addComposerItem(contribution: PluginComposerItemContribution): PluginCleanup;
   addNewWorkspaceItem(contribution: PluginNewWorkspaceItemContribution): PluginCleanup;
   addTheme(contribution: PluginThemeContribution<PluginText>): PluginCleanup;
@@ -640,7 +666,28 @@ export type PluginClientSlashCommandContribution<Text extends PluginText = strin
   | (PluginClientSlashCommandBase<Text> & {
       context: "agent";
       onSubmit(context: PluginAgentCommandContext & { args: string }): void | Promise<void>;
+      /** Makes the command available in a pane with no agent yet. */
+      draft?: PluginDraftSlashCommand;
     });
+
+export interface PluginDraftSlashCommandResult {
+  /** The pane's first message. */
+  text: string;
+  /** Plain-text attachments sent with the first message. */
+  attachments?: { title: string; text: string }[];
+}
+
+export interface PluginDraftSlashCommand {
+  /**
+   * Runs in a pane with no agent yet. Return a message to send it as the first message, which
+   * creates the agent; return nothing to send nothing. Throw to keep the input.
+   */
+  onSubmit(context: {
+    workspaceId: string;
+    args: string;
+    composer: PluginComposer;
+  }): PluginDraftSlashCommandResult | void | Promise<PluginDraftSlashCommandResult | void>;
+}
 
 export type SettingsState<Schema extends ZodType> = (
   | { status: "loading" }

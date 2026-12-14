@@ -360,6 +360,7 @@ export function runPluginClientBundle(
   }
   const pluginContext: PluginClientContext = {
     ...runtime,
+    supportsLinkedAttachmentSources: true,
     addSettingsScreen(contribution) {
       const screenId = requireId(contribution.id, "settings screen id");
       if (settingsScreenIds.has(screenId))
@@ -679,6 +680,16 @@ export function runPluginClientBundle(
       if (typeof contribution.onSubmit !== "function") {
         throw new Error(`Client slash command ${name} has no callback`);
       }
+      const draft = (contribution as { draft?: unknown }).draft;
+      if (
+        draft !== undefined &&
+        (contribution.context !== "agent" ||
+          typeof draft !== "object" ||
+          draft === null ||
+          typeof (draft as { onSubmit?: unknown }).onSubmit !== "function")
+      ) {
+        throw new Error(`Slash command ${name} has an invalid draft`);
+      }
       clientSlashCommandNames.add(name);
       return register(
         collector.clientSlashCommands,
@@ -710,6 +721,16 @@ export function runPluginClientBundle(
         throw new Error(`Attachment source ${normalizedId} has no search placeholder`);
       }
       if (!method) throw new Error(`Attachment source ${normalizedId} has no search RPC`);
+      const { wantsPaneContext, onSelect, menuItem } = contribution;
+      if (wantsPaneContext !== undefined && typeof wantsPaneContext !== "boolean") {
+        throw new Error(`Attachment source ${normalizedId} has an invalid wantsPaneContext`);
+      }
+      if (onSelect !== undefined && typeof onSelect !== "function") {
+        throw new Error(`Attachment source ${normalizedId} has an invalid onSelect`);
+      }
+      if (menuItem !== undefined && typeof menuItem !== "function") {
+        throw new Error(`Attachment source ${normalizedId} has an invalid menuItem`);
+      }
       attachmentSourceIds.add(normalizedId);
       return register(
         collector.attachmentSources,
@@ -720,6 +741,9 @@ export function runPluginClientBundle(
           pickerTitle,
           searchPlaceholder,
           search: { ...contribution.search, name: method },
+          ...(wantsPaneContext === undefined ? {} : { wantsPaneContext }),
+          ...(onSelect === undefined ? {} : { onSelect }),
+          ...(menuItem === undefined ? {} : { menuItem }),
         },
         () => attachmentSourceIds.delete(normalizedId),
       );
