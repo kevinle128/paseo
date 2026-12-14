@@ -61,6 +61,7 @@ function registry(
         openScreen: () => {},
         openSurface: () => {},
         composers: () => [],
+        paneMetadata: () => null,
         openSettings: () => {},
         playAudio: async () => {},
         workspaceLayout: () => {

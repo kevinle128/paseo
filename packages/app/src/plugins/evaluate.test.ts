@@ -502,6 +502,23 @@ describe("evaluatePluginClientBundle", () => {
     ).toThrow(`Attachment source tasks has an invalid ${field}`);
   });
 
+  it("reports pane identity support to the plugin", () => {
+    const plugin = evaluatePluginClientBundle(
+      "tasks",
+      bundle(`
+        plugin.addSlashCommand({
+          name: plugin.supportsPaneIdentity === true ? "supported" : "unsupported",
+          description: "d",
+          argumentHint: "h",
+          context: "workspace",
+          onSubmit() {},
+        });
+      `),
+    );
+
+    expect(plugin.clientSlashCommands.map((command) => command.name)).toEqual(["supported"]);
+  });
+
   it("reports linked attachment source support to the plugin", () => {
     const plugin = evaluatePluginClientBundle(
       "tasks",

@@ -11,6 +11,7 @@ import type {
   PluginComposer,
   PluginComposerItemContribution,
   PluginComposerSelector,
+  PluginComposerPane,
 } from "./composer.js";
 import type { PluginNewWorkspaceItemContribution } from "./new-workspace.js";
 import type {
@@ -338,9 +339,17 @@ export interface PluginClientAttachmentSource<
    * until the returned promise settles. A source with `onSelect` is not listed in the New workspace
    * composer, which has no pane to link.
    */
-  onSelect?(input: { item: PluginAttachmentItem; composer: PluginComposer }): void | Promise<void>;
+  onSelect?(input: {
+    item: PluginAttachmentItem;
+    composer: PluginComposer;
+    /** The pane the pick came from. Read its live state with `paneMetadata(pane)`. */
+    pane: PluginComposerPane;
+  }): void | Promise<void>;
   /** Read when the menu renders. Keep it a fast, pure read. */
-  menuItem?(composer: PluginComposer): PluginAttachmentMenuState<Text> | undefined;
+  menuItem?(
+    composer: PluginComposer,
+    context: { pane: PluginComposerPane },
+  ): PluginAttachmentMenuState<Text> | undefined;
 }
 
 export interface PluginClientContext extends PluginCommandCapabilities, PluginClientContextAliases {
@@ -350,6 +359,11 @@ export interface PluginClientContext extends PluginCommandCapabilities, PluginCl
    * contributions only when it is `true`. It depends on the app only, never on the daemon.
    */
   readonly supportsLinkedAttachmentSources?: boolean;
+  /**
+   * `true` when this app gives `onSelect` and `menuItem` the `pane`, and has `paneMetadata`.
+   * `undefined` on older apps. It depends on the app only, never on the daemon.
+   */
+  readonly supportsPaneIdentity?: boolean;
   readonly i18n: import("./translations.js").PluginI18n;
   /** Play a base64-encoded audio file on this client; resolves when playback ends. */
   playAudio(source: { base64: string; mimeType: string }): Promise<void>;
@@ -587,6 +601,15 @@ export interface PluginCommandCapabilities {
   openScreen(input: PluginOpenScreenInput): void;
   /** The composers `selector` names, whether or not their tabs are open; see `useComposers`. */
   composers(selector: PluginComposerSelector): readonly PluginComposer[];
+  /**
+   * The metadata of exactly the pane `pane` names, read now: a running agent's metadata, or the
+   * metadata a draft will create its agent with. Read it again at processing time; a value you
+   * kept from an earlier call can be old. `null` when the agent is not running. A draft that has
+   * no metadata, or that has already become an agent, gives `{}`.
+   */
+  paneMetadata(
+    pane: Pick<PluginComposerPane, "agentId" | "draftId">,
+  ): Readonly<Record<string, JsonValue>> | null;
   /** @deprecated Use `openScreen`. */
   openSurface(id: string): void;
   openSettings(id: string): void;

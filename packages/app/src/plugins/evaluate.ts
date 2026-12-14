@@ -128,6 +128,7 @@ export type PluginClientRuntime = Pick<
   | "openScreen"
   | "openSurface"
   | "composers"
+  | "paneMetadata"
   | "openPanel"
   | "workspaceLayout"
   | "subscribe"
@@ -361,6 +362,7 @@ export function runPluginClientBundle(
   const pluginContext: PluginClientContext = {
     ...runtime,
     supportsLinkedAttachmentSources: true,
+    supportsPaneIdentity: true,
     addSettingsScreen(contribution) {
       const screenId = requireId(contribution.id, "settings screen id");
       if (settingsScreenIds.has(screenId))

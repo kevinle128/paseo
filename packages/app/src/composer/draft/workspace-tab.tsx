@@ -575,6 +575,7 @@ export function WorkspaceDraftComposer({
         agentId={tabId}
         serverId={serverId}
         workspaceId={workspaceId}
+        draftId={draftId}
         isPaneFocused={isPaneFocused}
         onSubmitMessage={handleCreateFromInput}
         isSubmitLoading={isSubmitting}

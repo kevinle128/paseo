@@ -3370,10 +3370,12 @@ Composer 菜单、搜索选择器、选中后的胶囊、草稿状态和提交�
 client.supportsLinkedAttachmentSources &&
   client.addAttachmentSource({
     ...tasks, // defineAttachmentSource({ ..., wantsPaneContext: true })
-    async onSelect({ item, composer }) {
+    async onSelect({ item, composer, pane }) {
       await composer.setMetadata({ "acme.task": { id: item.id } });
+      // 之后再读取恰好这个面板，而不是当前聚焦的面板。
+      const live = client.paneMetadata(pane);
     },
-    menuItem(composer) {
+    menuItem(composer, { pane }) {
       const linked = composer.agent.metadata["acme.task"];
       return linked
         ? { disabled: true, hint: "This pane is linked. Open a new pane for another task" }
@@ -3388,11 +3390,27 @@ client.supportsLinkedAttachmentSources &&
 | `group`            | 条目           | 标题文本。选择器在每一段相同值的第一个可见条目上方显示标题。仅与 `wantsPaneContext` 一起使用。                                                                                                                                                                                            |
 | `status`           | 条目           | 尾部徽标 `{ label, tone? }`。`tone` 为 `neutral`（默认）、`running`、`success`、`warning` 或 `error`。                                                                                                                                                                                    |
 | `icon`             | 条目           | 前导位置的 Lucide 图标名称。                                                                                                                                                                                                                                                              |
-| `onSelect`         | 来源，仅客户端 | 代替添加托盘附件而运行。Composer 的发送会等待返回的 promise 完成，草稿面板和有运行中 Agent 的面板都一样。被拒绝时显示错误 toast。                                                                                                                                                         |
-| `menuItem`         | 来源，仅客户端 | 在“+”菜单渲染时读取。`disabled` 使该行变暗；`hint` 是它的工具提示。请保持为快速、纯粹的读取。                                                                                                                                                                                             |
+| `onSelect`         | 来源，仅客户端 | 代替添加托盘附件而运行，参数为 `{ item, composer, pane }`。Composer 的发送会等待返回的 promise 完成，草稿面板和有运行中 Agent 的面板都一样。被拒绝时显示错误 toast。                                                                                                                      |
+| `menuItem`         | 来源，仅客户端 | 在“+”菜单渲染时以 `menuItem(composer, { pane })` 调用。`disabled` 使该行变暗；`hint` 是它的工具提示。请保持为快速、纯粹的读取。                                                                                                                                                           |
 
 带有 `onSelect` 的来源不会列在“新建工作区”Composer 中，因为那里没有可链接的面板。草稿面板上的
 `composer.setMetadata` 会随草稿保留，并在 Agent 创建时写入 Agent。
+
+#### 选择来自哪个面板
+
+`pane` 是 `{ workspaceId: string | null; agentId: string | null; draftId: string | null }`
+（`PluginComposerPane`）。有 Agent 的面板设置 `agentId`。还没有 Agent 的面板设置 `draftId`，即草稿标签页的
+id。两者恰好设置一个。只有“新建工作区”Composer 中显示的来源在 `menuItem` 里两者都为 `null`，因为那里没有面板。
+草稿的 `draftId` 是它自己的：同一工作区、同一文件夹中的两个草稿面板 id 不同，草稿打开期间 id 保持不变。
+首条消息把草稿变成 Agent 时，草稿的元数据照常写入 Agent。
+
+`client.paneMetadata(pane)`（每个命令上下文中也有 `paneMetadata`）读取该面板此刻的元数据。它接收 `pane` 中的
+`agentId`/`draftId` 一对，返回运行中 Agent 的元数据，或草稿创建 Agent 时将使用的元数据。Agent 未运行时返回
+`null`。没有元数据的草稿，或已经变成 Agent 的草稿，返回 `{}`。输入同时指定两者或都不指定时会抛出错误。
+请在处理这次选择时再调用一次；之前读取的值可能已经过时。
+
+应用传入 `pane` 并提供 `paneMetadata` 时，`client.supportsPaneIdentity` 为 `true`；旧版应用中它是
+`undefined`。与 `supportsLinkedAttachmentSources` 一样，它只取决于应用。
 
 搜索处理函数抛出 `Error("Sign in first")` 时，选择器的空状态文本恰好是 `Sign in first`。
 

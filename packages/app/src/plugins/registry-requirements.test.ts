@@ -38,6 +38,7 @@ function registry(version: string) {
         openScreen() {},
         openSurface() {},
         composers: () => [],
+        paneMetadata: () => null,
         async playAudio() {},
         workspaceLayout: () => {
           throw new Error("Layouts are not used here");

@@ -113,6 +113,7 @@ export type {
   PluginComposerItemContribution,
   PluginComposerItemProps,
   PluginComposerSelector,
+  PluginComposerPane,
 } from "./composer.js";
 export type {
   PluginActionContribution,

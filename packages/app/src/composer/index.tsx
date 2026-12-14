@@ -217,6 +217,7 @@ import { useComposerForgeAutoAttach } from "./forge-auto-attach";
 import { readClipboardImage } from "./clipboard-image";
 import { normalizeNativePastedImages, type NativePastedFile } from "./native-pasted-image";
 import { PluginResourceAttachmentPill, usePluginAttachmentPicker } from "@/plugins";
+import { resolveComposerPane } from "@/plugins/composer-items/pane-metadata";
 import { resolveClientSlashCommand, type ClientSlashCommand } from "@/client-slash-commands";
 import {
   appendWorkspaceFileAttachment,
@@ -908,6 +909,8 @@ interface ComposerProps {
   agentId: string;
   serverId: string;
   workspaceId?: string | null;
+  /** The draft tab's stable id, when this composer is a draft pane's. Plugins see it as the pane's identity. */
+  draftId?: string | null;
   isPaneFocused: boolean;
   onSubmitMessage?: (payload: MessagePayload) => Promise<void>;
   onClientSlashCommand?: (command: ClientSlashCommand) => Promise<void>;
@@ -1259,6 +1262,7 @@ function ComposerContentImpl({
   agentId,
   serverId,
   workspaceId,
+  draftId,
   onSubmitMessage,
   onClientSlashCommand,
   hasExternalContent = false,
@@ -1500,8 +1504,12 @@ function ComposerContentImpl({
     onChangeAttachments: setSelectedAttachments,
     anchorRef: attachButtonRef,
     pane: {
-      workspaceId: workspaceId ?? null,
-      agentId: isDraftComposer ? null : agentId,
+      ...resolveComposerPane({
+        workspaceId: workspaceId ?? null,
+        agentId,
+        draftId: draftId ?? null,
+        isDraftComposer,
+      }),
       cwd: cwd.length > 0 ? cwd : null,
     },
     model: pluginComposerModel,

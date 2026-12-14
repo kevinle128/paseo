@@ -1132,6 +1132,14 @@ means. The app treats a source's `wantsPaneContext` rows as final and never filt
 detect all of this through `supportsLinkedAttachmentSources`, which only the app sets; the daemon has
 no part in it.
 
+`onSelect` and `menuItem` also get the pane the pick came from, `{ workspaceId, agentId, draftId }`
+(`PluginComposerPane`). `Composer` takes the draft tab's `draftId` and `resolveComposerPane`
+(`plugins/composer-items/pane-metadata.ts`) names the pane: `agentId` for a pane with an agent,
+`draftId` for a draft pane, never both. `paneMetadata(pane)` reads that pane's live metadata:
+a running agent through its composer, a draft from the draft store entry keyed by its draft id (the
+same entry that is sent as the agent's metadata on the first message). Plugins detect both through
+`supportsPaneIdentity`.
+
 ## Contribute settings
 
 Register ordinary components with `client.addSettingsScreen` and open them with `openSettings`.
