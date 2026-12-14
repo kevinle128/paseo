@@ -43,6 +43,10 @@ interface Scenario {
   alignment?: Alignment;
   contentWidth?: number;
   contentHeight: number;
+  /** Extra surface style, as a caller passes to the card. */
+  surfaceStyle?: { gap?: number; minWidth?: number };
+  /** Sections laid out one under another inside the card. */
+  sectionCount?: number;
   /** Height of the scrolling grid viewport that shows the top of the box, or the whole box. */
   gridViewportHeight?: number;
 }
@@ -78,7 +82,8 @@ const BOX_STYLE = {
 } as const;
 
 function CardAndTrigger({ scenario }: { scenario: Scenario }): ReactNode {
-  const { trigger, placement, alignment, contentWidth, contentHeight } = scenario;
+  const { trigger, placement, alignment, contentWidth, contentHeight, surfaceStyle } = scenario;
+  const sectionCount = scenario.sectionCount ?? 1;
   const anchorStyle = React.useMemo(
     () => ({
       position: "absolute" as const,
@@ -90,8 +95,8 @@ function CardAndTrigger({ scenario }: { scenario: Scenario }): ReactNode {
     [trigger.left, trigger.top],
   );
   const cardStyle = React.useMemo(
-    () => (contentWidth ? { width: contentWidth } : undefined),
-    [contentWidth],
+    () => ({ ...(contentWidth ? { width: contentWidth } : {}), ...surfaceStyle }),
+    [contentWidth, surfaceStyle],
   );
   const contentStyle = React.useMemo(
     () => ({ height: contentHeight, minWidth: 40 }),
@@ -112,7 +117,9 @@ function CardAndTrigger({ scenario }: { scenario: Scenario }): ReactNode {
           testID="card"
           style={cardStyle}
         >
-          <View testID="card-content" style={contentStyle} />
+          {Array.from({ length: sectionCount }, (_, index) => (
+            <View key={index} testID={`card-section-${index}`} style={contentStyle} />
+          ))}
         </HoverCardContent>
       </FloatingPanelPortalHostNameProvider>
     </HoverCard>
@@ -279,6 +286,35 @@ describe("hover card in a pinned-grid cell", () => {
       right: Math.min(box.right, viewport.right),
       bottom: Math.min(box.bottom, viewport.bottom),
     });
+  });
+});
+
+describe("hover card sections in a pinned-grid cell", () => {
+  it("keeps the gap the surface style puts between sections", async () => {
+    await openCard({
+      inGrid: true,
+      trigger: { left: 120, top: 150 },
+      placement: "top",
+      contentWidth: 200,
+      contentHeight: 40,
+      sectionCount: 2,
+      surfaceStyle: { gap: 12 },
+    });
+    const first = page.getByTestId("card-section-0").element().getBoundingClientRect();
+    const second = page.getByTestId("card-section-1").element().getBoundingClientRect();
+    expect(second.top - first.bottom).toBe(12);
+  });
+
+  it("keeps a card whose style sets a minimum width wider than the cell inside the cell", async () => {
+    const { box, card } = await openCard({
+      inGrid: true,
+      trigger: { left: 120, top: 150 },
+      placement: "top",
+      contentHeight: 100,
+      surfaceStyle: { minWidth: 300 },
+    });
+    expectInside(card, box);
+    expect(card.width).toBeLessThanOrEqual(BOX.width - CARD_PADDING * 2);
   });
 });
 

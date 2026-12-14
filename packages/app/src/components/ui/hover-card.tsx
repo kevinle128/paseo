@@ -12,7 +12,14 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Dimensions, View, type Role, type StyleProp, type ViewStyle } from "react-native";
+import {
+  Dimensions,
+  StyleSheet as RNStyleSheet,
+  View,
+  type Role,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { FadeIn, FadeOut } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { Portal } from "@gorhom/portal";
@@ -411,13 +418,45 @@ function measureCardLayout(
   });
 }
 
+// A minimum size set by the caller would hold the card open past the cap, so the cap lowers it.
 interface SurfaceCap {
   maxWidth?: number;
+  minWidth?: number;
   maxHeight?: number;
+  minHeight?: number;
 }
 
 function isSameCap(current: SurfaceCap | null, next: SurfaceCap): boolean {
-  return current?.maxWidth === next.maxWidth && current?.maxHeight === next.maxHeight;
+  return (
+    current?.maxWidth === next.maxWidth &&
+    current?.minWidth === next.minWidth &&
+    current?.maxHeight === next.maxHeight &&
+    current?.minHeight === next.minHeight
+  );
+}
+
+function numericStyle(value: unknown): number {
+  return typeof value === "number" ? value : 0;
+}
+
+// Inside the scroll view the sections are no longer direct children of the surface, so the style
+// props that lay out a surface's children move to the scroll view's content container.
+const CHILD_LAYOUT_KEYS = [
+  "gap",
+  "rowGap",
+  "columnGap",
+  "alignItems",
+  "justifyContent",
+  "flexDirection",
+] as const;
+
+function childLayoutStyle(style: StyleProp<ViewStyle>): ViewStyle {
+  const flat: Record<string, unknown> = { ...RNStyleSheet.flatten(style) };
+  const layout: Record<string, unknown> = {};
+  for (const key of CHILD_LAYOUT_KEYS) {
+    if (flat[key] !== undefined) layout[key] = flat[key];
+  }
+  return layout as ViewStyle;
 }
 
 // A card in a grid cell is cut by the cell, so it is bounded by the part of the cell the user
@@ -500,11 +539,18 @@ function HoverCardSurface({
           width: Math.min(layout.content.width, limits.width),
           height: Math.min(layout.content.height, limits.height),
         };
+        const callerStyle = RNStyleSheet.flatten(style) ?? {};
+        const widthCapped = layout.content.width > limits.width;
+        const heightCapped = layout.content.height > limits.height;
         const nextCap: SurfaceCap = {
-          maxWidth:
-            layout.content.width > limits.width ? limits.width : (cap?.maxWidth ?? undefined),
-          maxHeight:
-            layout.content.height > limits.height ? limits.height : (cap?.maxHeight ?? undefined),
+          maxWidth: widthCapped ? limits.width : cap?.maxWidth,
+          minWidth: widthCapped
+            ? Math.min(numericStyle(callerStyle.minWidth), limits.width)
+            : cap?.minWidth,
+          maxHeight: heightCapped ? limits.height : cap?.maxHeight,
+          minHeight: heightCapped
+            ? Math.min(numericStyle(callerStyle.minHeight), limits.height)
+            : cap?.minHeight,
         };
         if (
           !isSameCap(cap, nextCap) &&
@@ -561,6 +607,7 @@ function HoverCardSurface({
     offset,
     placement,
     pointerHandlers,
+    style,
     triggerRef,
   ]);
 
@@ -584,6 +631,7 @@ function HoverCardSurface({
     [bridge],
   );
   const surfaceStyle = useMemo(() => [styles.surface, style, cap], [cap, style]);
+  const scrollContentStyle = useMemo(() => childLayoutStyle([styles.surface, style]), [style]);
 
   return (
     <View
@@ -606,7 +654,11 @@ function HoverCardSurface({
         {...pointerHandlers}
       >
         {inGridCell ? (
-          <FloatingScrollView bounces={false} showsVerticalScrollIndicator>
+          <FloatingScrollView
+            bounces={false}
+            showsVerticalScrollIndicator
+            contentContainerStyle={scrollContentStyle}
+          >
             {children}
           </FloatingScrollView>
         ) : (
