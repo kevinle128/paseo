@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { createPaseoApi } from "@getpaseo/client";
 import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { describeHookWorkspace, validateBeforeResult, PluginHookHandlers } from "./index.js";
@@ -650,4 +650,37 @@ test("agent.turn.request returns no context when nothing is appended", async () 
   hooks.addHook("agent.turn.request", async () => ({}));
   const request = { agent: { id: "a" }, promptText: "hi" };
   expect(await hooks.invoke("operation", "agent.turn.request", request, paseo)).toEqual({});
+});
+
+test("a recap hook is accepted, listed in the catalog, and a throwing handler does not reject", async () => {
+  const hooks = new PluginHookHandlers(() => {});
+  const received: unknown[] = [];
+  hooks.addHook("agent.recap.after", async () => {
+    throw new Error("handler failed");
+  });
+  hooks.addHook("agent.recap.after", async (event) => {
+    received.push(event);
+  });
+  expect(hooks.catalog()).toEqual(["agent.recap.after"]);
+  const payload = {
+    agent: {
+      id: "agent",
+      workspaceId: null,
+      parentAgentId: null,
+      provider: "claude",
+      cwd: "/project",
+      title: null,
+      background: false,
+      metadata: {},
+    },
+    recap: { text: "Next, run the tests.", at: "2026-12-14T00:00:00.000Z" },
+  };
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await expect(hooks.invoke("recap", "agent.recap.after", payload, paseo)).resolves.toBeNull();
+    expect(received).toEqual([payload]);
+    expect(logged).toHaveBeenCalledTimes(1);
+  } finally {
+    logged.mockRestore();
+  }
 });

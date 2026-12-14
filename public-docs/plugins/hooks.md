@@ -61,6 +61,7 @@ Paseo only sees the returned promise, so detached work gets no error reporting a
 | `agent.open.before`       | yes   | `{ request }`                                          | Launch-only `env`, `appendSystemPrompt`, `tools`, `mcpServers`, `wrap` |
 | `agent.close.after`       | no    | `{ agent }`                                            |                                                                        |
 | `agent.archive.after`     | no    | `{ agent, archivedAt }`                                |                                                                        |
+| `agent.recap.after`       | no    | `{ agent, recap }`                                     | `recap` is `{ text, at }`                                              |
 | `agent.turn.request`      | yes   | `{ request: { agent, promptText } }`                   | `appendUserContext`, a trailing text part of this turn's user message  |
 | `agent.turn.before`       | no    | `{ agent, turnId }`                                    |                                                                        |
 | `agent.turn.after`        | no    | `{ agent, turnId, outcome }`                           |                                                                        |
@@ -655,6 +656,23 @@ Archive state is saved. Receives `{ agent, archivedAt }`; runtime cleanup can st
 server.addHook("agent.archive.after", async ({ agent, archivedAt }) => {
   console.log(agent, archivedAt);
 });
+```
+
+## agent.recap.after
+
+Paseo stored a new recap of the agent. Receives `{ agent, recap: { text, at } }`, where `at` is the ISO time Paseo stored the recap. It fires for live and for closed agents, and never for internal, background, or archived agents. Only the newest recap is kept, so a handler that needs older ones must store them.
+
+This hook is available from the first fork build that has it. On an older daemon, `addHook` throws `Unknown lifecycle hook`.
+
+```ts
+try {
+  server.addHook("agent.recap.after", async ({ agent, recap }) => {
+    console.log(agent.id, recap.at, recap.text);
+  });
+} catch (error) {
+  // An older daemon rejects the name. Ignore only that error so other hooks stay registered.
+  if (!(error instanceof Error) || !error.message.startsWith("Unknown lifecycle hook")) throw error;
+}
 ```
 
 ## agent.turn.request

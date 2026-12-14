@@ -41,7 +41,12 @@ function entry(provider: string, label: string): ProviderSnapshotEntry {
 }
 
 function setup(
-  options: { records?: StoredAgentRecord[]; loadedIds?: string[]; noProviders?: boolean } = {},
+  options: {
+    records?: StoredAgentRecord[];
+    loadedIds?: string[];
+    noProviders?: boolean;
+    withLifecycle?: boolean;
+  } = {},
 ) {
   const records = options.records ?? [];
   const loaded = new Set(options.loadedIds ?? []);
@@ -63,7 +68,10 @@ function setup(
       }
       return { epoch: "e1", rows: [] };
     }),
-    setLatestRecap: vi.fn(async () => {}),
+    setLatestRecap: vi.fn(
+      async (id: string, _recap: AgentLatestRecap): Promise<StoredAgentRecord | null> =>
+        records.find((candidate) => candidate.id === id) ?? null,
+    ),
     createAgent: vi.fn(async (config: { provider: string }) => {
       attempted.push(config.provider);
       return { id: `run-${attempted.length}` };
@@ -85,8 +93,12 @@ function setup(
   const storage = {
     get: async (id: string) => records.find((candidate) => candidate.id === id) ?? null,
     listActive: async () => records.filter((candidate) => !candidate.archivedAt),
-    setLatestRecap: vi.fn(async () => {}),
+    setLatestRecap: vi.fn(
+      async (id: string, _recap: AgentLatestRecap): Promise<StoredAgentRecord | null> =>
+        records.find((candidate) => candidate.id === id) ?? null,
+    ),
   };
+  const lifecycle = { emit: vi.fn() };
   const ports = createSessionRecapPorts({
     agentManager: manager,
     agentStorage: storage,
@@ -100,13 +112,14 @@ function setup(
     }),
     readProviderEntries: () => [entry("claude", "Claude"), entry("codex", "Codex")],
     lastAgentViewedAtMs: () => null,
+    lifecycle: options.withLifecycle === false ? undefined : lifecycle,
     logger: {
       info: (bindings, message) => infos.push({ bindings, message: message ?? "" }),
       warn: () => {},
     },
     now: () => NOW,
   });
-  return { ports, manager, storage, infos, attempted, failing };
+  return { ports, manager, storage, lifecycle, infos, attempted, failing };
 }
 
 describe("createSessionRecapPorts", () => {
@@ -154,6 +167,80 @@ describe("createSessionRecapPorts", () => {
     await ports.store("live", RECAP);
     expect(manager.setLatestRecap).toHaveBeenCalledWith("live", RECAP);
     expect(storage.setLatestRecap).not.toHaveBeenCalled();
+  });
+
+  describe("recap hook", () => {
+    const EVENT_RECAP = { text: RECAP.text, at: RECAP.createdAt };
+
+    it("tells plugins about the recap of a loaded agent, built from the committed record", async () => {
+      const { ports, lifecycle } = setup({
+        loadedIds: ["live"],
+        records: [record({ id: "live", lastStatus: "idle", metadata: { plane: { task: "T-1" } } })],
+      });
+      await ports.store("live", RECAP);
+      expect(lifecycle.emit).toHaveBeenCalledTimes(1);
+      expect(lifecycle.emit).toHaveBeenCalledWith("agent.recap.after", {
+        agent: expect.objectContaining({ id: "live", metadata: { plane: { task: "T-1" } } }),
+        recap: EVENT_RECAP,
+      });
+    });
+
+    it("tells plugins about the recap of a closed agent", async () => {
+      const { ports, lifecycle } = setup({
+        records: [record({ id: "closed", metadata: { plane: { task: "T-2" } } })],
+      });
+      await ports.store("closed", RECAP);
+      expect(lifecycle.emit).toHaveBeenCalledTimes(1);
+      expect(lifecycle.emit).toHaveBeenCalledWith("agent.recap.after", {
+        agent: expect.objectContaining({ id: "closed", metadata: { plane: { task: "T-2" } } }),
+        recap: EVENT_RECAP,
+      });
+    });
+
+    it("sends only the text and the time, not the other fields of the stored recap", async () => {
+      const { ports, lifecycle } = setup({ records: [record({ id: "closed" })] });
+      await ports.store("closed", RECAP);
+      const [, event] = lifecycle.emit.mock.calls[0];
+      expect(Object.keys(event.recap).sort()).toEqual(["at", "text"]);
+    });
+
+    it("emits nothing and rejects when the write throws", async () => {
+      const { ports, lifecycle, storage } = setup({ records: [record({ id: "closed" })] });
+      storage.setLatestRecap.mockRejectedValueOnce(new Error("disk full"));
+      await expect(ports.store("closed", RECAP)).rejects.toThrow("disk full");
+      expect(lifecycle.emit).not.toHaveBeenCalled();
+    });
+
+    it("emits nothing when storage skipped the write", async () => {
+      const { ports, lifecycle, storage, manager } = setup({
+        loadedIds: ["live"],
+        records: [record({ id: "live" }), record({ id: "closed" })],
+      });
+      storage.setLatestRecap.mockResolvedValueOnce(null);
+      vi.mocked(manager.setLatestRecap).mockResolvedValueOnce(null);
+      await ports.store("closed", RECAP);
+      await ports.store("live", RECAP);
+      expect(lifecycle.emit).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["archived", { archivedAt: new Date(NOW).toISOString() }],
+      ["internal", { internal: true }],
+      ["background", { background: true }],
+    ])("emits nothing when the committed record is %s", async (_name, overrides) => {
+      const { ports, lifecycle } = setup({ records: [record({ id: "closed", ...overrides })] });
+      await ports.store("closed", RECAP);
+      expect(lifecycle.emit).not.toHaveBeenCalled();
+    });
+
+    it("stores the recap when no lifecycle is given", async () => {
+      const { ports, storage } = setup({
+        records: [record({ id: "closed" })],
+        withLifecycle: false,
+      });
+      await ports.store("closed", RECAP);
+      expect(storage.setLatestRecap).toHaveBeenCalledWith("closed", RECAP);
+    });
   });
 
   it("refuses a folder that does not exist without starting a provider", async () => {

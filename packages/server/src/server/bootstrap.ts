@@ -480,6 +480,8 @@ export interface PaseoDaemonDependencies {
     daemonStatusRpc?: boolean;
     relayConfig?: boolean;
   };
+  /** Timing of the session recap service. Tests shorten it; the daemon uses the defaults. */
+  sessionRecapTiming?: { awayMs?: number; tickMs?: number };
 }
 
 function resolveBuiltinPluginLoader(dependencies: PaseoDaemonDependencies): BuiltinPluginLoader {
@@ -1304,8 +1306,10 @@ async function assemblePaseoDaemon({
         providerSnapshotManager.getSnapshot().records.map((record) => record.entry),
       lastAgentViewedAtMs: (agentId) => wsServer?.lastAgentViewedAtMs(agentId) ?? null,
       logger,
+      lifecycle: pluginRuntime,
     }),
     logger,
+    dependencies.sessionRecapTiming,
   );
   sessionRecapService.start();
 

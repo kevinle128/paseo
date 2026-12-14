@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentLatestRecap } from "@getpaseo/protocol/messages";
 import { StructuredAgentFallbackError } from "./agent/agent-response-loop.js";
+import type { AgentManager } from "./agent/agent-manager.js";
 import type { AgentTimelineItem } from "./agent/agent-sdk-types.js";
+import type { StoredAgentRecord } from "./agent/agent-storage.js";
+import { createSessionRecapPorts } from "./session-recap-ports.js";
 import {
   RECAP_AWAY_MS,
   SessionRecapService,
@@ -552,6 +555,54 @@ describe("SessionRecapService", () => {
     expect(h.warnings.map((warning) => warning.message)).toEqual([
       "Session recap: could not store the recap",
     ]);
+  });
+
+  it("emits no recap event when the agent was archived while its recap was generated", async () => {
+    const touchedAt = new Date(START_MS);
+    const committed = {
+      id: "a1",
+      provider: "claude",
+      cwd: "/work/a1",
+      createdAt: touchedAt.toISOString(),
+      updatedAt: touchedAt.toISOString(),
+      labels: {},
+      metadata: {},
+      lastStatus: "idle",
+      archivedAt: new Date(START_MS + MINUTE).toISOString(),
+    } as StoredAgentRecord;
+    const manager = {
+      listAgents: () => [{ id: "a1", cwd: "/work/a1", lifecycle: "idle", updatedAt: touchedAt }],
+      getAgent: () => ({ id: "a1" }),
+      fetchTimeline: async () => ({
+        epoch: "e1",
+        rows: conversation().rows,
+      }),
+      setLatestRecap: vi.fn(async () => committed),
+    } as unknown as AgentManager;
+    const lifecycle = { emit: vi.fn() };
+    const realPorts = createSessionRecapPorts({
+      agentManager: manager,
+      agentStorage: {
+        get: async () => ({ ...committed, archivedAt: undefined }),
+        listActive: async () => [],
+        setLatestRecap: vi.fn(async () => committed),
+      },
+      readConfig: () => ({ sessionRecap: { enabled: true, providers: {} } }),
+      readProviderEntries: () => [],
+      lastAgentViewedAtMs: () => null,
+      lifecycle,
+      logger: { info: () => undefined, warn: () => undefined },
+    });
+    const clock = { now: START_MS };
+    const service = new SessionRecapService(
+      { ...realPorts, providerStatus: () => "ready", generate: async () => ANSWER },
+      { info: () => undefined, warn: () => undefined, debug: () => undefined },
+      { now: () => clock.now },
+    );
+    clock.now += PAST_AWAY_MS;
+    await service.tick();
+    expect(manager.setLatestRecap).toHaveBeenCalledTimes(1);
+    expect(lifecycle.emit).not.toHaveBeenCalled();
   });
 
   it("goes on with the next agent when one check throws", async () => {
