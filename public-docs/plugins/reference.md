@@ -3022,6 +3022,33 @@ Precedence is built-in client commands, plugin commands, then provider commands.
 collision is omitted. Built-in aliases also reserve their names. The first plugin in stable catalog
 order wins a collision between plugins. Commands do not run while the composer has attachments.
 
+### Commands in a pane with no agent
+
+Agent commands are hidden in a pane that has no agent yet. Add `draft` to make one available there.
+Register it only when `client.supportsLinkedAttachmentSources` is `true`.
+
+```ts
+client.addSlashCommand({
+  name: "new-task",
+  description: "Start a task",
+  argumentHint: "<title>",
+  context: "agent",
+  onSubmit({ args }) {
+    // Runs in a pane with a running agent.
+  },
+  draft: {
+    async onSubmit({ workspaceId, args, composer }) {
+      return { text: `Work on: ${args}`, attachments: [{ title: "Brief", text: "..." }] };
+    },
+  },
+});
+```
+
+`draft.onSubmit` may return `{ text, attachments? }`. Paseo sends `text` as the pane's first message,
+which creates the agent, with each attachment as a plain-text attachment. Return nothing to send
+nothing. If the command throws, Paseo shows the error and keeps the input. If the draft changes or
+closes while the command runs, Paseo drops the result and sends nothing.
+
 ## Header buttons
 
 Try the [button example](https://github.com/getpaseo/paseo/tree/main/plugin-examples/buttons) for
@@ -4026,6 +4053,45 @@ export default function contribute(server: PluginServerContext) {
 ```
 
 Paseo owns the composer menu, search picker, selected pill, draft state, and submission. The `text` value is the complete snapshot sent to the agent. `icon` is a Lucide name or `{ svg }`; see [Icons](#icons).
+
+### Link a resource to the pane
+
+A source can link the chosen item to the pane instead of attaching a snapshot. Register it only when
+`client.supportsLinkedAttachmentSources` is `true`; older apps leave it `undefined`. The flag depends
+on the app only, never on the daemon. `requirements.app` cannot replace it, because the requirement
+check also accepts the stable core of a prerelease version.
+
+```ts
+client.supportsLinkedAttachmentSources &&
+  client.addAttachmentSource({
+    ...tasks, // defineAttachmentSource({ ..., wantsPaneContext: true })
+    async onSelect({ item, composer }) {
+      await composer.setMetadata({ "acme.task": { id: item.id } });
+    },
+    menuItem(composer) {
+      const linked = composer.agent.metadata["acme.task"];
+      return linked
+        ? { disabled: true, hint: "This pane is linked. Open a new pane for another task" }
+        : undefined;
+    },
+  });
+```
+
+| Field              | Where               | Meaning                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------ | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wantsPaneContext` | Source              | `true` sends `{ query, workspaceId, agentId, cwd }` (`PluginAttachmentPaneSearchInputSchema`, every key present, `null` when unknown: `agentId` in a draft pane, `cwd` without a working directory). The plugin answers the query itself: the picker shows the rows as returned, in order. Without it the input is exactly `{ query }` and Paseo filters locally. |
+| `group`            | Item                | Header text. The picker puts a header above the first shown row of each run of equal values. Used only with `wantsPaneContext`.                                                                                                                                                                                                                                   |
+| `status`           | Item                | Trailing badge `{ label, tone? }`. `tone` is `neutral` (default), `running`, `success`, `warning`, or `error`.                                                                                                                                                                                                                                                    |
+| `icon`             | Item                | Lucide icon name for the leading slot.                                                                                                                                                                                                                                                                                                                            |
+| `onSelect`         | Source, client only | Runs instead of adding a tray attachment. The composer's send waits until the returned promise settles, in a draft pane and in a pane with a running agent. A rejection shows an error toast.                                                                                                                                                                     |
+| `menuItem`         | Source, client only | Read when the "+" menu renders. `disabled` dims the row; `hint` is its tooltip. Keep it a fast, pure read.                                                                                                                                                                                                                                                        |
+
+A source with `onSelect` is not listed in the New workspace composer, which has no pane to link.
+`composer.setMetadata` on a draft pane is kept with the draft and lands on the agent when it is
+created.
+
+A search handler that throws `Error("Sign in first")` shows exactly `Sign in first` as the picker's
+empty text.
 
 ## Hosts and lifecycle
 

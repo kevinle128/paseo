@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect } from "react";
 import type { JsonValue, ProviderOptions } from "@getpaseo/protocol/agent-types";
 import type { UserComposerAttachment } from "@/attachments/types";
 
@@ -55,4 +55,24 @@ export const ComposerModelProvider = ComposerModelContext.Provider;
 /** The model of the composer this control sits in. */
 export function useComposerModel(): ComposerModel | null {
   return useContext(ComposerModelContext);
+}
+
+/** How a draft's controls tell the composer around them which model they built. */
+export type ComposerModelReporter = (model: ComposerModel | null) => void;
+
+const ComposerModelReporterContext = createContext<ComposerModelReporter | null>(null);
+
+export const ComposerModelReporterProvider = ComposerModelReporterContext.Provider;
+
+/**
+ * A draft's model is built by its controls, below the composer that needs it for plugin
+ * attachments and commands. The controls report it here, and report `null` when they unmount.
+ */
+export function useReportComposerModel(model: ComposerModel | null): void {
+  const report = useContext(ComposerModelReporterContext);
+  useEffect(() => {
+    if (!report) return undefined;
+    report(model);
+    return () => report(null);
+  }, [model, report]);
 }

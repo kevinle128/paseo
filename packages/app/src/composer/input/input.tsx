@@ -27,6 +27,7 @@ import {
   useEffectEvent,
   useLayoutEffect,
   useImperativeHandle,
+  useSyncExternalStore,
   useMemo,
   forwardRef,
 } from "react";
@@ -148,6 +149,17 @@ export interface AttachmentMenuItem {
   onSelect: () => void;
   disabled?: boolean;
   icon?: React.ReactElement | null;
+  /** Shown to the right of the row on hover, for example why the row is disabled. */
+  tooltip?: string;
+  /**
+   * Disabled state and tooltip that follow the composer. Read only while the menu is open, so the
+   * composer does no work for it while the user types.
+   */
+  liveState?: {
+    subscribe(listener: () => void): () => void;
+    /** Returns the same object until the state changes. */
+    read(): { disabled: boolean; tooltip: string | undefined };
+  };
 }
 
 export interface ComposerInputSnapshot {
@@ -214,7 +226,11 @@ export interface MessageInputProps {
   defaultSendBehavior: "interrupt" | "steer" | "queue";
   sendShortcut: SendShortcut;
   /** Callback for queue button when agent is running */
-  onQueue?: (payload: MessagePayload) => void;
+  /**
+   * Return `false` to keep the input: the composer did not accept the message, or holds it and
+   * clears the input itself once it sends.
+   */
+  onQueue?: (payload: MessagePayload) => boolean | void;
   /** Optional handler used when submit button is in loading state. */
   onSubmitLoadingPress?: () => void;
   /** Intercept key press events before default handling. Return true to prevent default. */
@@ -248,6 +264,11 @@ export interface MessageInputRef {
   getText: () => string;
   getInputSnapshot: () => ComposerInputSnapshot;
   replaceText: (text: string, selection?: { start: number; end: number }) => void;
+  /**
+   * Re-reads whether the editor holds text. Send marks the input empty when pressed; call this when
+   * the submit left the text in place.
+   */
+  refreshTextPresence: () => void;
   /** Clamped to the text the input holds. */
   setSelection: (selection: { start: number; end: number }) => void;
   runKeyboardAction: (action: MessageInputKeyboardActionKind) => boolean;
@@ -313,20 +334,54 @@ function AttachButtonIcon({
   );
 }
 
+function AttachmentMenuRow({
+  item,
+  disabled,
+  tooltip,
+}: {
+  item: AttachmentMenuItem;
+  disabled: boolean | undefined;
+  tooltip: string | undefined;
+}) {
+  return (
+    <DropdownMenuItem
+      testID={`message-input-attachment-menu-item-${item.id}`}
+      disabled={disabled}
+      onSelect={item.onSelect}
+      leading={item.icon ?? null}
+      tooltip={tooltip}
+    >
+      {item.label}
+    </DropdownMenuItem>
+  );
+}
+
+function LiveAttachmentMenuRow({
+  item,
+  liveState,
+}: {
+  item: AttachmentMenuItem;
+  liveState: NonNullable<AttachmentMenuItem["liveState"]>;
+}) {
+  const state = useSyncExternalStore(liveState.subscribe, liveState.read, liveState.read);
+  return <AttachmentMenuRow item={item} disabled={state.disabled} tooltip={state.tooltip} />;
+}
+
 function AttachmentMenuList({ items }: { items: AttachmentMenuItem[] }) {
   return (
     <>
-      {items.map((item) => (
-        <DropdownMenuItem
-          key={item.id}
-          testID={`message-input-attachment-menu-item-${item.id}`}
-          disabled={item.disabled}
-          onSelect={item.onSelect}
-          leading={item.icon ?? null}
-        >
-          {item.label}
-        </DropdownMenuItem>
-      ))}
+      {items.map((item) =>
+        item.liveState ? (
+          <LiveAttachmentMenuRow key={item.id} item={item} liveState={item.liveState} />
+        ) : (
+          <AttachmentMenuRow
+            key={item.id}
+            item={item}
+            disabled={item.disabled}
+            tooltip={item.tooltip}
+          />
+        ),
+      )}
     </>
   );
 }
@@ -477,7 +532,7 @@ interface DesktopKeyPressContext {
   submitOnEnter: boolean;
   sendShortcut: SendShortcut;
   isAgentRunning: boolean;
-  onQueue: ((payload: MessagePayload) => void) | undefined;
+  onQueue: ((payload: MessagePayload) => boolean | void) | undefined;
   isSubmitDisabled: boolean;
   isSubmitLoading: boolean;
   disabled: boolean;
@@ -1127,7 +1182,7 @@ interface QueueMessageContext {
   value: string;
   attachments: ComposerAttachment[];
   cwd: string;
-  onQueue: ((payload: MessagePayload) => void) | undefined;
+  onQueue: ((payload: MessagePayload) => boolean | void) | undefined;
   replaceText: (text: string) => void;
   onMinimizeHeight: () => void;
   exitFullscreen: () => void;
@@ -1138,7 +1193,8 @@ function queueMessageImpl(ctx: QueueMessageContext): void {
   const trimmed = ctx.value.trim();
   if (!trimmed && ctx.attachments.length === 0) return;
   ctx.exitFullscreen();
-  ctx.onQueue({ text: trimmed, attachments: ctx.attachments, cwd: ctx.cwd });
+  const accepted = ctx.onQueue({ text: trimmed, attachments: ctx.attachments, cwd: ctx.cwd });
+  if (accepted === false) return;
   ctx.replaceText("");
   ctx.onMinimizeHeight();
 }
@@ -1259,7 +1315,7 @@ interface ResolvedMessageInputProps {
   isAgentRunning: boolean;
   defaultSendBehavior: "interrupt" | "steer" | "queue";
   sendShortcut: SendShortcut;
-  onQueue: ((payload: MessagePayload) => void) | undefined;
+  onQueue: ((payload: MessagePayload) => boolean | void) | undefined;
   onSubmitLoadingPress: (() => void) | undefined;
   onKeyPressCallback: ((event: ComposerKeyPressEvent) => boolean) | undefined;
   onSelectionChangeCallback: ((selection: { start: number; end: number }) => void) | undefined;
@@ -1606,6 +1662,8 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       },
       releaseGridHold,
       getText: () => textInputRef.current?.getText() ?? valueRef.current,
+      refreshTextPresence: () =>
+        updateLiveTextPresence(textInputRef.current?.getText() ?? valueRef.current),
       getInputSnapshot: () =>
         getComposerInputSnapshot(textInputRef.current, valueRef.current, selectionRef.current),
       replaceText,

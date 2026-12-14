@@ -9,7 +9,15 @@ import type {
   SettingsSectionProps,
 } from "./ui.js";
 import { z } from "zod";
-import { defineAttachmentSource, defineRpc, type RpcInput, type RpcOutput } from "../index.js";
+import {
+  defineAttachmentSource,
+  defineRpc,
+  PluginAttachmentItemSchema,
+  PluginAttachmentPaneSearchInputSchema,
+  type RpcInput,
+  type RpcOutput,
+} from "../index.js";
+import type { PluginClientSlashCommandContribution } from "./contracts.js";
 import { callPluginRpc, searchPluginAttachments } from "./host.js";
 
 const contract = defineRpc({
@@ -120,6 +128,119 @@ describe("plugin attachment sources", () => {
     await expect(
       searchPluginAttachments(source, async () => ({ items: [{ id: "issue-1" }] }), "issue"),
     ).rejects.toBeInstanceOf(z.ZodError);
+  });
+});
+
+describe("plugin attachment pane context", () => {
+  const search = defineRpc({
+    name: "tasks.search",
+    input: z.unknown().pipe(z.object({ query: z.string() }).strict()),
+    output: z.object({ items: z.array(PluginAttachmentItemSchema) }),
+  });
+  const base = {
+    id: "tasks",
+    title: "Task",
+    icon: "CircleDot",
+    pickerTitle: "Link task",
+    searchPlaceholder: "Search",
+    search,
+  } as const;
+
+  it("sends exactly { query } to a source without wantsPaneContext, with or without a context", async () => {
+    const seen: unknown[] = [];
+    const invoke = async (_method: string, input: unknown) => {
+      seen.push(input);
+      return { items: [] };
+    };
+    const source = defineAttachmentSource(base);
+
+    await searchPluginAttachments(source, invoke, "a");
+    await searchPluginAttachments(source, invoke, "b", {
+      workspaceId: "w",
+      agentId: "a",
+      cwd: "/repo",
+    });
+
+    expect(seen).toEqual([{ query: "a" }, { query: "b" }]);
+  });
+
+  it("sends the whole pane context to a source with wantsPaneContext, keeping null cwd", async () => {
+    const seen: unknown[] = [];
+    const invoke = async (_method: string, input: unknown) => {
+      seen.push(input);
+      return { items: [] };
+    };
+    const source = defineAttachmentSource({ ...base, wantsPaneContext: true });
+
+    await searchPluginAttachments(source, invoke, "x", {
+      workspaceId: "w1",
+      agentId: null,
+      cwd: null,
+    });
+
+    expect(seen).toEqual([{ query: "x", workspaceId: "w1", agentId: null, cwd: null }]);
+    expect(PluginAttachmentPaneSearchInputSchema.safeParse(seen[0]).success).toBe(true);
+  });
+
+  const item = {
+    id: "1",
+    identifier: "T-1",
+    title: "Title",
+    url: "https://example.com/1",
+    text: "body",
+    resourceType: "task",
+  };
+
+  it("parses items with and without group, status and icon", () => {
+    expect(PluginAttachmentItemSchema.safeParse(item).success).toBe(true);
+    expect(
+      PluginAttachmentItemSchema.safeParse({
+        ...item,
+        group: "Cycle 4",
+        icon: "Circle",
+        status: { label: "Todo" },
+      }).success,
+    ).toBe(true);
+    expect(
+      PluginAttachmentItemSchema.safeParse({ ...item, status: { label: "Doing", tone: "neutral" } })
+        .success,
+    ).toBe(true);
+  });
+
+  it("rejects an unknown status tone", () => {
+    expect(
+      PluginAttachmentItemSchema.safeParse({ ...item, status: { label: "x", tone: "purple" } })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe("plugin draft slash commands", () => {
+  it("accepts draft.onSubmit on an agent command only", () => {
+    const agentCommand: PluginClientSlashCommandContribution = {
+      name: "new-task",
+      description: "d",
+      argumentHint: "h",
+      context: "agent",
+      onSubmit: () => {},
+      draft: {
+        onSubmit: ({ args }) => ({
+          text: args,
+          attachments: [{ title: "note", text: "body" }],
+        }),
+      },
+    };
+    const workspaceCommand: PluginClientSlashCommandContribution = {
+      name: "new-task",
+      description: "d",
+      argumentHint: "h",
+      context: "workspace",
+      onSubmit: () => {},
+      // @ts-expect-error draft commands exist on agent commands only
+      draft: { onSubmit: () => undefined },
+    };
+    expect(agentCommand.context).toBe("agent");
+    expect(workspaceCommand.context).toBe("workspace");
   });
 });
 

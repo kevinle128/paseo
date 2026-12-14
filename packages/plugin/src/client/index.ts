@@ -50,6 +50,10 @@ export type {
   PluginCommandCenterActionItem,
   PluginCommandCenterItemContribution,
   PluginClientSlashCommandContribution,
+  PluginClientAttachmentSource,
+  PluginAttachmentMenuState,
+  PluginDraftSlashCommand,
+  PluginDraftSlashCommandResult,
   SettingsState,
 } from "./contracts.js";
 export type {

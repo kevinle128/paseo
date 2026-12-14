@@ -119,6 +119,12 @@ export interface PluginAttachmentSourceContribution<Text extends PluginText = st
   pickerTitle: Text;
   searchPlaceholder: Text;
   search: PluginRpcContract;
+  /**
+   * Opt in to the pane: the search input becomes `PluginAttachmentPaneSearchInputSchema` and the
+   * plugin answers the query itself, so the host shows the rows as returned, in order, with group
+   * headers. Without it the input is exactly `{ query }` and the host filters locally.
+   */
+  wantsPaneContext?: boolean;
 }
 
 export type PluginTimelineData = JsonValue;

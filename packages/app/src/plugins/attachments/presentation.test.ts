@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { DaemonRpcError } from "@getpaseo/client";
 import { i18n } from "@/i18n/i18next";
 import { attachmentSearchEmptyText, attachmentSourceMenuLabel } from "./presentation";
 
@@ -40,5 +41,29 @@ describe("plugin attachment picker empty text", () => {
         isFetching: false,
       }),
     ).toBe("Plugin host is offline");
+  });
+
+  it("shows a plugin handler's message exactly, without the daemon's request prefix", async () => {
+    await i18n.changeLanguage("en");
+    const error = new DaemonRpcError({
+      requestId: "r1",
+      error: "Request failed: Sign in first",
+      requestType: "plugin.rpc.invoke.request",
+      code: "handler_error",
+    });
+
+    expect(attachmentSearchEmptyText(i18n.t, { error, isFetching: false })).toBe("Sign in first");
+  });
+
+  it("keeps the text of a daemon error from another request type", async () => {
+    await i18n.changeLanguage("en");
+    const error = new DaemonRpcError({
+      requestId: "r1",
+      error: "Request failed: Sign in first",
+      requestType: "something.else.request",
+      code: "handler_error",
+    });
+
+    expect(attachmentSearchEmptyText(i18n.t, { error, isFetching: false })).toBe(error.message);
   });
 });

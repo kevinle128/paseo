@@ -465,9 +465,13 @@ function MenuRow({
     return content;
   }
 
+  // A disabled row takes no pointer events, so a plain wrapper receives the hover that opens the
+  // tooltip; that is where a disabled row explains itself.
+  const trigger = isDisabled ? <View>{content}</View> : content;
+
   return (
     <Tooltip delayDuration={250} enabledOnDesktop enabledOnMobile={false}>
-      <TooltipTrigger asChild>{content}</TooltipTrigger>
+      <TooltipTrigger asChild>{trigger}</TooltipTrigger>
       <TooltipContent side="right" align="center" offset={10}>
         <Text style={styles.tooltipText}>{tooltip}</Text>
       </TooltipContent>

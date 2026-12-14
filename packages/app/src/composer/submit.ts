@@ -37,6 +37,19 @@ function collectManagedAttachmentIds(attachments: readonly unknown[]): string[] 
   return ids;
 }
 
+/**
+ * Keeps the local files of `attachments` from attachment garbage collection until the returned
+ * release runs, for a submit that holds them while they may leave the draft.
+ */
+export function retainSubmittedAttachments(attachments: readonly unknown[]): () => void {
+  const releases = collectManagedAttachmentIds(attachments).map((id) =>
+    retainAttachmentForGarbageCollection(id),
+  );
+  return () => {
+    for (const release of releases) release();
+  };
+}
+
 export interface AgentInputSubmitActionInput<TAttachment> {
   message: string;
   attachments: TAttachment[];
@@ -44,6 +57,8 @@ export interface AgentInputSubmitActionInput<TAttachment> {
   allowEmptySubmit?: boolean;
   submitBehavior?: "clear" | "preserve-and-lock";
   forceSend?: boolean;
+  /** Leaves the input, attachments and draft as they are: they hold what the user typed since. */
+  preserveInput?: boolean;
   isAgentRunning: boolean;
   canSubmit: boolean;
   /** Resolves once the host has the message in its queue. */
@@ -59,12 +74,23 @@ export interface AgentInputSubmitActionInput<TAttachment> {
   failedToSendMessage?: string;
 }
 
+/** A send that left the input alone must leave the draft alone too: it holds newer edits. */
+function shouldClearDraftAfterSend(
+  input: { preserveInput?: boolean; getDraftRevision: () => number },
+  clearedInput: boolean,
+  submittedRevision: number | null,
+): boolean {
+  if (input.preserveInput === true) return false;
+  return !clearedInput || input.getDraftRevision() === submittedRevision;
+}
+
 export async function submitAgentInput<TAttachment>(
   input: AgentInputSubmitActionInput<TAttachment>,
 ): Promise<AgentInputSubmitResult> {
   const trimmedMessage = input.message.trim();
   const attachments = input.attachments;
-  const shouldClearOnSubmit = input.submitBehavior !== "preserve-and-lock";
+  const shouldClearOnSubmit =
+    input.submitBehavior !== "preserve-and-lock" && input.preserveInput !== true;
 
   if (
     !trimmedMessage &&
@@ -84,9 +110,7 @@ export async function submitAgentInput<TAttachment>(
   // Retain local attachment files before clearing the draft so scheduled GC cannot
   // delete them while delivery is in flight (especially queued sends that add no
   // timeline row) or before a failed send restores them to the composer.
-  const releaseAttachments = collectManagedAttachmentIds(attachments).map((id) =>
-    retainAttachmentForGarbageCollection(id),
-  );
+  const releaseAttachments = retainSubmittedAttachments(attachments);
 
   try {
     // Clear immediately so the submitted timeline row and composer state stay in sync.
@@ -101,7 +125,7 @@ export async function submitAgentInput<TAttachment>(
     try {
       const deliver = shouldQueue ? input.queueMessage : input.submitMessage;
       await deliver({ message: trimmedMessage, attachments });
-      if (!shouldClearOnSubmit || input.getDraftRevision() === submittedRevision) {
+      if (shouldClearDraftAfterSend(input, shouldClearOnSubmit, submittedRevision)) {
         input.clearDraft("sent");
       }
       input.setIsProcessing(false);
@@ -121,8 +145,6 @@ export async function submitAgentInput<TAttachment>(
       return "failed";
     }
   } finally {
-    for (const release of releaseAttachments) {
-      release();
-    }
+    releaseAttachments();
   }
 }

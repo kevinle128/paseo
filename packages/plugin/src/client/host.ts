@@ -1,5 +1,8 @@
 import type { PluginText } from "../text.js";
-import { PluginAttachmentSearchPayloadSchema } from "../attachments.js";
+import {
+  PluginAttachmentSearchPayloadSchema,
+  type PluginAttachmentPaneSearchInput,
+} from "../attachments.js";
 export {
   PluginClientStateProvider,
   usePaseoSelector,
@@ -29,8 +32,18 @@ export async function searchPluginAttachments(
   source: PluginAttachmentSourceContribution<PluginText>,
   invoke: (method: string, input: unknown) => Promise<unknown>,
   query: string,
+  context?: Omit<PluginAttachmentPaneSearchInput, "query">,
 ) {
-  const output = await callPluginRpc(source.search, invoke, { query });
+  const input =
+    source.wantsPaneContext === true
+      ? {
+          query,
+          workspaceId: context?.workspaceId ?? null,
+          agentId: context?.agentId ?? null,
+          cwd: context?.cwd ?? null,
+        }
+      : { query };
+  const output = await callPluginRpc(source.search, invoke, input);
   return PluginAttachmentSearchPayloadSchema.parseAsync(output);
 }
 

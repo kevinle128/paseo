@@ -18,8 +18,10 @@ export { defineSettings, settingsRpc, type SettingsDefinition } from "./settings
 export {
   defineAttachmentSource,
   PluginAttachmentItemSchema,
+  PluginAttachmentPaneSearchInputSchema,
   PluginAttachmentSearchPayloadSchema,
   type PluginAttachmentItem,
+  type PluginAttachmentPaneSearchInput,
   type PluginAttachmentSearchPayload,
 } from "./attachments.js";
 export {

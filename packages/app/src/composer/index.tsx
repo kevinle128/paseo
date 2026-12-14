@@ -150,7 +150,7 @@ import { useIsInputLive } from "./input/use-input-live";
 import type { MessageInputKeyboardActionKind } from "./input/state";
 import { resolveActiveSendBehavior } from "./input/state";
 import type { ActionDeclined, ActionInvocation } from "@/actions";
-import { submitAgentInput } from "@/composer/submit";
+import { retainSubmittedAttachments, submitAgentInput } from "@/composer/submit";
 import { ComposerRecall } from "@/composer/recall";
 import { createMessageSubmissionWriter } from "@/composer/submission/writer";
 import {
@@ -178,7 +178,14 @@ import type {
 import { selectedFileFromWebFile, type SelectedFile } from "@/attachments/selected-file";
 import { resolveComposerAttachmentSubmitFormat } from "@/composer/attachments/submit";
 import { ComposerInputProvider, type ComposerInput } from "@/composer/session";
-import type { ComposerFocusOptions } from "@/composer/model";
+import {
+  ComposerModelReporterProvider,
+  type ComposerFocusOptions,
+  type ComposerModel,
+} from "@/composer/model";
+import { agentComposer } from "@/composer/agent-composer";
+import { PendingPluginAction } from "@/composer/pending-plugin-action";
+import { finishDraftCommand } from "@/composer/draft-command-lifecycle";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { insertAtSelection } from "@/composer/insert-text";
 import { composerWorkspaceAttachment } from "@/composer/attachments/workspace";
@@ -344,6 +351,19 @@ function buildAgentStateSelector(serverId: string, agentId: string) {
     };
   };
 }
+
+/** What a submit held for a plugin action keeps of the moment it was made. */
+interface HeldSubmit {
+  attachments: ComposerAttachment[];
+  /**
+   * Later edits are in the input; sending must not clear them, and a client command, which
+   * clears the input, is dropped.
+   */
+  preserveInput: boolean;
+}
+
+/** `held` when the submit waits for a plugin action; the composer then clears the input itself. */
+type PluginActionSubmitOutcome = "ignored" | "sent" | "held";
 
 interface RenderLeftContentArgs {
   agentControls: DraftAgentControlsProps | undefined;
@@ -1431,6 +1451,47 @@ function ComposerContentImpl({
   const [lightboxMetadata, setLightboxMetadata] = useState<AttachmentMetadata | null>(null);
   const attachButtonRef = useRef<View | null>(null);
   const messageInputRef = useRef<MessageInputRef>(null);
+  const isDraftComposer = resolveAgentControlsMode(agentControls) === "draft";
+  // A draft's model is built by its controls, which report it here; a running agent's exists
+  // apart from any mounted control.
+  const [draftModel, setDraftModel] = useState<ComposerModel | null>(null);
+  const runningAgentModel = useMemo(
+    () => (isDraftComposer || !mode.showAgentControls ? null : agentComposer(serverId, agentId)),
+    [agentId, isDraftComposer, mode.showAgentControls, serverId],
+  );
+  const pluginComposerModel = isDraftComposer ? draftModel : runningAgentModel;
+  const pendingPluginAction = useMemo(() => new PendingPluginAction(), []);
+  // Send shows its pending state while it waits for a plugin's action or draft command.
+  const [isWaitingForPlugin, setIsWaitingForPlugin] = useState(false);
+  const agentIdRef = useRef(agentId);
+  const getDraftRevisionRef = useRef(getDraftRevision);
+  getDraftRevisionRef.current = getDraftRevision;
+  const hasAgentRef = useRef(false);
+  const submitMessageRef = useRef<
+    (text: string, attachments: ComposerAttachment[]) => Promise<void>
+  >(() => Promise.resolve());
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+  // The yield lets React commit what the plugin's action wrote (draft metadata) before the send
+  // reads it.
+  const trackPluginAction = useCallback(
+    (action: Promise<void>) => {
+      pendingPluginAction.trackAction(
+        action
+          .catch((error: unknown) => {
+            console.error("[Composer] Plugin attachment action failed:", error);
+            toastErrorRef.current(error instanceof Error ? error.message : String(error));
+          })
+          .then(() => new Promise<void>((resolve) => setTimeout(resolve, 0))),
+      );
+    },
+    [pendingPluginAction],
+  );
   const pluginAttachments = usePluginAttachmentPicker({
     serverId,
     client,
@@ -1438,11 +1499,20 @@ function ComposerContentImpl({
     attachments,
     onChangeAttachments: setSelectedAttachments,
     anchorRef: attachButtonRef,
+    pane: {
+      workspaceId: workspaceId ?? null,
+      agentId: isDraftComposer ? null : agentId,
+      cwd: cwd.length > 0 ? cwd : null,
+    },
+    model: pluginComposerModel,
+    onPluginAction: trackPluginAction,
   });
   const installedPluginClientSlashCommands = usePluginClientSlashCommands({
     serverId,
     workspaceId,
     agentId,
+    composerContext: isDraftComposer ? "draft" : "agent",
+    model: pluginComposerModel,
   });
   // One switch for every client-side command, built-in or plugin, on the send and queue paths.
   const handlesClientCommands = mode.runsClientCommands;
@@ -1552,12 +1622,15 @@ function ComposerContentImpl({
     ],
   );
 
+  const canRunClientSlashCommand = useCallback(
+    (command: ClientSlashCommand): boolean =>
+      handlesClientCommands && command.execution === "immediate" && Boolean(onClientSlashCommand),
+    [handlesClientCommands, onClientSlashCommand],
+  );
+
   const runClientSlashCommand = useCallback(
     (command: ClientSlashCommand): boolean => {
-      if (!handlesClientCommands) return false;
-      if (command.execution !== "immediate" || !onClientSlashCommand) {
-        return false;
-      }
+      if (!onClientSlashCommand || !canRunClientSlashCommand(command)) return false;
 
       if (blurOnSubmit) {
         messageInputRef.current?.blur();
@@ -1580,8 +1653,8 @@ function ComposerContentImpl({
     },
     [
       blurOnSubmit,
+      canRunClientSlashCommand,
       clearDraft,
-      handlesClientCommands,
       onClientSlashCommand,
       resetSuppression,
       setSelectedAttachments,
@@ -1589,15 +1662,101 @@ function ComposerContentImpl({
     ],
   );
 
+  /**
+   * A draft command's result is the pane's first message, so the input stays until the command
+   * settles and the result is sent only if the draft is still the one the command started in.
+   */
+  const runPluginDraftSlashCommand = useCallback(
+    (resolved: { command: PluginClientSlashCommand; args: string }, typedInput: string) => {
+      let failed = false;
+      const settled = executePluginClientSlashCommand({
+        command: resolved.command,
+        args: resolved.args,
+        onError(error) {
+          failed = true;
+          console.error("[Composer] Failed to run plugin draft slash command:", error);
+          toastErrorRef.current(error instanceof Error ? error.message : String(error));
+        },
+      });
+      setIsWaitingForPlugin(true);
+      // The whole lifecycle is tracked, so a submit stays ignored until delivery is over too.
+      const lifecycle = finishDraftCommand({
+        settled,
+        failed: () => failed,
+        started: { draftKey: agentIdRef.current, revision: getDraftRevision() },
+        typedInput,
+        current: () => ({
+          mounted: isMountedRef.current,
+          draftKey: agentIdRef.current,
+          revision: getDraftRevisionRef.current(),
+          agentCreated: hasAgentRef.current,
+        }),
+        settleRender: () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
+        clearInput: () => {
+          if (blurOnSubmit) messageInputRef.current?.blur();
+          replaceUserInput("");
+          setSelectedAttachments([]);
+          resetSuppression();
+          setSendError(null);
+        },
+        deliver: (result) =>
+          submitMessageRef.current(
+            result.text,
+            result.attachments.map((attachment) => ({
+              kind: "agent_attachment" as const,
+              attachment: {
+                type: "text" as const,
+                mimeType: "text/plain" as const,
+                title: attachment.title,
+                text: attachment.text,
+              },
+            })),
+          ),
+        clearDraft: () => clearDraft("sent"),
+        restoreInput: replaceUserInput,
+        onDeliveryError: (error) => {
+          console.error("[Composer] Failed to send a draft command result:", error);
+          setSendError(resolveErrorMessage(error) ?? t("composer.errors.failedToSend"));
+        },
+        onDropped: () => {
+          console.warn(
+            `[Composer] Dropped the result of /${resolved.command.name}: the draft changed while it ran`,
+          );
+        },
+      }).finally(() => {
+        if (!isMountedRef.current) return;
+        setIsWaitingForPlugin(false);
+        // Send marked the input empty; a command that failed or was dropped left its text there.
+        messageInputRef.current?.refreshTextPresence();
+      });
+      pendingPluginAction.trackCommand(lifecycle);
+    },
+    [
+      blurOnSubmit,
+      clearDraft,
+      getDraftRevision,
+      pendingPluginAction,
+      replaceUserInput,
+      resetSuppression,
+      setSelectedAttachments,
+      t,
+    ],
+  );
+
   const runPluginClientSlashCommand = useCallback(
     (
       resolved: { command: (typeof pluginClientSlashCommands)[number]; args: string },
       hasAttachments: boolean,
+      typedInput: string,
     ) => {
       if (hasAttachments) {
         setSendError(
           t("composer.errors.removePluginCommandAttachments", { command: resolved.command.name }),
         );
+        return;
+      }
+      if (resolved.command.runsInDraft) {
+        runPluginDraftSlashCommand(resolved, typedInput);
         return;
       }
       if (blurOnSubmit) messageInputRef.current?.blur();
@@ -1606,7 +1765,7 @@ function ComposerContentImpl({
       setSelectedAttachments([]);
       resetSuppression();
       setSendError(null);
-      executePluginClientSlashCommand({
+      void executePluginClientSlashCommand({
         command: resolved.command,
         args: resolved.args,
         onError(error) {
@@ -1615,28 +1774,59 @@ function ComposerContentImpl({
         },
       });
     },
-    [blurOnSubmit, clearDraft, replaceUserInput, resetSuppression, setSelectedAttachments, t],
+    [
+      blurOnSubmit,
+      clearDraft,
+      replaceUserInput,
+      resetSuppression,
+      runPluginDraftSlashCommand,
+      setSelectedAttachments,
+      t,
+    ],
   );
 
-  /** Runs `text` as a client command when it is one; false sends it to the agent. */
+  /**
+   * Runs `text` as a client command when it is one; false sends it to the agent. A command of a
+   * held submit whose draft was edited meanwhile is dropped: running it would clear those edits.
+   */
   const runComposerClientCommand = useCallback(
-    (text: string, hasAttachments: boolean): boolean => {
+    (text: string, hasAttachments: boolean, held?: HeldSubmit): boolean => {
+      const dropCommand = held?.preserveInput === true;
       const clientSlashCommand = resolveClientSlashCommand({ text, hasAttachments });
-      if (clientSlashCommand && runClientSlashCommand(clientSlashCommand)) return true;
+      if (clientSlashCommand && canRunClientSlashCommand(clientSlashCommand)) {
+        if (dropCommand) {
+          console.warn(
+            `[Composer] Dropped /${clientSlashCommand.name}: the draft changed while it waited`,
+          );
+          return true;
+        }
+        runClientSlashCommand(clientSlashCommand);
+        return true;
+      }
       const pluginSlashCommand = resolvePluginClientSlashCommand({
         text,
         commands: pluginClientSlashCommands,
       });
       if (!pluginSlashCommand) return false;
-      runPluginClientSlashCommand(pluginSlashCommand, hasAttachments);
+      if (dropCommand) {
+        console.warn(
+          `[Composer] Dropped /${pluginSlashCommand.command.name}: the draft changed while it waited`,
+        );
+        return true;
+      }
+      runPluginClientSlashCommand(pluginSlashCommand, hasAttachments, text);
       return true;
     },
-    [pluginClientSlashCommands, runClientSlashCommand, runPluginClientSlashCommand],
+    [
+      canRunClientSlashCommand,
+      pluginClientSlashCommands,
+      runClientSlashCommand,
+      runPluginClientSlashCommand,
+    ],
   );
 
   const { pickImages } = useImageAttachmentPicker();
   const { pickFiles } = useFilePicker();
-  const agentIdRef = useRef(agentId);
   const sendAgentMessageRef = useRef<
     | ((
         agentId: string,
@@ -1727,6 +1917,7 @@ function ComposerContentImpl({
   useEffect(() => {
     agentIdRef.current = agentId;
   }, [agentId]);
+  submitMessageRef.current = submitMessage;
 
   useEffect(() => {
     sendAgentMessageRef.current = async (
@@ -1832,6 +2023,7 @@ function ComposerContentImpl({
     supportsQueue,
   );
   const hasAgent = agentState.status !== null;
+  hasAgentRef.current = hasAgent;
 
   const enqueueMessage = useCallback(
     async (text: string, queuedAttachments: ComposerAttachment[]) => {
@@ -1862,6 +2054,7 @@ function ComposerContentImpl({
       outgoingMessage: string,
       outgoingAttachments: ComposerAttachment[],
       forceSend?: boolean,
+      preserveInput?: boolean,
     ) => {
       const result = await submitAgentInput({
         message: outgoingMessage,
@@ -1869,6 +2062,7 @@ function ComposerContentImpl({
         hasExternalContent,
         allowEmptySubmit,
         forceSend: stagedSwitch && isAgentRunning ? false : forceSend,
+        preserveInput,
         submitBehavior,
         isAgentRunning: isAgentRunning && supportsQueue,
         // Parent-managed submits are still valid submit paths even when the
@@ -1923,15 +2117,20 @@ function ComposerContentImpl({
     ],
   );
 
-  const handleSubmit = useCallback(
-    (payload: MessagePayload) => {
-      const outgoingAttachments = buildOutgoingAttachments(attachments);
-      if (runComposerClientCommand(payload.text, outgoingAttachments.length > 0)) return;
+  const submitNow = useCallback(
+    (payload: MessagePayload, held?: HeldSubmit) => {
+      const outgoingAttachments = held?.attachments ?? buildOutgoingAttachments(attachments);
+      if (runComposerClientCommand(payload.text, outgoingAttachments.length > 0, held)) return;
 
       if (blurOnSubmit) {
         messageInputRef.current?.blur();
       }
-      void sendMessageWithContent(payload.text, outgoingAttachments, payload.forceSend);
+      void sendMessageWithContent(
+        payload.text,
+        outgoingAttachments,
+        payload.forceSend,
+        held?.preserveInput,
+      );
     },
     [
       attachments,
@@ -1940,6 +2139,90 @@ function ComposerContentImpl({
       runComposerClientCommand,
       sendMessageWithContent,
     ],
+  );
+  const submitNowRef = useRef(submitNow);
+  submitNowRef.current = submitNow;
+  const queueNow = useCallback(
+    (payload: MessagePayload, held?: HeldSubmit) => {
+      const outgoingAttachments = held?.attachments ?? buildOutgoingAttachments(attachments);
+      if (runComposerClientCommand(payload.text, outgoingAttachments.length > 0, held)) return;
+      void sendMessageWithContent(
+        payload.text,
+        outgoingAttachments,
+        undefined,
+        held?.preserveInput,
+      );
+    },
+    [attachments, buildOutgoingAttachments, runComposerClientCommand, sendMessageWithContent],
+  );
+  const queueNowRef = useRef(queueNow);
+  queueNowRef.current = queueNow;
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
+  /**
+   * A submit made while a plugin action runs waits for every pending action, then sends what was
+   * on screen when it was made: its text and attachments, with later edits left in the input. It
+   * goes through the latest closure, so it also sees what the actions wrote. The input stays as it
+   * is during the wait; the send clears it only when nothing was edited meanwhile.
+   */
+  const submitAfterPluginActions = useCallback(
+    (
+      label: string,
+      run: React.MutableRefObject<(payload: MessagePayload, held?: HeldSubmit) => void>,
+      payload: MessagePayload,
+    ): PluginActionSubmitOutcome => {
+      if (!pendingPluginAction.canAccept()) return "ignored";
+      const waits = pendingPluginAction.willWait();
+      const ownerKey = agentIdRef.current;
+      const pressRevision = getDraftRevisionRef.current();
+      const pressAttachments = attachmentsRef.current;
+      const heldAttachments = waits ? buildOutgoingAttachments(pressAttachments) : null;
+      // The tray may drop these files during the wait; the send retains them itself once it runs.
+      const releaseHeldAttachments = heldAttachments
+        ? retainSubmittedAttachments(heldAttachments)
+        : () => {};
+      if (waits) setIsWaitingForPlugin(true);
+      pendingPluginAction
+        .submit(
+          () => {
+            if (waits) setIsWaitingForPlugin(false);
+            const edited =
+              getDraftRevisionRef.current() !== pressRevision ||
+              attachmentsRef.current !== pressAttachments;
+            run.current(
+              payload,
+              heldAttachments ? { attachments: heldAttachments, preserveInput: edited } : undefined,
+            );
+          },
+          () => isMountedRef.current && agentIdRef.current === ownerKey,
+        )
+        .catch((error: unknown) => {
+          console.error(`[Composer] Failed to ${label}:`, error);
+        })
+        .finally(() => {
+          releaseHeldAttachments();
+          if (waits && isMountedRef.current) {
+            // A draft command the send started owns the flag until its own lifecycle ends.
+            if (!pendingPluginAction.isCommandPending()) setIsWaitingForPlugin(false);
+            messageInputRef.current?.refreshTextPresence();
+          }
+        });
+      return waits ? "held" : "sent";
+    },
+    [buildOutgoingAttachments, pendingPluginAction],
+  );
+  const handleSubmit = useCallback(
+    (payload: MessagePayload) => {
+      const outcome = submitAfterPluginActions("submit", submitNowRef, payload);
+      // Send marked the input empty, but an ignored submit left its text there.
+      if (outcome === "ignored") messageInputRef.current?.refreshTextPresence();
+    },
+    [submitAfterPluginActions],
+  );
+  const handleQueue = useCallback(
+    (payload: MessagePayload): boolean =>
+      submitAfterPluginActions("queue", queueNowRef, payload) === "sent",
+    [submitAfterPluginActions],
   );
 
   const handlePickImage = useCallback(async () => {
@@ -2175,15 +2458,6 @@ function ComposerContentImpl({
     [t],
   );
 
-  const handleQueue = useCallback(
-    (payload: MessagePayload) => {
-      const outgoingAttachments = buildOutgoingAttachments(attachments);
-      if (runComposerClientCommand(payload.text, outgoingAttachments.length > 0)) return;
-      void sendMessageWithContent(payload.text, outgoingAttachments);
-    },
-    [attachments, buildOutgoingAttachments, runComposerClientCommand, sendMessageWithContent],
-  );
-
   // An open autocomplete owns the arrows; otherwise they may recall sent messages.
   const handleCommandKeyPress = useCallback(
     (event: ComposerKeyPressEvent) => {
@@ -2406,7 +2680,9 @@ function ComposerContentImpl({
       showToolbar: !isFullscreen,
     });
     return controls ? (
-      <ComposerInputProvider value={composerInput}>{controls}</ComposerInputProvider>
+      <ComposerModelReporterProvider value={setDraftModel}>
+        <ComposerInputProvider value={composerInput}>{controls}</ComposerInputProvider>
+      </ComposerModelReporterProvider>
     ) : null;
   }, [
     agentControls,
@@ -2534,7 +2810,11 @@ function ComposerContentImpl({
   );
 
   const isSubmitLoadingVisible =
-    isProcessing || isSubmitLoading || isUploadingFile || pendingNativeImagePastes > 0;
+    isProcessing ||
+    isSubmitLoading ||
+    isUploadingFile ||
+    pendingNativeImagePastes > 0 ||
+    isWaitingForPlugin;
   const isSubmitDisabled =
     isSubmitLoadingVisible || (waitForForgeAutoAttachOnSubmit && isForgeResolving);
 

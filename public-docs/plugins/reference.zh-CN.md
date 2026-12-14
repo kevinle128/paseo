@@ -2445,6 +2445,32 @@ Paseo 负责。它不会等待 `onSubmit`，也不会显示进行中的状态；
 优先级依次是内置客户端命令、插件命令、Provider 命令。优先级较低的冲突命令会被省略。内置别名也会占用
 它们的名称。插件之间发生冲突时，按稳定的目录顺序排在前面的插件胜出。Composer 中有附件时，命令不会运行。
 
+### 没有 Agent 的面板中的命令 {#commands-in-a-pane-with-no-agent}
+
+Agent 命令在还没有 Agent 的面板中是隐藏的。添加 `draft` 可让命令在那里可用。仅当
+`client.supportsLinkedAttachmentSources` 为 `true` 时才注册。
+
+```ts
+client.addSlashCommand({
+  name: "new-task",
+  description: "Start a task",
+  argumentHint: "<title>",
+  context: "agent",
+  onSubmit({ args }) {
+    // 在有运行中 Agent 的面板中运行。
+  },
+  draft: {
+    async onSubmit({ workspaceId, args, composer }) {
+      return { text: `Work on: ${args}`, attachments: [{ title: "Brief", text: "..." }] };
+    },
+  },
+});
+```
+
+`draft.onSubmit` 可以返回 `{ text, attachments? }`。Paseo 把 `text` 作为面板的第一条消息发送（这会创建
+Agent），每个附件作为纯文本附件一起发送。不返回任何内容则不发送。命令抛出错误时，Paseo 显示错误并保留
+输入。如果命令运行期间草稿发生变化或被关闭，Paseo 会丢弃结果且不发送任何内容。
+
 ## 标题栏按钮 {#header-buttons}
 
 试试[按钮示例](https://github.com/getpaseo/paseo/tree/main/plugin-examples/buttons)，它在标题栏和
@@ -3333,6 +3359,42 @@ export default function contribute(server: PluginServerContext) {
 ```
 
 Composer 菜单、搜索选择器、选中后的胶囊、草稿状态和提交都由 Paseo 负责。`text` 的值就是发送给 Agent 的完整快照。`icon` 是 Lucide 名称或 `{ svg }`；参见[图标](#icons)。
+
+### 把资源链接到面板 {#link-a-resource-to-the-pane}
+
+附件来源可以把选中的条目链接到面板，而不是附加快照。仅当 `client.supportsLinkedAttachmentSources` 为
+`true` 时才注册；旧版应用中它是 `undefined`。该标志只取决于应用，与 daemon 无关。`requirements.app`
+不能替代它，因为版本要求检查也接受预发布版本的稳定核心版本。
+
+```ts
+client.supportsLinkedAttachmentSources &&
+  client.addAttachmentSource({
+    ...tasks, // defineAttachmentSource({ ..., wantsPaneContext: true })
+    async onSelect({ item, composer }) {
+      await composer.setMetadata({ "acme.task": { id: item.id } });
+    },
+    menuItem(composer) {
+      const linked = composer.agent.metadata["acme.task"];
+      return linked
+        ? { disabled: true, hint: "This pane is linked. Open a new pane for another task" }
+        : undefined;
+    },
+  });
+```
+
+| 字段               | 位置           | 含义                                                                                                                                                                                                                                                                                      |
+| ------------------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wantsPaneContext` | 来源           | `true` 时发送 `{ query, workspaceId, agentId, cwd }`（`PluginAttachmentPaneSearchInputSchema`，所有键都存在，未知时为 `null`：草稿面板中的 `agentId`、没有工作目录时的 `cwd`）。插件自己回答查询：选择器按返回的顺序原样显示条目。不设置时，输入恰好是 `{ query }`，由 Paseo 在本地过滤。 |
+| `group`            | 条目           | 标题文本。选择器在每一段相同值的第一个可见条目上方显示标题。仅与 `wantsPaneContext` 一起使用。                                                                                                                                                                                            |
+| `status`           | 条目           | 尾部徽标 `{ label, tone? }`。`tone` 为 `neutral`（默认）、`running`、`success`、`warning` 或 `error`。                                                                                                                                                                                    |
+| `icon`             | 条目           | 前导位置的 Lucide 图标名称。                                                                                                                                                                                                                                                              |
+| `onSelect`         | 来源，仅客户端 | 代替添加托盘附件而运行。Composer 的发送会等待返回的 promise 完成，草稿面板和有运行中 Agent 的面板都一样。被拒绝时显示错误 toast。                                                                                                                                                         |
+| `menuItem`         | 来源，仅客户端 | 在“+”菜单渲染时读取。`disabled` 使该行变暗；`hint` 是它的工具提示。请保持为快速、纯粹的读取。                                                                                                                                                                                             |
+
+带有 `onSelect` 的来源不会列在“新建工作区”Composer 中，因为那里没有可链接的面板。草稿面板上的
+`composer.setMetadata` 会随草稿保留，并在 Agent 创建时写入 Agent。
+
+搜索处理函数抛出 `Error("Sign in first")` 时，选择器的空状态文本恰好是 `Sign in first`。
 
 ## 主机与生命周期 {#hosts-and-lifecycle}
 

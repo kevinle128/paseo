@@ -455,6 +455,110 @@ describe("evaluatePluginClientBundle", () => {
     ]);
   });
 
+  it("keeps the link-style fields of an attachment source", () => {
+    const plugin = evaluatePluginClientBundle(
+      "tasks",
+      bundle(`
+        plugin.addAttachmentSource({
+          id: "tasks",
+          title: "Task",
+          icon: "CircleDot",
+          pickerTitle: "Link task",
+          searchPlaceholder: "Search",
+          search: { name: "tasks.search", input: {}, output: {} },
+          wantsPaneContext: true,
+          onSelect() {},
+          menuItem() { return { disabled: true, hint: "Linked" }; },
+        });
+      `),
+    );
+
+    const [source] = plugin.attachmentSources;
+    expect(source?.wantsPaneContext).toBe(true);
+    expect(source?.onSelect).toBeTypeOf("function");
+    expect(source?.menuItem).toBeTypeOf("function");
+  });
+
+  it.each([
+    ["wantsPaneContext", `wantsPaneContext: "yes"`],
+    ["onSelect", `onSelect: "link"`],
+    ["menuItem", `menuItem: {}`],
+  ])("rejects an attachment source with an invalid %s", (field, value) => {
+    expect(() =>
+      evaluatePluginClientBundle(
+        "tasks",
+        bundle(`
+          plugin.addAttachmentSource({
+            id: "tasks",
+            title: "Task",
+            icon: "CircleDot",
+            pickerTitle: "Link task",
+            searchPlaceholder: "Search",
+            search: { name: "tasks.search", input: {}, output: {} },
+            ${value},
+          });
+        `),
+      ),
+    ).toThrow(`Attachment source tasks has an invalid ${field}`);
+  });
+
+  it("reports linked attachment source support to the plugin", () => {
+    const plugin = evaluatePluginClientBundle(
+      "tasks",
+      bundle(`
+        plugin.addSlashCommand({
+          name: plugin.supportsLinkedAttachmentSources === true ? "supported" : "unsupported",
+          description: "d",
+          argumentHint: "h",
+          context: "workspace",
+          onSubmit() {},
+        });
+      `),
+    );
+
+    expect(plugin.clientSlashCommands.map((command) => command.name)).toEqual(["supported"]);
+  });
+
+  it("keeps draft on an agent slash command", () => {
+    const plugin = evaluatePluginClientBundle(
+      "tasks",
+      bundle(`
+        plugin.addSlashCommand({
+          name: "new-task",
+          description: "d",
+          argumentHint: "h",
+          context: "agent",
+          onSubmit() {},
+          draft: { onSubmit() { return { text: "hello" }; } },
+        });
+      `),
+    );
+
+    const [command] = plugin.clientSlashCommands;
+    expect(command?.context === "agent" && command.draft?.onSubmit).toBeTypeOf("function");
+  });
+
+  it.each([
+    ["a workspace command", `context: "workspace", draft: { onSubmit() {} }`],
+    ["a draft without onSubmit", `context: "agent", draft: {}`],
+    ["a draft that is not an object", `context: "agent", draft: "yes"`],
+  ])("rejects an invalid draft on %s", (_label, fields) => {
+    expect(() =>
+      evaluatePluginClientBundle(
+        "tasks",
+        bundle(`
+          plugin.addSlashCommand({
+            name: "new-task",
+            description: "d",
+            argumentHint: "h",
+            onSubmit() {},
+            ${fields},
+          });
+        `),
+      ),
+    ).toThrow("Slash command new-task has an invalid draft");
+  });
+
   it("collects contextual workspace panels and Command Center items", () => {
     const plugin = evaluatePluginClientBundle(
       "review",
