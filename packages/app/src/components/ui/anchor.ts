@@ -121,6 +121,26 @@ function clampToDisplayArea(input: {
   };
 }
 
+/** The part of `a` that `b` also covers. Rects that do not touch give a zero-size rect. */
+export function intersectRects(a: Rect, b: Rect): Rect {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  return {
+    x,
+    y,
+    width: Math.max(0, Math.min(a.x + a.width, b.x + b.width) - x),
+    height: Math.max(0, Math.min(a.y + a.height, b.y + b.height) - y),
+  };
+}
+
+/** The largest a surface can be and still leave the edge padding free on every side of the area. */
+export function surfaceLimits(area: Rect): Size {
+  return {
+    width: Math.max(area.width - EDGE_PADDING * 2, 0),
+    height: Math.max(area.height - EDGE_PADDING * 2, 0),
+  };
+}
+
 export interface SurfaceWidth {
   width?: number;
   minWidth?: number;

@@ -569,6 +569,28 @@ test("session discovery rechecks logins, reuses cached usage, and includes live 
   await expect(registry.listReports({ agentId: "one", reportIds: [] })).rejects.toThrow("agentId");
 });
 
+test("a stored agent without a live session lists no usage, and an archived or unknown one is rejected", async () => {
+  const stored = new Set(["stored"]);
+  const registry = new UsageSourceRegistry(Date.now, 300_000, undefined, {
+    hasAgent: () => false,
+    hasStoredAgent: async (id) => stored.has(id),
+    usageSession: () => null,
+  });
+  registry.register({
+    id: "claude",
+    label: "Claude",
+    discover: async () => [{ key: "default", input: "default" }],
+    fetch: async () => ({ status: "available", windows: [] }),
+  });
+  expect(await registry.listReports({ agentId: "stored" })).toEqual([]);
+  await expect(registry.listReports({ agentId: "archived" })).rejects.toThrow(
+    "Unknown agent: archived",
+  );
+  await expect(registry.listReports({ agentId: "missing" })).rejects.toThrow(
+    "Unknown agent: missing",
+  );
+});
+
 test("reports arrive independently and a hung fetch settles as an error before completion", async () => {
   const registry = new UsageSourceRegistry(Date.now, 300_000, undefined, undefined, 25);
   let finishSlow!: (value: unknown) => void;

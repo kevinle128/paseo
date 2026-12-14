@@ -4,7 +4,9 @@ import {
   fitSurfaceWidth,
   getTransformOrigin,
   holdSurfaceEdge,
+  intersectRects,
   surfaceFrameStyles,
+  surfaceLimits,
   type Rect,
 } from "./anchor";
 
@@ -165,5 +167,38 @@ describe("fitSurfaceWidth", () => {
       minWidth: 134,
       maxWidth: 134,
     });
+  });
+});
+
+describe("intersectRects", () => {
+  it("returns the overlap of two rects", () => {
+    expect(
+      intersectRects(
+        { x: 0, y: 0, width: 100, height: 100 },
+        { x: 60, y: 20, width: 100, height: 40 },
+      ),
+    ).toEqual({ x: 60, y: 20, width: 40, height: 40 });
+  });
+
+  it("returns a zero-size rect when the rects do not touch", () => {
+    expect(
+      intersectRects(
+        { x: 0, y: 0, width: 10, height: 10 },
+        { x: 50, y: 60, width: 10, height: 10 },
+      ),
+    ).toEqual({ x: 50, y: 60, width: 0, height: 0 });
+  });
+});
+
+describe("surfaceLimits", () => {
+  it("leaves the edge padding free on every side of the area", () => {
+    expect(surfaceLimits({ x: 10, y: 10, width: 260, height: 300 })).toEqual({
+      width: 244,
+      height: 284,
+    });
+  });
+
+  it("never goes below zero for an area thinner than the padding", () => {
+    expect(surfaceLimits({ x: 0, y: 0, width: 10, height: 0 })).toEqual({ width: 0, height: 0 });
   });
 });

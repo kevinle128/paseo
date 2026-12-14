@@ -56,7 +56,13 @@ interface TargetScope {
 }
 
 export interface AgentUsageLookup {
+  /** Live agents only: closing an agent's runtime makes this false. */
   hasAgent(id: string): boolean;
+  /**
+   * Whether a stored, non-archived agent exists. Such an agent may have no runtime (an idle agent
+   * whose runtime was collected), so it is known to usage reports and lists none.
+   */
+  hasStoredAgent?(id: string): Promise<boolean>;
   usageSession(id: string): AgentUsageSession | null;
   /** Enabled providers configured with usage-locator env vars for scoped host discovery. */
   providerEnvironments?(): ProviderUsageEnvironment[];
@@ -282,8 +288,10 @@ export class UsageSourceRegistry {
       );
     }
     if (options.agentId !== undefined) {
-      if (!this.agents.hasAgent(options.agentId))
-        throw new Error(`Unknown agent: ${options.agentId}`);
+      const known =
+        this.agents.hasAgent(options.agentId) ||
+        (await this.agents.hasStoredAgent?.(options.agentId)) === true;
+      if (!known) throw new Error(`Unknown agent: ${options.agentId}`);
       return this.listAgentReports(options.agentId, options);
     }
     return this.listHostReports(options, checkProvider);

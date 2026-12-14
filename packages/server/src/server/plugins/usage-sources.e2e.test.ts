@@ -1475,6 +1475,87 @@ export default function contribute(server) {
   }
 }, 60_000);
 
+test("an agent whose runtime was closed lists no usage until it is archived", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "paseo-closed-agent-usage-"));
+  const workspaceDir = path.join(root, "workspace");
+  await mkdir(workspaceDir, { recursive: true });
+  const pluginDir = path.join(root, "closed-agent-usage-fixture");
+  await mkdir(pluginDir, { recursive: true });
+  await writeFile(
+    path.join(pluginDir, "paseo-plugin.json"),
+    JSON.stringify({ id: "closed-agent-usage-fixture", requirements: { paseo: ">=0.18.0" } }),
+  );
+  await writeFile(
+    path.join(pluginDir, "index.server.ts"),
+    `
+import { z } from "zod";
+export default function contribute(server) {
+  server.registerUsageSource({
+    id: "claude",
+    label: "Claude",
+    input: z.object({}),
+    discover: async () => [{ key: "acct", input: {} }],
+    fetch: async () => ({
+      status: "available",
+      windows: [
+        { id: "five_hour", label: "Session", shortLabel: "5h", summary: true, usedPct: 12, remainingPct: 88, tone: "ok" },
+      ],
+    }),
+  });
+  return () => {};
+}
+`,
+  );
+  const base = createTestAgentClient("claude");
+  const claude: AgentClient = {
+    ...base,
+    createSession: async (config, launchContext) => {
+      const session = await base.createSession(config, launchContext);
+      return new Proxy(session, {
+        get(target, prop, receiver) {
+          if (prop === "usageSession") {
+            return () => ({ provider: "claude", env: { HOME: "/closed-claude" }, sessionKey: "k" });
+          }
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    },
+    fetchCatalog: (options) => base.fetchCatalog(options),
+    isAvailable: () => base.isAvailable(),
+  };
+  const daemon = await createTestPaseoDaemon({
+    daemonVersion: "0.18.2",
+    pluginsEnabled: false,
+    builtinPlugins: new BuiltinPluginLoader(root, ["closed-agent-usage-fixture"]),
+    agentClients: { claude },
+  });
+  const client = new DaemonClient({
+    url: `ws://127.0.0.1:${daemon.port}/ws`,
+    appVersion: "0.18.2",
+  });
+  try {
+    await client.connect();
+    const agent = await client.createAgent({ provider: "claude", cwd: workspaceDir });
+    const live = await client.listUsageReports({ agentId: agent.id });
+    expect(live.reports.map((entry) => entry.id)).toEqual(["claude:acct"]);
+
+    await daemon.daemon.agentManager.closeAgent(agent.id);
+    await daemon.daemon.agentManager.flush();
+    expect((await client.listUsageReports({ agentId: agent.id })).reports).toEqual([]);
+
+    await client.archiveAgent(agent.id);
+    await expect(client.listUsageReports({ agentId: agent.id })).rejects.toThrow("Unknown agent");
+    await expect(client.listUsageReports({ agentId: "missing-agent" })).rejects.toThrow(
+      "Unknown agent",
+    );
+  } finally {
+    await client.close();
+    await daemon.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
 test("#11529: stock claude and codex with harmless flags keep local usage while isolating flags and wrappers stay suppressed", async () => {
   for (const name of API_HOST_ENV) vi.stubEnv(name, undefined);
   const root = await mkdtemp(path.join(os.tmpdir(), "usage-chrome-flag-"));

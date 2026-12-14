@@ -382,6 +382,10 @@ React Native 0.86 stopped subtracting the status bar from window coordinates und
 edge-to-edge, and the old compensation now lands every menu, tooltip, and context menu
 one status bar below its trigger.
 
+### Hover cards in a pinned-grid cell
+
+A hover card is bounded by the window, except inside a pinned-grid cell. A cell clips its Portal host, and the grid scrolls cells under its own viewport, so the window lets a card hang out of what the user sees. In a cell the card's boundary is the host rect, the grid viewport (`getViewportRect()` on the grid scroll signal) and the window. The card is capped to that area, its content always sits in a `FloatingScrollView`, and it scrolls inside the cap. Outside a grid nothing changes. `components/ui/hover-card.browser.test.tsx` covers both.
+
 ## Gotcha 5 — The two-measurement flash
 
 If your popover needs `top` (or `left`) computed from both:
