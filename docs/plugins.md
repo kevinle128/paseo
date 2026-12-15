@@ -492,7 +492,8 @@ The [public reference](../public-docs/plugins/reference.md#icons) owns the autho
 Server entries register async handlers with `server.addHook(name, handler)`, returning a cleanup
 function. Names follow `subject.operation.position`, ending in `before` or `after`. Waiting is a per-hook
 registry property, independent of position. The [hooks reference](../public-docs/plugins/hooks.md)
-owns payloads, ordering, failure behavior, and examples. `agent.create.before` edits saved
+owns payloads, ordering, failure behavior, and examples. `agent.metadata.after` is emitted from `AgentManager.setMetadata`, the one write path for agent
+metadata, without awaiting, so a handler that writes metadata again cannot block the lifecycle lane. `agent.create.before` edits saved
 configuration; `agent.open.before` contributes launch-only `env`, `tools`, `mcpServers`, and a
 [launch wrap](#launch-wrap) on every open. Executable tool definitions stay in the plugin process; only metadata crosses the boundary.
 `packages/server/src/server/plugins/session-attachments.ts` records what each plugin contributed to

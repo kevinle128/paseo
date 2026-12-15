@@ -4144,10 +4144,22 @@ export class AgentManager {
         this.touchUpdatedAt(liveAgent);
         await this.persistSnapshot(liveAgent);
         this.emitState(liveAgent, { persist: false });
+        if (!liveAgent.internal) {
+          this.pluginLifecycle?.emit("agent.metadata.after", {
+            agent: describeHookAgent({ ...liveAgent, title: liveAgent.config.title }),
+            patch,
+          });
+        }
         return liveAgent.metadata;
       }
       const record = await this.writeStoredMetadata(agentId, { metadata: patch });
-      if (!record.internal) this.dispatchStoredAgentState(record);
+      if (!record.internal) {
+        this.dispatchStoredAgentState(record);
+        this.pluginLifecycle?.emit("agent.metadata.after", {
+          agent: describeHookAgent(record),
+          patch,
+        });
+      }
       return record.metadata;
     });
   }
