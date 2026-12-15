@@ -10521,6 +10521,27 @@ async function swapSession(
   const directory = path.dirname(executable);
   const tokenFile = path.join(directory, "token");
   await writeFile(tokenFile, "not-a-real-token");
+  // A held sign-in check waits for release(), so a test can act while it runs.
+  let signInHold: { enter: () => void; released: Promise<void>; settle: () => void } | null =
+    null;
+  const holdSignIn = () => {
+    let enter!: () => void;
+    let release!: () => void;
+    let settle!: () => void;
+    const entered = new Promise<void>((resolve) => (enter = resolve));
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const settled = new Promise<void>((resolve) => (settle = resolve));
+    signInHold = { enter, released, settle };
+    return {
+      entered,
+      release: () => {
+        signInHold = null;
+        release();
+      },
+      /** Resolves once the held check has returned its stamp. */
+      settled,
+    };
+  };
   const old = new Date(Date.now() - 3_600_000);
   await utimes(tokenFile, old, old);
   const registration = runAcpProvider({
@@ -10534,14 +10555,17 @@ async function swapSession(
             processRefresh: {
               recoverTurn,
               signInChangedAt: async ({ env }) => {
-                // The "slow-sign-in" flag holds the check, so a test can act while it runs.
-                if (existsSync(path.join(directory, "slow-sign-in"))) {
-                  await new Promise((resolve) => setTimeout(resolve, 1_500));
+                const hold = signInHold;
+                if (hold) {
+                  hold.enter();
+                  await hold.released;
                 }
                 try {
                   return (await stat(env.TOKEN_FILE ?? "")).mtimeMs;
                 } catch {
                   return null;
+                } finally {
+                  hold?.settle();
                 }
               },
             },
@@ -10636,7 +10660,18 @@ async function swapSession(
     );
   const flag = (name: string) => writeFile(path.join(directory, name), "");
   const hasLogged = async (match: (entry: LogEntry) => boolean) => (await readLog()).some(match);
-  return { connection, events, directory, readLog, touchToken, prompt, replies, flag, hasLogged };
+  return {
+    connection,
+    events,
+    directory,
+    readLog,
+    touchToken,
+    prompt,
+    replies,
+    flag,
+    hasLogged,
+    holdSignIn,
+  };
 }
 
 function isWorkPrompt(entry: LogEntry): boolean {
@@ -11245,12 +11280,12 @@ describe("a stop while the recovery checks the sign-in", () => {
       });
       await expect.poll(() => session.hasLogged(isWorkPrompt)).toBe(true);
       // The prompt has passed its own check; the recovery's check is held until after the stop.
-      await session.flag("slow-sign-in");
+      const signIn = session.holdSignIn();
       await session.touchToken();
       const start = session.events.length;
       await session.flag("go");
-      // The agent polls for "go" every 20 ms, then fails the turn; the recovery check starts.
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      // The agent fails the turn and the recovery's sign-in check starts and is held.
+      await signIn.entered;
       await session.connection.send({
         type: "session.interrupt",
         requestId: "stop",
@@ -11260,7 +11295,10 @@ describe("a stop while the recovery checks the sign-in", () => {
         .poll(() => session.events.slice(start).filter(isFinishedTurn).length, { timeout: 5_000 })
         .toBe(1);
       // The held check finishes after the retirement.
-      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      signIn.release();
+      await signIn.settled;
+      // Let the recovery act on the returned stamp before checking what was shown.
+      await new Promise((resolve) => setTimeout(resolve, 50));
       const shown = session.events.slice(start);
       expect(shown.filter(isFinishedTurn)).toEqual([
         expect.objectContaining({ type: "session.turn", state: "canceled" }),
