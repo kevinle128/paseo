@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { runAcpProvider } from "@getpaseo/plugin/server/acp";
@@ -663,7 +663,8 @@ it.each(["live", "replay"] as const)(
           source === "replay" ? { version: 1, data: { sessionId: "agy-session" } } : undefined,
         config: {
           cwd: directory,
-          env: {},
+          // An empty store: the sign-in check must not look at the real one.
+          env: { ANTIGRAVITY_HOME: directory },
           mcpServers: {
             paseo_get: { type: "stdio", command: "other-server" },
             local_tools: { type: "stdio", command: "echo-mcp" },
@@ -1822,3 +1823,152 @@ it.each([
     }
   },
 );
+
+describe("sign-in refresh", () => {
+  const refreshingAgent = `
+    const { appendFileSync, existsSync } = require("node:fs");
+    const { createInterface } = require("node:readline");
+    const path = require("node:path");
+    const dir = process.env.CAPTURE_DIR;
+    const log = (entry) => appendFileSync(process.env.CAPTURE, JSON.stringify({ pid: process.pid, ...entry }) + "\\n");
+    const flag = (name) => existsSync(path.join(dir, name));
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    const update = (value) => send({ method: "session/update", params: { sessionId: "native", update: value } });
+    const configOptions = [
+      { id: "model", name: "Model", category: "model", type: "select", currentValue: "gemini", options: [{ value: "gemini", name: "Gemini" }] },
+      { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default", name: "Default" }] },
+    ];
+    process.on("SIGTERM", () => process.exit(0));
+    log({ event: "start" });
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method, params } = JSON.parse(line);
+      log({ method, params });
+      if (method === "initialize") send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } } } });
+      else if (method === "session/new" || method === "session/resume") {
+        send({ id, result: { sessionId: "native", configOptions } });
+        update({ sessionUpdate: "available_commands_update", availableCommands: [] });
+      } else if (method === "session/prompt") {
+        const finish = () => send({ id, result: { stopReason: "end_turn" } });
+        const text = params.prompt[0].text;
+        if (text === "work" && flag("expire-" + process.pid)) {
+          const wait = () => {
+            if (!flag("go")) return setTimeout(wait, 20);
+            update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "\\n\u26a0 agent executor error: generating and executing: request failed: oauth2: token expired and refresh token is not set\\n" } });
+            finish();
+          };
+          wait();
+        } else {
+          update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "reply from " + process.pid } });
+          finish();
+        }
+      } else if (method === "session/close") send({ id, result: {} });
+    });
+  `;
+
+  async function openRefreshing() {
+    const { directory, launch } = await launchAgent(refreshingAgent);
+    const home = path.join(directory, "agy-home");
+    await mkdir(home);
+    const token = path.join(home, "antigravity-oauth-token");
+    await writeFile(token, "not-a-real-token");
+    const old = new Date(Date.now() - 3_600_000);
+    await utimes(token, old, old);
+    const connection = await createAntigravityProvider().connect({
+      launch: {
+        ...launch,
+        env: { ...launch.env, CAPTURE_DIR: directory, ANTIGRAVITY_HOME: home },
+      },
+      versions: [1],
+      capabilities: ["session.persistence", "prompt.message"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    await connection.send({
+      type: "session.open",
+      requestId: "open",
+      sessionId: "test",
+      history: "skip",
+      config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: true },
+    });
+    await expect
+      .poll(() => events.find((event) => event.type === "session.ready"))
+      .toMatchObject({ type: "session.ready" });
+    const finished = () =>
+      events.filter((event) => event.type === "session.turn" && event.state !== "started");
+    let count = 0;
+    const prompt = async (text: string) => {
+      count += 1;
+      const before = finished().length;
+      await connection.send({
+        type: "session.prompt",
+        sessionId: "test",
+        prompt: {
+          clientMessageId: `m${count}`,
+          delivery: "auto",
+          input: { type: "message", content: [{ type: "text", text }] },
+        },
+      });
+      return before;
+    };
+    const log = async () =>
+      (await readFile(launch.env.CAPTURE, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { pid: number; event?: string; method?: string });
+    const promptsSeen = async () =>
+      (await log()).filter((entry) => entry.method === "session/prompt").length;
+    const touch = async () => {
+      const now = new Date();
+      await utimes(token, now, now);
+    };
+    return { connection, events, directory, prompt, finished, log, promptsSeen, touch };
+  }
+
+  it("resumes the session in a new process before a prompt once agy's sign-in file is newer", async () => {
+    const session = await openRefreshing();
+    try {
+      await session.prompt("hello");
+      await expect.poll(() => session.finished().length).toBe(1);
+      await session.touch();
+      await session.prompt("again");
+      await expect.poll(() => session.finished().length).toBe(2);
+      const methods = (await session.log()).map((entry) => entry.method).filter(Boolean);
+      expect(methods.filter((method) => method === "session/resume")).toHaveLength(1);
+      expect(session.events.some((event) => event.type === "session.closed")).toBe(false);
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("continues a turn that fails on an expired sign-in without showing the failure", async () => {
+    const session = await openRefreshing();
+    try {
+      await session.prompt("hello");
+      await expect.poll(() => session.finished().length).toBe(1);
+      const first = (await session.log()).find((entry) => entry.method === "session/new")!.pid;
+      await writeFile(path.join(session.directory, `expire-${first}`), "");
+      const start = session.events.length;
+      await session.prompt("work");
+      await expect.poll(() => session.promptsSeen()).toBe(2);
+      await session.touch();
+      await writeFile(path.join(session.directory, "go"), "");
+      await expect.poll(() => session.finished().length, { timeout: 8_000 }).toBe(2);
+      const shown = session.events.slice(start);
+      expect(
+        shown.find((event) => event.type === "session.turn" && event.state !== "started"),
+      ).toMatchObject({ state: "completed" });
+      expect(
+        shown.some(
+          (event) =>
+            event.type === "timeline.item" &&
+            event.item.type === "assistant_message" &&
+            event.item.text.includes("executor"),
+        ),
+      ).toBe(false);
+      const log = await session.log();
+      expect(log.filter((entry) => entry.method === "session/resume")).toHaveLength(1);
+    } finally {
+      await session.connection.close();
+    }
+  });
+});

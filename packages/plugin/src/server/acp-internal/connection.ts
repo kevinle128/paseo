@@ -18,6 +18,7 @@ import {
   type CreateElicitationRequest,
   type CreateElicitationResponse,
   type NewSessionResponse,
+  type PromptResponse,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
   type SessionConfigOption,
@@ -628,8 +629,22 @@ interface ActivePrompt {
   replyState: DeferredReplyState;
   deferred: DeferredTurnState | null;
   lastAssistantMessage?: string;
+  /** Assistant text that may be the start of a recoverable failure, kept out of the timeline. */
+  heldFailure: HeldFailure | null;
+  /** Set once the turn continued after a failure, so it never continues twice. */
+  recovered: boolean;
+  /** Set while the turn checks for a newer sign-in after a failure, so a Stop keeps it held. */
+  recovering: boolean;
 }
 
+type AgentMessageChunk = Extract<SessionUpdate, { sessionUpdate: "agent_message_chunk" }>;
+
+interface HeldFailure {
+  text: string;
+  chunks: Array<{ update: AgentMessageChunk; wireSeq: number }>;
+}
+
+const DEFAULT_STARTUP_TIMEOUT_MS = 10_000;
 const DEFAULT_DEFERRED_SETTLE_DELAY_MS = 500;
 const DEFAULT_INTERRUPT_GRACE_MS = 10_000;
 const DEFAULT_INTERRUPT_KILL_GRACE_MS = 2_000;
@@ -650,11 +665,117 @@ interface AcpToolCallState extends AcpToolCallPresentation {
   included: boolean;
 }
 
-class AcpRuntime {
+interface OpenInput {
+  cwd: string;
+  mcpServers: ReturnType<typeof toAcpMcpServers>;
+  persistence: ProviderPersistence | undefined;
+  systemPrompt: string | undefined;
+}
+
+type TransportState = "candidate" | "active" | "retired";
+
+type ConnectorCloser = (options?: { force?: boolean; timeoutMs?: number }) => Promise<void>;
+
+/** One agent process, or connector stream, and the ACP connection that talks to it. */
+interface AcpTransport {
+  /** A candidate is initialized but not yet in use; a retired transport was replaced or closed. */
+  state: TransportState;
   readonly connection: ClientSideConnection;
+  readonly child: ChildProcessWithoutNullStreams | null;
+  readonly closeConnector: ConnectorCloser;
+  readonly whenConnectorClosed: () => Promise<void> | null;
+  /** Wire order numbers of the session updates this transport has received and not yet handled. */
+  readonly wireSeqs: number[];
+  /** Taken before the process spawned: the agent reads its sign-in right after it starts. */
+  readonly startedAt: number;
+  /** The environment the process runs with. */
+  readonly env: Readonly<Record<string, string | undefined>>;
+  lastUpdateAt: number;
+  /** Set when the process failed to run, so stopping it does not wait for an exit. */
+  failed: boolean;
+  agentCapabilities: AgentCapabilities;
+  stopping: Promise<void> | null;
+}
+
+interface StreamHooks {
+  partialWireRead(): void;
+  streamLimit(error: ProviderStreamLimitError): void;
+}
+
+interface OpenedStream {
+  stream: Stream;
+  child: ChildProcessWithoutNullStreams | null;
+  spawnFailure: Promise<never> | null;
+  closeConnector: ConnectorCloser;
+  whenConnectorClosed: () => Promise<void> | null;
+  startedAt: number;
+  env: Readonly<Record<string, string | undefined>>;
+}
+
+/** Spawns the agent process, or opens the connector stream, for one transport. */
+async function openStream(options: StartRuntimeOptions, hooks: StreamHooks): Promise<OpenedStream> {
+  if (options.options.command) {
+    // COMPAT(pluginProviderLaunch): added in v0.10.0, remove after 2027-03-29 once plugin host floor >= v0.10.0.
+    // Standalone callers and older hosts do not send a daemon-resolved launch.
+    const launch = options.launch ?? {
+      command: options.options.command[0],
+      args: options.options.command.slice(1),
+      env: process.env,
+    };
+    const env = { ...launch.env, ...options.env };
+    const startedAt = Date.now();
+    const child = spawnProcess(launch.command, [...launch.args, ...(options.launchArgs ?? [])], {
+      wrap: options.wrap,
+      cwd: options.cwd,
+      env,
+      stdio: "pipe",
+    });
+    const spawnFailure = new Promise<never>((_resolve, reject) => child.once("error", reject));
+    child.stderr.on("data", () => undefined);
+    const output = Writable.toWeb(child.stdin) as unknown as NodeWritableStream;
+    const rawInput = Readable.toWeb(child.stdout) as unknown as ReadableStream<Uint8Array>;
+    const input = observePartialWireReads(rawInput, () => hooks.partialWireRead());
+    return {
+      stream: createBoundedAcpNdJsonStream(output, input, (error) => hooks.streamLimit(error)),
+      child,
+      spawnFailure,
+      closeConnector: async () => {},
+      whenConnectorClosed: () => null,
+      startedAt,
+      env,
+    };
+  }
+  if (options.wrap) throw new Error("An ACP connector cannot run behind a launch wrap");
+  const startedAt = Date.now();
+  const owned = ownConnectorStream(await options.options.connector());
+  return {
+    stream: owned.stream,
+    child: null,
+    spawnFailure: null,
+    closeConnector: owned.close,
+    whenConnectorClosed: owned.whenClosed,
+    startedAt,
+    env: {},
+  };
+}
+
+class AcpRuntime {
+  private transport!: AcpTransport;
+  /** The replacement process while a swap prepares it; closing stops it too. */
+  private candidate: AcpTransport | null = null;
+  private swapInFlight: Promise<boolean> | null = null;
+  private swapAbort: AbortController | null = null;
+  private swapReapplying = false;
+  private configureInFlight: Promise<void> | null = null;
+  private lastFailedSwapStamp: number | null = null;
+  private lastEmittedCommands: string | null = null;
+  private lastEmittedConfig: string | null = null;
+  /** The input the session opened with, kept to resume it in a replacement process. */
+  private openInput: OpenInput | null = null;
+  /** Tool calls the agent has started and not finished, counted per id: agy reuses ids in a session. */
+  private readonly rawOpenToolIds = new Map<string, number>();
   agentCapabilities: AgentCapabilities = {};
   nativeSessionId = "";
-  private readonly child: ChildProcessWithoutNullStreams | null;
   private emit: (event: ProviderEvent) => void;
   private readonly messages = new Map<string, string>();
   private readonly toolCalls = new Map<string, AcpToolCallState>();
@@ -702,80 +823,40 @@ class AcpRuntime {
   private hadWorkAtTransportClose = false;
   private configTransaction = false;
   private stagedTransformerConfig: ProviderConfigState | null = null;
-  private readonly closeConnector: (options?: {
-    force?: boolean;
-    timeoutMs?: number;
-  }) => Promise<void>;
-  private readonly whenConnectorClosed: () => Promise<void> | null;
   private notificationLane: Promise<void> = Promise.resolve();
   private incomingWireSeq = 0;
-  private readonly sessionUpdateWireSeqs: number[] = [];
   private autoAccept = false;
   private activePrompt: ActivePrompt | null = null;
   private lastUsage: ProviderUsage = {};
+  /** A replayed failure frame that may be followed by the hidden continuation prompt. */
+  private replayHold: {
+    frame: { update: AgentMessageChunk; wireSeq: number };
+    userText: string;
+    userChunks: Array<Extract<SessionUpdate, { sessionUpdate: "user_message_chunk" }>>;
+  } | null = null;
+
+  private get connection(): ClientSideConnection {
+    return this.transport.connection;
+  }
+
+  private get child(): ChildProcessWithoutNullStreams | null {
+    return this.transport.child;
+  }
 
   static async start(options: StartRuntimeOptions): Promise<AcpRuntime> {
     options.signal?.throwIfAborted();
-    let child: ChildProcessWithoutNullStreams | null = null;
-    let spawnFailure: Promise<never> | null = null;
-    let stream: Stream;
-    let closeConnector: (options?: {
-      force?: boolean;
-      timeoutMs?: number;
-    }) => Promise<void> = async () => {};
-    let whenConnectorClosed: () => Promise<void> | null = () => null;
-    let onPartialWireRead: (() => void) | null = null;
-    let onStreamLimit: ((error: ProviderStreamLimitError) => void) | null = null;
-    if (options.options.command) {
-      // COMPAT(pluginProviderLaunch): added in v0.10.0, remove after 2027-03-29 once plugin host floor >= v0.10.0.
-      // Standalone callers and older hosts do not send a daemon-resolved launch.
-      const launch = options.launch ?? {
-        command: options.options.command[0],
-        args: options.options.command.slice(1),
-        env: process.env,
-      };
-      child = spawnProcess(launch.command, [...launch.args, ...(options.launchArgs ?? [])], {
-        wrap: options.wrap,
-        cwd: options.cwd,
-        env: { ...launch.env, ...options.env },
-        stdio: "pipe",
-      });
-      spawnFailure = new Promise<never>((_resolve, reject) => child!.once("error", reject));
-      child.stderr.on("data", () => undefined);
-      const output = Writable.toWeb(child.stdin) as unknown as NodeWritableStream;
-      const rawInput = Readable.toWeb(child.stdout) as unknown as ReadableStream<Uint8Array>;
-      const input = observePartialWireReads(rawInput, () => onPartialWireRead?.());
-      stream = createBoundedAcpNdJsonStream(output, input, (error) => onStreamLimit?.(error));
-    } else {
-      if (options.wrap) throw new Error("An ACP connector cannot run behind a launch wrap");
-      const owned = ownConnectorStream(await options.options.connector());
-      stream = owned.stream;
-      closeConnector = owned.close;
-      whenConnectorClosed = owned.whenClosed;
-    }
-    const runtime = new AcpRuntime(stream, child, closeConnector, whenConnectorClosed, options);
-    onPartialWireRead = () => runtime.notePartialWireRead();
-    onStreamLimit = (error) => runtime.handleStreamLimit(error);
+    const hooks: StreamHooks = { partialWireRead: () => undefined, streamLimit: () => undefined };
+    const opened = await openStream(options, hooks);
+    const runtime = new AcpRuntime(opened, hooks, options);
     // Closing ends the transport, which fails the pending initialize below.
     const closeOnAbort = () => void runtime.close().catch(() => undefined);
     options.signal?.addEventListener("abort", closeOnAbort, { once: true });
     try {
-      const initialize = withTimeout(
-        runtime.call(
-          runtime.connection.initialize({
-            protocolVersion: PROTOCOL_VERSION,
-            clientCapabilities: { elicitation: { form: {} } },
-            clientInfo: options.clientInfo ?? DEFAULT_CLIENT_INFO,
-          }),
-        ),
-        options.options.acpOptions?.startupTimeoutMs ?? 10_000,
-        `ACP provider ${options.options.id} did not initialize`,
+      runtime.agentCapabilities = await runtime.initializeTransport(
+        runtime.transport,
+        opened.spawnFailure,
       );
-      const initialized = spawnFailure
-        ? await Promise.race([initialize, spawnFailure])
-        : await initialize;
       options.signal?.throwIfAborted();
-      runtime.agentCapabilities = initialized.agentCapabilities ?? {};
       return runtime;
     } catch (error) {
       await runtime.close();
@@ -786,35 +867,99 @@ class AcpRuntime {
     }
   }
 
+  private async initializeTransport(
+    transport: AcpTransport,
+    spawnFailure: Promise<never> | null,
+  ): Promise<AgentCapabilities> {
+    const initialize = withTimeout(
+      this.call(
+        transport.connection.initialize({
+          protocolVersion: PROTOCOL_VERSION,
+          clientCapabilities: { elicitation: { form: {} } },
+          clientInfo: this.options.clientInfo ?? DEFAULT_CLIENT_INFO,
+        }),
+        transport,
+      ),
+      this.options.options.acpOptions?.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS,
+      `ACP provider ${this.options.options.id} did not initialize`,
+    );
+    const initialized = spawnFailure
+      ? await Promise.race([initialize, spawnFailure])
+      : await initialize;
+    transport.agentCapabilities = initialized.agentCapabilities ?? {};
+    return transport.agentCapabilities;
+  }
+
   private constructor(
-    stream: Stream,
-    child: ChildProcessWithoutNullStreams | null,
-    closeConnector: (options?: { force?: boolean; timeoutMs?: number }) => Promise<void>,
-    whenConnectorClosed: () => Promise<void> | null,
+    opened: OpenedStream,
+    hooks: StreamHooks,
     private readonly options: StartRuntimeOptions,
   ) {
-    this.child = child;
-    this.closeConnector = closeConnector;
-    this.whenConnectorClosed = whenConnectorClosed;
     this.emit = options.emit;
     this.transformers = options.options.transformers ?? [];
+    this.transport = this.createTransport(opened, hooks, "active");
+  }
+
+  /**
+   * Wraps a stream in an ACP connection. Everything the agent sends is gated by the transport's
+   * state, so a replaced or not yet adopted process cannot touch the session.
+   */
+  private createTransport(
+    opened: OpenedStream,
+    hooks: StreamHooks,
+    state: TransportState,
+  ): AcpTransport {
+    const { child } = opened;
+    const wireSeqs: number[] = [];
     const client: Client = {
-      requestPermission: (request) => this.requestPermission(request),
-      createElicitation: (request) => this.createElicitation(request),
+      requestPermission: (request) =>
+        transport.state === "active"
+          ? this.requestPermission(request)
+          : Promise.resolve({ outcome: { outcome: "cancelled" } }),
+      createElicitation: (request) =>
+        transport.state === "active"
+          ? this.createElicitation(request)
+          : Promise.resolve({ action: "cancel" }),
       sessionUpdate: (notification) => {
-        const wireSeq = this.sessionUpdateWireSeqs.shift() ?? ++this.incomingWireSeq;
-        return this.enqueueNotification(() => this.sessionUpdate(notification, wireSeq));
+        const wireSeq = wireSeqs.shift() ?? ++this.incomingWireSeq;
+        return this.enqueueNotification(() =>
+          this.sessionUpdateFrom(transport, notification, wireSeq),
+        );
       },
     };
-    this.connection = new ClientSideConnection(
+    const connection = new ClientSideConnection(
       () => client,
       routeIncomingMessages(
-        stream,
-        (method, params) => this.vendorNotification(method, params),
-        (message) => this.observeWireMessage(message),
+        opened.stream,
+        (method, params) => {
+          if (transport.state === "active") this.vendorNotification(method, params);
+        },
+        (message) => this.observeWireMessage(transport, message),
       ),
     );
-    void this.connection.closed.then(() => {
+    // The callbacks above read `transport` only when the agent sends something, after this line.
+    const transport: AcpTransport = {
+      state,
+      connection,
+      child,
+      closeConnector: opened.closeConnector,
+      whenConnectorClosed: opened.whenConnectorClosed,
+      wireSeqs,
+      startedAt: opened.startedAt,
+      env: opened.env,
+      lastUpdateAt: performance.now(),
+      failed: false,
+      agentCapabilities: {},
+      stopping: null,
+    };
+    hooks.partialWireRead = () => {
+      if (transport.state === "active") this.notePartialWireRead();
+    };
+    hooks.streamLimit = (error) => {
+      if (transport.state === "active") this.handleStreamLimit(error);
+    };
+    void connection.closed.then(() => {
+      if (transport.state !== "active") return undefined;
       if (child) {
         // The pipe can close and reject pending RPCs before the child emits "close".
         this.hadWorkAtTransportClose = this.hasPendingWork();
@@ -824,6 +969,8 @@ class AcpRuntime {
       return undefined;
     });
     child?.on("error", (error) => {
+      transport.failed = true;
+      if (transport.state !== "active") return;
       const message = describeError(error);
       this.processFailed = true;
       this.processFailureMessage = message;
@@ -836,9 +983,12 @@ class AcpRuntime {
       });
     });
     child?.once("close", (code, signal) => {
+      // A process that a swap replaced ends without touching the session or its launch cleanup.
+      if (transport.state !== "active") return;
       this.handleUnexpectedExit(`ACP process exited (${signal ?? code ?? "unknown"})`);
-      void options.launchCleanup?.().catch(() => undefined);
+      void this.options.launchCleanup?.().catch(() => undefined);
     });
+    return transport;
   }
 
   isUsable(): boolean {
@@ -864,17 +1014,19 @@ class AcpRuntime {
     const mcpServers = toAcpMcpServers(input.config);
     this.mcpServerNames = mcpServers.map((server) => server.name);
     let nativeSessionId = readNativeSessionId(input.persistence);
-    const metadata: Record<string, unknown> = {};
-    for (const transformer of this.transformers) {
-      const prepared = transformer.sessionOpen?.({
-        persistence: input.persistence,
-        systemPrompt: input.config.systemPrompt,
-        agentMetadata: jsonValue(this.agentCapabilities._meta ?? null),
-      });
-      nativeSessionId ??= prepared?.sessionId ?? null;
-      Object.assign(metadata, prepared?.metadata);
-    }
-    const meta = Object.keys(metadata).length > 0 ? metadata : undefined;
+    const prepared = this.prepareSessionOpen(
+      input.persistence,
+      input.config.systemPrompt,
+      this.agentCapabilities,
+    );
+    nativeSessionId ??= prepared.sessionId;
+    const meta = prepared.meta;
+    this.openInput = {
+      cwd: input.config.cwd,
+      mcpServers,
+      persistence: input.persistence,
+      systemPrompt: input.config.systemPrompt,
+    };
     let response: Pick<NewSessionResponse, "modes" | "configOptions">;
     if (nativeSessionId) {
       // ACP agents replay the loaded session's updates before session/load resolves,
@@ -890,7 +1042,10 @@ class AcpRuntime {
         }),
       );
       await this.drainNotifications();
-      if (!this.options.options.acpOptions?.loadReplayQuietPeriodMs) this.replayWindow = null;
+      if (!this.options.options.acpOptions?.loadReplayQuietPeriodMs) {
+        this.flushReplayHold();
+        this.replayWindow = null;
+      }
     } else {
       const newSession = await this.call(
         this.connection.newSession({
@@ -932,6 +1087,26 @@ class AcpRuntime {
     return sessionCapabilities;
   }
 
+  /** Asks the transformers for the extension metadata a session/new, load or resume carries. */
+  private prepareSessionOpen(
+    persistence: ProviderPersistence | undefined,
+    systemPrompt: string | undefined,
+    agentCapabilities: AgentCapabilities,
+  ): { sessionId: string | null; meta: Record<string, unknown> | undefined } {
+    let sessionId: string | null = null;
+    const metadata: Record<string, unknown> = {};
+    for (const transformer of this.transformers) {
+      const prepared = transformer.sessionOpen?.({
+        persistence,
+        systemPrompt,
+        agentMetadata: jsonValue(agentCapabilities._meta ?? null),
+      });
+      sessionId ??= prepared?.sessionId ?? null;
+      Object.assign(metadata, prepared?.metadata);
+    }
+    return { sessionId, meta: Object.keys(metadata).length > 0 ? metadata : undefined };
+  }
+
   private async finishSessionOpen(isConnectionClosed: () => boolean): Promise<void> {
     if (this.options.options.acpOptions?.waitForInitialCommands) {
       await this.waitForInitialCommands();
@@ -939,6 +1114,7 @@ class AcpRuntime {
     const quietPeriod = this.options.options.acpOptions?.loadReplayQuietPeriodMs;
     if (this.replayWindow && quietPeriod && quietPeriod > 0) {
       await this.waitForLoadReplay(quietPeriod, isConnectionClosed);
+      this.flushReplayHold();
       this.replayWindow = "skip";
     }
     if (this.processFailed && !isConnectionClosed()) {
@@ -1026,6 +1202,7 @@ class AcpRuntime {
       }
     }
     const prompt = toAcpPrompt(input.prompt);
+    this.flushReplayHold();
     this.replayWindow = null;
     const turnId = `acp:${input.prompt.clientMessageId}`;
     this.fallbackChunkIds.clear();
@@ -1065,32 +1242,20 @@ class AcpRuntime {
       crossedEndTurn: false,
       replyState: "idle",
       deferred: null,
+      heldFailure: null,
+      recovered: false,
+      recovering: false,
     };
     // The SDK dispatches notifications without awaiting them, so the prompt response can resolve
     // while earlier session updates are still queued. Apply them before the turn ends.
-    const settled = this.call(
-      this.connection.prompt({ sessionId: this.nativeSessionId, prompt }),
-    ).then(
-      async (response): Promise<void> => {
-        await this.drainNotifications();
-        activePrompt.wirePromptsInFlight -= 1;
-        if (activePrompt.retired) return undefined;
-        if (response.usage) this.recordTurnUsage(turnId, response.usage);
-        const state = response.stopReason === "cancelled" ? "canceled" : "completed";
-        if (state === "completed") {
-          const turnFailure = this.evaluateTurnEnd(activePrompt, response.stopReason);
-          if (turnFailure) {
-            this.finishPromptTurn(turnId, "failed", turnFailure.error);
-            return undefined;
-          }
-        }
-        if (response.stopReason === "end_turn" && this.shouldDeferTurn(activePrompt)) {
-          await this.settleDeferredPrompt(activePrompt);
-          return undefined;
-        }
-        this.finishPromptTurn(turnId, state);
-        return undefined;
-      },
+    this.activePrompt = activePrompt;
+    const sendPrompt = () =>
+      this.call(this.connection.prompt({ sessionId: this.nativeSessionId, prompt }));
+    const firstResponse = this.options.options.acpOptions?.processRefresh
+      ? this.sendAfterProcessRefresh(activePrompt, sendPrompt)
+      : sendPrompt();
+    const settled = firstResponse.then(
+      (response) => this.settlePromptResponse(activePrompt, response),
       async (error): Promise<void> => {
         await this.drainNotifications();
         activePrompt.wirePromptsInFlight -= 1;
@@ -1100,13 +1265,476 @@ class AcpRuntime {
       },
     );
     activePrompt.settled = settled;
-    this.activePrompt = activePrompt;
     void settled.finally(() => {
       if (this.activePrompt?.turnId === turnId) this.activePrompt = null;
     });
   }
 
+  // A process swap replaces the agent process of a persisted session with a fresh one that resumes
+  // the same session, so the agent reads the newest sign-in. It runs only while the agent has
+  // stopped, and it changes nothing Paseo shows: the replacement's updates are dropped until it
+  // is adopted, and the config it resets is re-applied before that.
+
+  private canSwapProcess(): boolean {
+    return (
+      this.options.options.acpOptions?.processRefresh !== undefined &&
+      this.transport.child !== null &&
+      this.canReopen &&
+      this.openInput !== null &&
+      !this.closing &&
+      !this.processFailed &&
+      !this.activeRetirement
+    );
+  }
+
+  /** Tool calls, permission requests or compactions that a new process would end. */
+  private hasOpenAgentWork(): boolean {
+    return (
+      this.rawOpenToolIds.size > 0 ||
+      this.permissions.size > 0 ||
+      this.pendingCompactions.size > 0 ||
+      this.hasQualifyingOpenTools()
+    );
+  }
+
+  /** The change time of a sign-in that is newer than the running process, or null. */
+  private async newerSignIn(): Promise<number | null> {
+    const refresh = this.options.options.acpOptions?.processRefresh;
+    if (!refresh) return null;
+    let stamp: number | null;
+    try {
+      stamp = await refresh.signInChangedAt({ env: this.transport.env });
+    } catch {
+      return null;
+    }
+    if (stamp === null || !Number.isFinite(stamp)) return null;
+    if (stamp <= this.transport.startedAt || stamp === this.lastFailedSwapStamp) return null;
+    return stamp;
+  }
+
+  /** Swaps the process when a newer sign-in is on disk and the agent has nothing running. */
+  private async swapIfSignInNewer(active: ActivePrompt): Promise<boolean> {
+    if (!this.canSwapProcess() || active.cancelling || this.hasOpenAgentWork()) return false;
+    const stamp = await this.newerSignIn();
+    if (stamp === null) return false;
+    if (!this.canSwapProcess() || active.cancelling || this.hasOpenAgentWork()) return false;
+    return this.swapProcess(stamp);
+  }
+
+  /** Resolves true when the session now runs on a new process, false when the old one stays. */
+  private swapProcess(stamp: number): Promise<boolean> {
+    if (this.swapInFlight) return this.swapInFlight;
+    const swap = this.runSwap(stamp).finally(() => {
+      if (this.swapInFlight === swap) this.swapInFlight = null;
+    });
+    this.swapInFlight = swap;
+    return swap;
+  }
+
+  private abortSwap(): void {
+    this.swapAbort?.abort();
+    if (this.candidate) void this.stopCandidate(this.candidate);
+  }
+
+  private stopCandidate(candidate: AcpTransport): Promise<void> {
+    candidate.state = "retired";
+    candidate.stopping ??= this.stopTransport(candidate).catch(() => undefined);
+    return candidate.stopping;
+  }
+
+  private async connectCandidate(signal: AbortSignal): Promise<AcpTransport> {
+    const hooks: StreamHooks = { partialWireRead: () => undefined, streamLimit: () => undefined };
+    const opened = await openStream(this.options, hooks);
+    const candidate = this.createTransport(opened, hooks, "candidate");
+    this.candidate = candidate;
+    if (signal.aborted || this.closing || this.processFailed) {
+      await this.stopCandidate(candidate);
+      throw new Error("ACP process swap was stopped");
+    }
+    await this.initializeTransport(candidate, opened.spawnFailure);
+    return candidate;
+  }
+
+  private async resumeOn(
+    candidate: AcpTransport,
+    open: OpenInput,
+  ): Promise<Pick<NewSessionResponse, "modes" | "configOptions">> {
+    const { meta } = this.prepareSessionOpen(
+      open.persistence,
+      open.systemPrompt,
+      candidate.agentCapabilities,
+    );
+    const params = {
+      sessionId: this.nativeSessionId,
+      cwd: open.cwd,
+      mcpServers: open.mcpServers,
+      ...(meta ? { _meta: meta } : {}),
+    };
+    if (candidate.agentCapabilities.sessionCapabilities?.resume) {
+      return this.call(candidate.connection.resumeSession(params), candidate);
+    }
+    // The agent replays the history after it loads; the candidate drops it, but it must finish
+    // before the candidate is adopted or the late rows would look like live output.
+    const response = await this.call(candidate.connection.loadSession(params), candidate);
+    const quietMs = this.options.options.acpOptions?.loadReplayQuietPeriodMs ?? 200;
+    candidate.lastUpdateAt = performance.now();
+    for (;;) {
+      const lastUpdateAt = candidate.lastUpdateAt;
+      const remaining = lastUpdateAt + quietMs - performance.now();
+      // Timers run before pipe reads, so a quiet period ends only after one read pass finds nothing.
+      await new Promise<void>((resolve) => {
+        if (remaining > 0) setTimeout(resolve, remaining);
+        else setImmediate(resolve);
+      });
+      await this.notificationLane;
+      if (remaining <= 0 && candidate.lastUpdateAt === lastUpdateAt) break;
+    }
+    return response;
+  }
+
+  /** The model, thinking option and mode as Paseo shows them, before the swap resets them. */
+  private effectiveConfig(): { model?: string; thinking?: string; mode?: string } {
+    const state = toProviderConfigState(this.modes, this.configOptions);
+    const autoAcceptMode = this.options.options.acpOptions?.autoAcceptMode;
+    return {
+      model: state.model,
+      thinking: state.thinkingOption,
+      mode: this.autoAccept && autoAcceptMode ? autoAcceptMode.mode.id : state.mode,
+    };
+  }
+
+  /** Applies the config to the replacement, which starts from the agent's defaults. */
+  private async reapplyConfig(want: {
+    model?: string;
+    thinking?: string;
+    mode?: string;
+  }): Promise<void> {
+    const autoAcceptMode = this.options.options.acpOptions?.autoAcceptMode;
+    if (want.model !== undefined && selectedValue(modelOption(this.configOptions)) !== want.model) {
+      await this.applyConfigChange({ target: "model", value: want.model });
+    }
+    const thinking = this.configOptions.find((option) => option.category === "thought_level");
+    if (want.thinking !== undefined && selectedValue(thinking) !== want.thinking) {
+      await this.applyConfigChange({ target: "thinking", value: want.thinking });
+    }
+    if (want.mode !== undefined) {
+      const unattended = autoAcceptMode !== undefined && want.mode === autoAcceptMode.mode.id;
+      if (unattended || this.nativeModeId() !== want.mode) {
+        await this.applyConfigChange({ target: "mode", value: want.mode });
+      }
+    }
+  }
+
+  private async runSwap(stamp: number): Promise<boolean> {
+    const open = this.openInput;
+    if (!open) return false;
+    const abort = new AbortController();
+    this.swapAbort = abort;
+    const previous = this.transport;
+    // Each step that waits on the new process is bounded like the agent's own startup.
+    const stepTimeoutMs =
+      this.options.options.acpOptions?.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
+    // The replaced process failing mid-swap ends the session; the candidate is never adopted.
+    const stopped = () => abort.signal.aborted || this.closing || this.processFailed;
+    let candidate: AcpTransport | null = null;
+    let snapshot: {
+      modes: NewSessionResponse["modes"];
+      configOptions: SessionConfigOption[];
+      autoAccept: boolean;
+    } | null = null;
+    let committed = false;
+    try {
+      await this.configureInFlight?.catch(() => undefined);
+      if (stopped()) return false;
+      candidate = await withTimeout(
+        this.connectCandidate(abort.signal),
+        stepTimeoutMs,
+        "ACP process swap did not start the new process",
+      );
+      if (stopped()) return false;
+      const response = await withTimeout(
+        this.resumeOn(candidate, open),
+        stepTimeoutMs,
+        "ACP process swap did not resume the session",
+      );
+      if (stopped()) return false;
+      const want = this.effectiveConfig();
+      snapshot = {
+        modes: this.modes,
+        configOptions: this.configOptions,
+        autoAccept: this.autoAccept,
+      };
+      // The config helpers act on the runtime's own state, so the candidate stands in for it while
+      // they run. The replaced process stays silent, and the state is restored if the swap fails.
+      this.swapReapplying = true;
+      this.transport = candidate;
+      this.modes = response.modes ?? null;
+      this.configOptions = response.configOptions ?? [];
+      this.autoAccept = false;
+      await withTimeout(
+        this.reapplyConfig(want),
+        stepTimeoutMs,
+        "ACP process swap did not restore the session config",
+      );
+      await this.drainNotifications();
+      if (stopped()) return false;
+      candidate.state = "active";
+      previous.state = "retired";
+      this.candidate = null;
+      this.agentCapabilities = candidate.agentCapabilities;
+      this.rawOpenToolIds.clear();
+      committed = true;
+    } catch {
+      return false;
+    } finally {
+      this.swapReapplying = false;
+      if (this.swapAbort === abort) this.swapAbort = null;
+      if (!committed) {
+        if (snapshot) {
+          this.transport = previous;
+          this.modes = snapshot.modes;
+          this.configOptions = snapshot.configOptions;
+          this.autoAccept = snapshot.autoAccept;
+        }
+        // A start that timed out has no `candidate` yet but may have registered one.
+        const leftover = candidate ?? this.candidate;
+        if (leftover) await this.stopCandidate(leftover);
+        this.candidate = null;
+        // A stop or close says nothing about the sign-in; a failure waits for a newer one.
+        if (!stopped()) this.lastFailedSwapStamp = stamp;
+      }
+    }
+    // The replaced process has nothing left to do; a slow exit is not a failed swap.
+    await this.stopTransport(previous).catch(() => undefined);
+    return true;
+  }
+
+  private async settlePromptResponse(
+    active: ActivePrompt,
+    response: PromptResponse,
+  ): Promise<void> {
+    const turnId = active.turnId;
+    await this.drainNotifications();
+    active.wirePromptsInFlight -= 1;
+    if (active.retired) return undefined;
+    const state = response.stopReason === "cancelled" ? "canceled" : "completed";
+    // A failure that continues is not reported: only the continuation's reply counts its usage.
+    if (
+      state === "completed" &&
+      response.stopReason === "end_turn" &&
+      this.options.options.acpOptions?.processRefresh?.recoverTurn &&
+      (await this.continueAfterFailure(active))
+    ) {
+      return undefined;
+    }
+    if (response.usage) this.recordTurnUsage(turnId, response.usage);
+    if (state === "completed") {
+      const turnFailure = this.evaluateTurnEnd(active, response.stopReason);
+      if (turnFailure) {
+        this.finishPromptTurn(turnId, "failed", turnFailure.error);
+        return undefined;
+      }
+    }
+    if (response.stopReason === "end_turn" && this.shouldDeferTurn(active)) {
+      await this.settleDeferredPrompt(active);
+      return undefined;
+    }
+    this.finishPromptTurn(turnId, state);
+    return undefined;
+  }
+
+  /**
+   * A turn that ended on an expired sign-in continues in the same turn: the failure text is held
+   * back, the process is swapped when a newer sign-in is on disk, and a hidden prompt asks the
+   * agent to go on. Returns whether the turn was handled; false leaves it to end as it would.
+   */
+  private async continueAfterFailure(active: ActivePrompt): Promise<boolean> {
+    const recover = this.options.options.acpOptions?.processRefresh?.recoverTurn;
+    const held = active.heldFailure;
+    if (!recover || !held || recover.match(held.text) !== "complete") return false;
+    if (
+      active.recovered ||
+      active.cancelling ||
+      active.deferred ||
+      this.closing ||
+      this.processFailed ||
+      this.activeRetirement
+    ) {
+      return false;
+    }
+    active.recovering = true;
+    let switched: boolean;
+    try {
+      switched = await this.swapIfSignInNewer(active);
+    } finally {
+      active.recovering = false;
+    }
+    if (active.cancelling || this.closing) {
+      // Stop during the swap: the turn ends as canceled and the failure is never shown.
+      active.heldFailure = null;
+      // A retirement has already ended the turn as canceled.
+      if (!active.retired) this.finishPromptTurn(active.turnId, "canceled");
+      return true;
+    }
+    if (!switched) return false;
+    active.heldFailure = null;
+    active.recovered = true;
+    // Like a steer, the continuation is a new wire prompt inside the same turn.
+    this.fallbackChunkIds.clear();
+    this.replayWindow = null;
+    active.lastPromptResponseWireSeq = null;
+    active.lastAssistantMessage = undefined;
+    active.replyState = "idle";
+    active.crossedEndTurn = false;
+    active.wirePromptsInFlight += 1;
+    let next: PromptResponse;
+    try {
+      next = await this.call(
+        this.connection.prompt({
+          sessionId: this.nativeSessionId,
+          prompt: [{ type: "text", text: recover.continuationText }],
+        }),
+      );
+    } catch (error) {
+      await this.drainNotifications();
+      active.wirePromptsInFlight -= 1;
+      if (!active.retired) {
+        this.finishPromptTurn(active.turnId, "failed", { message: describeError(error) });
+      }
+      return true;
+    }
+    await this.settlePromptResponse(active, next);
+    return true;
+  }
+
+  /**
+   * Holds assistant text that may be a recoverable failure frame, out of the timeline, until the
+   * frame is complete or turns out to be something else. Returns whether the chunk is held.
+   */
+  private holdFailureChunk(update: AgentMessageChunk, wireSeq: number): boolean {
+    const recover = this.options.options.acpOptions?.processRefresh?.recoverTurn;
+    const active = this.activePrompt;
+    if (
+      !recover ||
+      !active ||
+      this.replayWindow !== null ||
+      active.deferred ||
+      active.recovered ||
+      active.cancelling ||
+      update.content.type !== "text"
+    ) {
+      this.flushHeldFailure();
+      return false;
+    }
+    const held = active.heldFailure;
+    if (!held && continuesLine(active.lastAssistantMessage, update.content.text)) return false;
+    const text = (held?.text ?? "") + update.content.text;
+    if (recover.match(text) !== null) {
+      active.heldFailure = { text, chunks: [...(held?.chunks ?? []), { update, wireSeq }] };
+      return true;
+    }
+    if (!held) return false;
+    // Text that follows a held frame ends it; the chunk may itself start another frame.
+    this.flushHeldFailure();
+    if (continuesLine(active.lastAssistantMessage, update.content.text)) return false;
+    if (recover.match(update.content.text) === null) return false;
+    active.heldFailure = {
+      text: update.content.text,
+      chunks: [{ update, wireSeq }],
+    };
+    return true;
+  }
+
+  /** Holds a chunk that may start a recoverable failure; any other update first shows held text. */
+  private holdsUpdate(update: SessionUpdate, wireSeq: number): boolean {
+    if (!this.options.options.acpOptions?.processRefresh?.recoverTurn) return false;
+    if (update.sessionUpdate === "agent_message_chunk")
+      return this.holdFailureChunk(update, wireSeq);
+    this.flushHeldFailure();
+    return false;
+  }
+
+  /** Shows held text as the agent sent it. */
+  private flushHeldFailure(active: ActivePrompt | null = this.activePrompt): void {
+    const held = active?.heldFailure;
+    if (!active || !held) return;
+    active.heldFailure = null;
+    for (const chunk of held.chunks) this.reduceUpdate(chunk.update, chunk.wireSeq, true);
+  }
+
+  /**
+   * Leaves out of a replayed history the failure frame and hidden continuation prompt of a turn
+   * that continued, only when they come as a pair. Returns whether the update is consumed.
+   */
+  private filterReplayedRecovery(update: SessionUpdate, wireSeq: number): boolean {
+    const recover = this.options.options.acpOptions?.processRefresh?.recoverTurn;
+    if (!recover) return false;
+    const hold = this.replayHold;
+    if (hold) {
+      if (update.sessionUpdate === "user_message_chunk" && update.content.type === "text") {
+        const text = hold.userText + update.content.text;
+        if (recover.continuationText.startsWith(text)) {
+          hold.userText = text;
+          hold.userChunks.push(update);
+          if (text === recover.continuationText) this.replayHold = null;
+          return true;
+        }
+      }
+      this.flushReplayHold();
+    }
+    if (update.sessionUpdate !== "agent_message_chunk" || update.content.type !== "text") {
+      return false;
+    }
+    const text = update.content.text;
+    const start = recover.trailingFrameStart(text);
+    if (start === null) return false;
+    if (start > 0) {
+      this.reduceUpdate(
+        { ...update, content: { ...update.content, text: text.slice(0, start) } },
+        wireSeq,
+      );
+    }
+    this.replayHold = {
+      frame: {
+        update: { ...update, content: { ...update.content, text: text.slice(start) } },
+        wireSeq,
+      },
+      userText: "",
+      userChunks: [],
+    };
+    return true;
+  }
+
+  private flushReplayHold(): void {
+    const hold = this.replayHold;
+    if (!hold) return;
+    this.replayHold = null;
+    this.reduceUpdate(hold.frame.update, hold.frame.wireSeq, true);
+    for (const chunk of hold.userChunks) this.reduceUserMessageChunk(chunk);
+  }
+
+  /**
+   * Runs after the turn is admitted, so a Stop during the swap reaches the turn: the swap ends and
+   * the turn ends as canceled. A swap that does not switch lets the prompt go to the old process.
+   */
+  private async sendAfterProcessRefresh(
+    active: ActivePrompt,
+    send: () => Promise<PromptResponse>,
+  ): Promise<PromptResponse> {
+    try {
+      await this.swapIfSignInNewer(active);
+    } catch {
+      // A failed swap never fails the prompt.
+    }
+    if (active.cancelling) return { stopReason: "cancelled" };
+    if (this.closing) throw new Error("ACP session is closed");
+    return send();
+  }
+
   async interrupt(): Promise<InterruptResult> {
+    // A held failure frame stays held while a swap runs: the turn ends as canceled without it.
+    if (!this.swapInFlight && !this.activePrompt?.recovering) this.flushHeldFailure();
+    this.abortSwap();
     if (this.activeRetirement) return this.activeRetirement;
     if (this.activeInterrupt) return this.activeInterrupt;
     if (this.pendingRetirement) {
@@ -1207,7 +1835,7 @@ class AcpRuntime {
         child.once("close", done);
       });
     }
-    return this.whenConnectorClosed();
+    return this.transport.whenConnectorClosed();
   }
 
   private async closeAndRetire(
@@ -1393,6 +2021,21 @@ class AcpRuntime {
   async configure(
     changes: Extract<ProviderInput, { type: "session.configure" }>["changes"],
   ): Promise<void> {
+    if (!this.options.options.acpOptions?.processRefresh) return this.configureNow(changes);
+    // A swap in progress finishes first, and a swap waits for a change already under way.
+    if (this.swapInFlight) await this.swapInFlight;
+    const run = this.configureNow(changes);
+    this.configureInFlight = run;
+    try {
+      await run;
+    } finally {
+      if (this.configureInFlight === run) this.configureInFlight = null;
+    }
+  }
+
+  private async configureNow(
+    changes: Extract<ProviderInput, { type: "session.configure" }>["changes"],
+  ): Promise<void> {
     const autoAcceptMode = this.options.options.acpOptions?.autoAcceptMode;
     if (
       autoAcceptMode &&
@@ -1484,6 +2127,10 @@ class AcpRuntime {
     killGraceMs?: number;
   }): Promise<void> {
     try {
+      // The swap notices the close after each step and removes what it prepared; once it has
+      // finished, the session's process is the one to stop.
+      this.abortSwap();
+      await this.swapInFlight?.catch(() => undefined);
       await this.stopProcess(options);
     } finally {
       await this.options.launchCleanup?.();
@@ -1496,9 +2143,17 @@ class AcpRuntime {
     killGraceMs?: number;
   }): Promise<void> {
     this.settlePendingWork();
-    await this.closeConnector(options);
-    const child = this.child;
-    if (!child || this.processFailed) return;
+    await this.stopTransport(this.transport, options);
+  }
+
+  /** Ends one transport's process. It leaves the session's pending work and launch cleanup alone. */
+  private async stopTransport(
+    transport: AcpTransport,
+    options?: { force?: boolean; timeoutMs?: number; killGraceMs?: number },
+  ): Promise<void> {
+    await transport.closeConnector(options);
+    const child = transport.child;
+    if (!child || transport.failed || (transport.state === "active" && this.processFailed)) return;
     if (child.exitCode !== null || child.signalCode !== null) {
       destroyChildStreams(child);
       return;
@@ -1706,6 +2361,11 @@ class AcpRuntime {
     for (const transformer of this.transformers) {
       config = transformer.config?.(config, context) ?? config;
     }
+    const snapshot = this.options.options.acpOptions?.processRefresh
+      ? JSON.stringify(config)
+      : null;
+    if (snapshot !== null && snapshot === this.lastEmittedConfig) return;
+    this.lastEmittedConfig = snapshot;
     this.emit({
       type: "session.config",
       sessionId: this.options.boundarySessionId,
@@ -1842,14 +2502,15 @@ class AcpRuntime {
     });
   }
 
-  private observeWireMessage(message: unknown): void {
+  private observeWireMessage(transport: AcpTransport, message: unknown): void {
     if (typeof message !== "object" || message === null) return;
     const record = message as Record<string, unknown>;
     if (record.method === "session/update") {
-      this.sessionUpdateWireSeqs.push(++this.incomingWireSeq);
+      transport.wireSeqs.push(++this.incomingWireSeq);
       return;
     }
     if (
+      transport.state === "active" &&
       !("method" in record) &&
       "id" in record &&
       typeof record.result === "object" &&
@@ -1866,6 +2527,19 @@ class AcpRuntime {
     return active.lastPromptResponseWireSeq !== null && wireSeq > active.lastPromptResponseWireSeq;
   }
 
+  private sessionUpdateFrom(
+    transport: AcpTransport,
+    notification: SessionNotification,
+    wireSeq: number,
+  ): void {
+    transport.lastUpdateAt = performance.now();
+    // A replacement process still being prepared, and the process it replaces, never reach the
+    // session's state; the replaced process stays silent while the session's config is re-applied.
+    if (transport.state !== "active") return;
+    if (this.swapReapplying && transport !== this.transport) return;
+    this.sessionUpdate(notification, wireSeq);
+  }
+
   private sessionUpdate(notification: SessionNotification, wireSeq: number): void {
     if (notification.sessionId !== this.nativeSessionId) return;
     if (this.replayWindow && isReplayHistoryUpdate(notification.update)) {
@@ -1879,6 +2553,12 @@ class AcpRuntime {
     }
     if (
       this.replayWindow === "replay" &&
+      this.filterReplayedRecovery(notification.update, wireSeq)
+    ) {
+      return;
+    }
+    if (
+      this.replayWindow === "replay" &&
       notification.update.sessionUpdate === "user_message_chunk"
     ) {
       this.reduceUserMessageChunk(notification.update);
@@ -1887,7 +2567,8 @@ class AcpRuntime {
     this.reduceUpdate(notification.update, wireSeq);
   }
 
-  private reduceUpdate(update: SessionUpdate, wireSeq: number): void {
+  private reduceUpdate(update: SessionUpdate, wireSeq: number, showHeld = false): void {
+    if (!showHeld && this.holdsUpdate(update, wireSeq)) return;
     if (
       update.sessionUpdate === "agent_message_chunk" ||
       update.sessionUpdate === "agent_thought_chunk" ||
@@ -1979,6 +2660,16 @@ class AcpRuntime {
     return id;
   }
 
+  /** A replacement process announces its commands again; identical ones are not news. */
+  private emitCommands(commands: ProviderCommand[]): void {
+    const snapshot = this.options.options.acpOptions?.processRefresh
+      ? JSON.stringify(commands)
+      : null;
+    if (snapshot !== null && snapshot === this.lastEmittedCommands) return;
+    this.lastEmittedCommands = snapshot;
+    this.emit({ type: "session.commands", sessionId: this.options.boundarySessionId, commands });
+  }
+
   private reduceStateUpdate(update: SessionUpdate, wireSeq: number): void {
     if (update.sessionUpdate === "plan") {
       this.emit({
@@ -2010,7 +2701,7 @@ class AcpRuntime {
         }
         return entry;
       });
-      this.emit({ type: "session.commands", sessionId: this.options.boundarySessionId, commands });
+      this.emitCommands(commands);
       this.receivedInitialCommands = true;
       this.commandWaiter?.();
       return;
@@ -2122,10 +2813,49 @@ class AcpRuntime {
     return { source, presentation };
   }
 
+  /** Follows the agent's own tool call lifecycle, before any filter that hides a call from Paseo. */
+  private trackRawToolCall(
+    update: Extract<SessionUpdate, { sessionUpdate: "tool_call" | "tool_call_update" }>,
+  ): void {
+    const status = update.status ?? (update.sessionUpdate === "tool_call" ? "pending" : undefined);
+    const open = this.rawOpenToolIds.get(update.toolCallId) ?? 0;
+    if (status === "completed" || status === "failed") {
+      if (open > 1) this.rawOpenToolIds.set(update.toolCallId, open - 1);
+      else this.rawOpenToolIds.delete(update.toolCallId);
+    } else if (update.sessionUpdate === "tool_call" && status !== undefined) {
+      // Only a new call opens one; its later updates move it between open statuses.
+      this.rawOpenToolIds.set(update.toolCallId, open + 1);
+    }
+  }
+
+  /**
+   * At a turn's end, drops the open tool calls that belonged to the turn. A background command or
+   * recurring schedule goes on running, and so does a qualifying tool the turn left open.
+   */
+  private clearTurnScopedToolCalls(preserveQualifying: boolean): void {
+    const defers = this.options.options.acpOptions?.deferTurnOnRunningTools !== undefined;
+    for (const id of this.rawOpenToolIds.keys()) {
+      const snapshot = this.toolCalls.get(id)?.presentation;
+      if (snapshot && defers && !this.toolKeepsTurnOpen(snapshot)) continue;
+      if (
+        preserveQualifying &&
+        snapshot &&
+        this.liveOpenToolIds.has(id) &&
+        this.toolKeepsTurnOpen(snapshot)
+      ) {
+        continue;
+      }
+      this.rawOpenToolIds.delete(id);
+    }
+  }
+
   private reduceToolCall(
     update: Extract<SessionUpdate, { sessionUpdate: "tool_call" | "tool_call_update" }>,
     wireSeq: number,
   ): void {
+    if (this.options.options.acpOptions?.processRefresh && this.replayWindow === null) {
+      this.trackRawToolCall(update);
+    }
     if (
       update.sessionUpdate === "tool_call_update" &&
       this.canceledToolCallIds.has(update.toolCallId)
@@ -2206,21 +2936,24 @@ class AcpRuntime {
     }
   }
 
-  private call<Value>(operation: Promise<Value>): Promise<Value> {
-    if (this.connection.signal.aborted) {
-      return Promise.reject(this.transportClosedError("ACP transport is closed"));
+  private call<Value>(
+    operation: Promise<Value>,
+    transport: AcpTransport = this.transport,
+  ): Promise<Value> {
+    if (transport.connection.signal.aborted) {
+      return Promise.reject(this.transportClosedError("ACP transport is closed", transport));
     }
     return Promise.race([
       operation,
-      this.connection.closed.then(() => {
-        throw this.transportClosedError("ACP transport closed unexpectedly");
+      transport.connection.closed.then(() => {
+        throw this.transportClosedError("ACP transport closed unexpectedly", transport);
       }),
     ]);
   }
 
-  private transportClosedError(fallback: string): Error {
+  private transportClosedError(fallback: string, transport: AcpTransport = this.transport): Error {
     if (this.streamFailure) return this.streamFailure;
-    const reason = this.connection.signal.reason;
+    const reason = transport.connection.signal.reason;
     return reason instanceof ProviderStreamLimitError ? reason : new Error(fallback);
   }
 
@@ -2285,6 +3018,10 @@ class AcpRuntime {
   }
 
   private settlePendingWork(failureMessage?: string): void {
+    // A failure held for a recovery stays held: the recovery ends the turn without showing it.
+    if (!this.swapInFlight && !this.activePrompt?.recovering) this.flushHeldFailure();
+    // The replaced process is gone, so a swap in flight stops now rather than at its next step.
+    if (failureMessage !== undefined) this.abortSwap();
     this.cancelPendingPermissions();
     if (this.activePrompt?.deferred) {
       this.finishDeferredTurn(
@@ -2302,8 +3039,12 @@ class AcpRuntime {
     error?: ProviderError,
     options?: { preserveQualifyingOpenTools?: boolean; suppressTrailingToolEcho?: boolean },
   ): void {
+    this.flushHeldFailure();
     this.fallbackChunkIds.clear();
     this.terminalizeTransientItems(state, options);
+    if (this.options.options.acpOptions?.processRefresh) {
+      this.clearTurnScopedToolCalls(options?.preserveQualifyingOpenTools === true);
+    }
     this.finishTurnPermissions(turnId);
     if (state === "failed") {
       this.emit({
@@ -2620,6 +3361,7 @@ class AcpRuntime {
     active: ActivePrompt,
     stopReason: string,
   ): { state: "failed"; error: ProviderError } | null {
+    this.flushHeldFailure(active);
     const context: AcpTurnEndContext = {
       sessionId: this.options.boundarySessionId,
       stopReason,
@@ -2992,6 +3734,13 @@ function toProviderCatalog(
     defaultMode: state.mode,
     defaultThinkingOption: state.thinkingOption,
   };
+}
+
+/** A failure frame starts its own line: text that continues a line, like a quote, stays a reply. */
+function continuesLine(previous: string | undefined, text: string): boolean {
+  return (
+    !text.startsWith("\n") && previous !== undefined && previous !== "" && !previous.endsWith("\n")
+  );
 }
 
 function toProviderSetting(option: SessionConfigOption): ProviderSetting {

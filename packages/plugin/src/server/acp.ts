@@ -105,6 +105,36 @@ export interface AcpOptions {
     /** Predicate deciding whether an open tool call keeps the turn open. Defaults to all running tools. */
     keepsTurnOpen?: (toolCall: AcpToolCallSnapshot) => boolean;
   };
+  /**
+   * For an agent that reads its sign-in once at start: replaces a persisted session's process in
+   * place, with the same session, when a newer sign-in is on disk. The swap runs only while the
+   * agent has stopped, and shows no change to Paseo. Sessions without persistence, and connectors,
+   * are never swapped.
+   */
+  processRefresh?: {
+    /**
+     * Epoch milliseconds when the sign-in the agent would load last changed, or null when there is
+     * none. `env` is the environment the agent process runs with. Read metadata only.
+     */
+    signInChangedAt(context: {
+      env: Readonly<Record<string, string | undefined>>;
+    }): Promise<number | null>;
+    /**
+     * Continues a turn that ended on an expired sign-in: holds back the failure text, swaps the
+     * process when a newer sign-in is on disk, and sends the continuation prompt in the same turn.
+     */
+    recoverTurn?: {
+      /**
+       * Classifies the assistant text streamed so far as a failure frame: "partial" while the frame
+       * may still grow, "complete" when it is a whole recoverable failure, null otherwise.
+       */
+      match(text: string): "partial" | "complete" | null;
+      /** Start of a complete recoverable failure frame that ends `text`, or null. */
+      trailingFrameStart(text: string): number | null;
+      /** Sent as a hidden prompt to continue the turn. */
+      continuationText: string;
+    };
+  };
   /** An unattended mode that approves ACP allow-once requests in the specified native mode. */
   autoAcceptMode?: {
     mode: Omit<ProviderMode, "isUnattended">;
