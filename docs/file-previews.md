@@ -1,6 +1,6 @@
 # File previews
 
-Built-in panels that show a workspace file as something other than source text. Each format gets one section; [Large text](#large-text) covers plain text files that are too big for the Source view. The Rich text, Notebook, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, PowerPoint, Excel, OpenDocument text, OpenDocument spreadsheet, OpenDocument presentation, EPUB, PDF, Font, Image, SQLite and Archive panels open binary files and have no Source.
+Built-in panels that show a workspace file as something other than source text. Each format gets one section; [Large text](#large-text) covers plain text files that are too big for the Source view. The Rich text, Notebook, Table and Mermaid panels are the text file panel with a Preview, so Source is one click away through the Preview | Source toggle. The Word, PowerPoint, Excel, OpenDocument text, OpenDocument spreadsheet, OpenDocument presentation, EPUB, PDF, Font, Image, Audio, Video, SQLite and Archive panels open binary files and have no Source.
 
 ## Preview workers
 
@@ -233,6 +233,38 @@ These eight extensions open in the Image panel (`builtin:image-by-extension`), t
 - **Failures.** Every failure view offers Download. A file that does not draw shows "Unable to load image", and the PNG panel shows it too (before, it stayed blank). A decode failure shows its own text, or "The preview engine could not be loaded" when the worker or the decoder file does not load, with Try again.
 - **HEIC decoder.** `heic-to` is LGPL-3.0 and ships as a separate file, `heic-to/heic-to.js`, copied from the package without a change. The worker imports it by URL at run time, so a user can replace it with another build that exports `heicTo` and `isHeic`. The daemon web UI build writes `.br` and `.gz` copies of it and the daemon serves the folder as immutable, so the replacement steps in `NOTICE` also delete those copies and clear the browser cache; keep them in step with the build. `NOTICE`, `LICENSE` and `COPYING.GPL-3.0` sit next to it (the sources are `preview/NOTICE.heic-to` and `preview/LICENSE.gpl-3.0`). HEIC uses the HEVC codec, which has patent holders; the project accepts that risk and says so in `NOTICE`. The app has no licence page.
 - **Limits.** An Android TIFF, and any format the platform cannot draw, shows the failure view. An older daemon reports a file with only ASCII bytes as text; it opens in this panel and shows the failure view, because it is not an image.
+
+## Audio (.mp3 .wav .ogg .oga .flac .aac .m4a .opus .aiff .weba)
+
+These ten extensions open in the Audio panel (`builtin:audio`). The panel's file kind is binary because the daemon reports these formats as binary before it samples their bytes.
+
+| Platform      | Result                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| Web, Electron | The browser's `<audio controls preload="metadata">` player                                  |
+| iOS, Android  | An `expo-audio` player with Play or Pause, back 15 s, forward 15 s and a `m:ss / m:ss` time |
+| GPUI          | "This audio format can't be played here" with Download, because GPUI has no audio backend   |
+
+- **Reads.** The panel asks for a URL of the file with no size cap. A new version of the file replaces the URL. On web and Electron the player copies the bytes into its own object URL, and a new version loads only once playback pauses, so a change on disk never cuts off what the user hears.
+- **Can it play.** On web and Electron the panel checks `canPlayType` before it loads anything: first the MIME type the file declares when it starts with `audio/`, then the MIME type of the extension. Chromium has no AIFF demuxer, so a `.aiff` file shows the unsupported view there. iOS and Android try every file, because the native player reports decode errors.
+- **Native player.** Back and forward move 15 seconds (`SEEK_SECONDS`) and stop at the start and the end. Play after the end starts again from 0:00. The audio mode is left as it is, because a mode change can break an active dictation.
+- **Pausing.** A hidden file tab stays mounted and pauses; it stays paused until the user presses play on the visible tab. On web a play that starts while the tab is hidden, such as from the browser's media controls, is paused at once. On iOS and Android an app that leaves the foreground also pauses, and a play that waits on a seek is dropped.
+- **Failures.** Every failure view offers Download. "This audio format can't be played here" has no Try again. "Unable to load audio" and a read failure offer Try again, which reads the file again and makes a new URL. A host that sent no bytes shows its own text that tells the user to update the host. On iOS and Android a file that is not loaded after 15 seconds (`AUDIO_FILE_LOAD_TIMEOUT_MS`) counts as failed, because Android does not report a decode error; a player state of error or failed counts at once.
+
+## Video (.avi .m4v .mkv .mov .mp4 .ogv .webm)
+
+These seven extensions open in the Video panel (`builtin:video`). The panel's file kind is binary because the daemon reports these formats as binary, whatever their bytes.
+
+| Platform      | Result                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------ |
+| Web, Electron | The browser's `<video controls playsInline preload="metadata">` player                           |
+| iOS, Android  | An `expo-video` player with the native controls, no Picture in Picture and no play in background |
+| GPUI          | "Video preview is not available in the GPUI build yet." This text is not translated              |
+
+- **Reads.** The whole file is read before playback, and the panel sets no size cap: the upstream preview this ports has no read cap for media. On web and Electron the player copies the bytes into its own object URL, and a new version of the file loads once playback pauses.
+- **Can it play.** There is no check before the load. The platform player tries the file, and when it fails the panel shows "This video can't be played on this device". Whether a codec plays depends on the browser or the device, not on the extension.
+- **First frame.** On web and Electron, when the metadata loads, the player seeks to 0 so that WebKit draws the first frame under `preload="metadata"`. It skips the seek when the video autoplays, has played, is seeking, already has frame data, or the URL has a `t` fragment.
+- **Pausing.** A hidden file tab pauses, and so does an inactive app. A backgrounded app pauses unless the video is fullscreen, because Android reports its fullscreen activity as background; on web the app counts as backgrounded while `document.hidden`. Playback that starts while one of these holds is stopped, except in fullscreen. Nothing resumes by itself.
+- **Failures.** Every failure view offers Download and Try again, which reads the file again and makes a new URL. A read failure shows "Failed to load the file", or the host's own text that tells the user to update the host when it sent no bytes.
 
 ## SQLite (.sqlite, .sqlite3, .db)
 
