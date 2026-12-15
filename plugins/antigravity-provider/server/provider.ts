@@ -40,7 +40,7 @@ const standaloneExecutorError =
 const TOKEN_EXPIRED = "oauth2: token expired and refresh token is not set";
 const failureFrameHead = "⚠ agent executor error: ";
 const trailingTokenFailureFrame = new RegExp(
-  `\\n?⚠ agent executor error: [^\\r\\n]*${TOKEN_EXPIRED}\\n$`,
+  `(?:^|\\n)⚠ agent executor error: [^\\r\\n]*${TOKEN_EXPIRED}\\n$`,
 );
 const CONTINUATION_PROMPT =
   "Continue the task from where you stopped. Do not redo steps that are already done.";

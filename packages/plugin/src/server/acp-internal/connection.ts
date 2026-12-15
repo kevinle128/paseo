@@ -633,6 +633,8 @@ interface ActivePrompt {
   heldFailure: HeldFailure | null;
   /** Set once the turn continued after a failure, so it never continues twice. */
   recovered: boolean;
+  /** Set while the turn checks for a newer sign-in after a failure, so a Stop keeps it held. */
+  recovering: boolean;
 }
 
 type AgentMessageChunk = Extract<SessionUpdate, { sessionUpdate: "agent_message_chunk" }>;
@@ -1242,6 +1244,7 @@ class AcpRuntime {
       deferred: null,
       heldFailure: null,
       recovered: false,
+      recovering: false,
     };
     // The SDK dispatches notifications without awaiting them, so the prompt response can resolve
     // while earlier session updates are still queued. Apply them before the turn ends.
@@ -1376,11 +1379,16 @@ class AcpRuntime {
     const quietMs = this.options.options.acpOptions?.loadReplayQuietPeriodMs ?? 200;
     candidate.lastUpdateAt = performance.now();
     for (;;) {
-      const remaining = candidate.lastUpdateAt + quietMs - performance.now();
-      if (remaining <= 0) break;
-      await new Promise<void>((resolve) => setTimeout(resolve, remaining));
+      const lastUpdateAt = candidate.lastUpdateAt;
+      const remaining = lastUpdateAt + quietMs - performance.now();
+      // Timers run before pipe reads, so a quiet period ends only after one read pass finds nothing.
+      await new Promise<void>((resolve) => {
+        if (remaining > 0) setTimeout(resolve, remaining);
+        else setImmediate(resolve);
+      });
+      await this.notificationLane;
+      if (remaining <= 0 && candidate.lastUpdateAt === lastUpdateAt) break;
     }
-    await this.notificationLane;
     return response;
   }
 
@@ -1426,7 +1434,8 @@ class AcpRuntime {
     // Each step that waits on the new process is bounded like the agent's own startup.
     const stepTimeoutMs =
       this.options.options.acpOptions?.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
-    const stopped = () => abort.signal.aborted || this.closing;
+    // The replaced process failing mid-swap ends the session; the candidate is never adopted.
+    const stopped = () => abort.signal.aborted || this.closing || this.processFailed;
     let candidate: AcpTransport | null = null;
     let snapshot: {
       modes: NewSessionResponse["modes"];
@@ -1553,8 +1562,14 @@ class AcpRuntime {
     ) {
       return false;
     }
-    const switched = await this.swapIfSignInNewer(active);
-    if ((active.cancelling || this.closing) && active.heldFailure) {
+    active.recovering = true;
+    let switched: boolean;
+    try {
+      switched = await this.swapIfSignInNewer(active);
+    } finally {
+      active.recovering = false;
+    }
+    if (active.cancelling || this.closing) {
       // Stop during the swap: the turn ends as canceled and the failure is never shown.
       active.heldFailure = null;
       this.finishPromptTurn(active.turnId, "canceled");
@@ -1611,6 +1626,7 @@ class AcpRuntime {
       return false;
     }
     const held = active.heldFailure;
+    if (!held && continuesLine(active.lastAssistantMessage, update.content.text)) return false;
     const text = (held?.text ?? "") + update.content.text;
     if (recover.match(text) !== null) {
       active.heldFailure = { text, chunks: [...(held?.chunks ?? []), { update, wireSeq }] };
@@ -1715,7 +1731,7 @@ class AcpRuntime {
 
   async interrupt(): Promise<InterruptResult> {
     // A held failure frame stays held while a swap runs: the turn ends as canceled without it.
-    if (!this.swapInFlight) this.flushHeldFailure();
+    if (!this.swapInFlight && !this.activePrompt?.recovering) this.flushHeldFailure();
     this.abortSwap();
     if (this.activeRetirement) return this.activeRetirement;
     if (this.activeInterrupt) return this.activeInterrupt;
@@ -3713,6 +3729,13 @@ function toProviderCatalog(
     defaultMode: state.mode,
     defaultThinkingOption: state.thinkingOption,
   };
+}
+
+/** A failure frame starts its own line: text that continues a line, like a quote, stays a reply. */
+function continuesLine(previous: string | undefined, text: string): boolean {
+  return (
+    !text.startsWith("\n") && previous !== undefined && previous !== "" && !previous.endsWith("\n")
+  );
 }
 
 function toProviderSetting(option: SessionConfigOption): ProviderSetting {

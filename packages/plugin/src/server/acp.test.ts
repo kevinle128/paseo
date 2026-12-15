@@ -10628,10 +10628,6 @@ async function swapSession(
   return { connection, events, directory, readLog, touchToken, prompt, replies, flag, hasLogged };
 }
 
-function isSigterm(pid: number): (entry: LogEntry) => boolean {
-  return (entry) => entry.pid === pid && entry.event === "sigterm";
-}
-
 function isWorkPrompt(entry: LogEntry): boolean {
   return entry.method === "session/prompt" && JSON.stringify(entry.params).includes("do the work");
 }
@@ -10672,7 +10668,8 @@ describe("processRefresh", () => {
       expect(resume.params).toMatchObject({ sessionId: "native-1", cwd: process.cwd() });
       expect(session.replies()).toEqual([sessionPid, resume.pid]);
       // The replaced process ends without a prompt after the resume.
-      expect(log.some((entry) => entry.pid === sessionPid && entry.event === "sigterm")).toBe(true);
+      // Windows stops processes with taskkill /F, which runs no SIGTERM handler.
+      await expect.poll(() => isRunning(sessionPid)).toBe(false);
       const afterResume = log.slice(log.indexOf(resume));
       expect(
         afterResume.some((entry) => entry.pid === sessionPid && entry.method === "session/prompt"),
@@ -10789,9 +10786,7 @@ describe("processRefresh", () => {
         session.events.some((event) => event.type === "session.turn" && event.state === "failed"),
       ).toBe(false);
       const failedCandidate = log.find((entry) => entry.method === "session/resume")!.pid;
-      expect(log.some((entry) => entry.pid === failedCandidate && entry.event === "sigterm")).toBe(
-        true,
-      );
+      await expect.poll(() => isRunning(failedCandidate)).toBe(false);
 
       await session.prompt("third");
       log = await session.readLog();
@@ -10835,12 +10830,8 @@ describe("processRefresh", () => {
       const log = await session.readLog();
       const sessionPid = log.find((entry) => entry.method === "session/new")!.pid;
       const candidate = log.find((entry) => entry.method === "session/resume")!.pid;
-      await expect.poll(() => session.hasLogged(isSigterm(candidate))).toBe(true);
-      expect(
-        (await session.readLog()).some(
-          (entry) => entry.pid === sessionPid && entry.event === "sigterm",
-        ),
-      ).toBe(false);
+      await expect.poll(() => isRunning(candidate)).toBe(false);
+      expect(isRunning(sessionPid)).toBe(true);
       expect(session.events.some((event) => event.type === "session.closed")).toBe(false);
     } finally {
       await session.connection.close();
@@ -10894,8 +10885,8 @@ describe("processRefresh", () => {
         requestId: "close",
         sessionId: "session-1",
       });
-      await expect.poll(() => session.hasLogged(isSigterm(candidate))).toBe(true);
-      await expect.poll(() => session.hasLogged(isSigterm(sessionPid))).toBe(true);
+      await expect.poll(() => isRunning(candidate)).toBe(false);
+      await expect.poll(() => isRunning(sessionPid)).toBe(false);
       const prompts = (await session.readLog()).filter(
         (entry) => entry.method === "session/prompt",
       );
@@ -11185,7 +11176,7 @@ describe("a turn that ends on an expired sign-in", () => {
       expect(session.events.some((event) => event.type === "session.closed")).toBe(false);
       const log = await session.readLog();
       const candidate = log.find(isResumeRequest)!.pid;
-      await expect.poll(() => session.hasLogged(isSigterm(candidate))).toBe(true);
+      await expect.poll(() => isRunning(candidate)).toBe(false);
     } finally {
       await session.connection.close();
     }
