@@ -10511,7 +10511,11 @@ const failOnExecutorError: AcpTransformer = {
 };
 
 async function swapSession(
-  options: { processRefresh?: boolean; replay?: "pair" | "mismatch" } = {},
+  options: {
+    processRefresh?: boolean;
+    replay?: "pair" | "mismatch";
+    interruptGraceMs?: number;
+  } = {},
 ) {
   const executable = await fakeAcp(swapAgent);
   const directory = path.dirname(executable);
@@ -10530,6 +10534,10 @@ async function swapSession(
             processRefresh: {
               recoverTurn,
               signInChangedAt: async ({ env }) => {
+                // The "slow-sign-in" flag holds the check, so a test can act while it runs.
+                if (existsSync(path.join(directory, "slow-sign-in"))) {
+                  await new Promise((resolve) => setTimeout(resolve, 1_500));
+                }
                 try {
                   return (await stat(env.TOKEN_FILE ?? "")).mtimeMs;
                 } catch {
@@ -10551,6 +10559,9 @@ async function swapSession(
         default: true,
       },
       startupTimeoutMs: 3_000,
+      ...(options.interruptGraceMs === undefined
+        ? {}
+        : { interruptGraceMs: options.interruptGraceMs }),
     },
     transformers: [failOnExecutorError],
   });
@@ -10638,6 +10649,10 @@ function isConfigChange(pid: number): (entry: LogEntry) => boolean {
 
 function isResumeRequest(entry: LogEntry): boolean {
   return entry.method === "session/resume";
+}
+
+function isRuntimeFailure(event: ProviderEvent): boolean {
+  return event.type === "session.runtime_failed";
 }
 
 function isFinishedTurn(event: ProviderEvent): boolean {
@@ -10833,6 +10848,34 @@ describe("processRefresh", () => {
       await expect.poll(() => isRunning(candidate)).toBe(false);
       expect(isRunning(sessionPid)).toBe(true);
       expect(session.events.some((event) => event.type === "session.closed")).toBe(false);
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("stops the new process at once when the replaced process exits during the swap", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("first");
+      await session.flag("slow-resume");
+      await session.touchToken();
+      await session.connection.send({
+        type: "session.prompt",
+        sessionId: "session-1",
+        prompt: {
+          clientMessageId: "swapped",
+          delivery: "auto",
+          input: { type: "message", content: [{ type: "text", text: "second" }] },
+        },
+      });
+      await expect.poll(() => session.hasLogged(isResumeRequest)).toBe(true);
+      const log = await session.readLog();
+      const sessionPid = log.find((entry) => entry.method === "session/new")!.pid;
+      const candidate = log.find(isResumeRequest)!.pid;
+      process.kill(sessionPid, "SIGKILL");
+      await expect.poll(() => session.events.some(isRuntimeFailure)).toBe(true);
+      // Sooner than the swap step timeout, which would stop it anyway.
+      await expect.poll(() => isRunning(candidate), { timeout: 1_500 }).toBe(false);
     } finally {
       await session.connection.close();
     }
@@ -11177,6 +11220,59 @@ describe("a turn that ends on an expired sign-in", () => {
       const log = await session.readLog();
       const candidate = log.find(isResumeRequest)!.pid;
       await expect.poll(() => isRunning(candidate)).toBe(false);
+    } finally {
+      await session.connection.close();
+    }
+  });
+});
+
+describe("a stop while the recovery checks the sign-in", () => {
+  it("ends the retired turn once, without showing the failure", async () => {
+    const session = await swapSession({ interruptGraceMs: 200 });
+    try {
+      await session.prompt("first");
+      const [pid] = session.replies();
+      await session.flag(`expire-${pid}`);
+      await rm(path.join(session.directory, "go"), { force: true });
+      await session.connection.send({
+        type: "session.prompt",
+        sessionId: "session-1",
+        prompt: {
+          clientMessageId: "recovering",
+          delivery: "auto",
+          input: { type: "message", content: [{ type: "text", text: "do the work" }] },
+        },
+      });
+      await expect.poll(() => session.hasLogged(isWorkPrompt)).toBe(true);
+      // The prompt has passed its own check; the recovery's check is held until after the stop.
+      await session.flag("slow-sign-in");
+      await session.touchToken();
+      const start = session.events.length;
+      await session.flag("go");
+      // The agent polls for "go" every 20 ms, then fails the turn; the recovery check starts.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await session.connection.send({
+        type: "session.interrupt",
+        requestId: "stop",
+        sessionId: "session-1",
+      });
+      await expect
+        .poll(() => session.events.slice(start).filter(isFinishedTurn).length, { timeout: 5_000 })
+        .toBe(1);
+      // The held check finishes after the retirement.
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      const shown = session.events.slice(start);
+      expect(shown.filter(isFinishedTurn)).toEqual([
+        expect.objectContaining({ type: "session.turn", state: "canceled" }),
+      ]);
+      expect(
+        shown.some(
+          (event) =>
+            event.type === "timeline.item" &&
+            "text" in event.item &&
+            event.item.text.includes("agent executor error"),
+        ),
+      ).toBe(false);
     } finally {
       await session.connection.close();
     }

@@ -1347,7 +1347,7 @@ class AcpRuntime {
     const opened = await openStream(this.options, hooks);
     const candidate = this.createTransport(opened, hooks, "candidate");
     this.candidate = candidate;
-    if (signal.aborted || this.closing) {
+    if (signal.aborted || this.closing || this.processFailed) {
       await this.stopCandidate(candidate);
       throw new Error("ACP process swap was stopped");
     }
@@ -1572,7 +1572,8 @@ class AcpRuntime {
     if (active.cancelling || this.closing) {
       // Stop during the swap: the turn ends as canceled and the failure is never shown.
       active.heldFailure = null;
-      this.finishPromptTurn(active.turnId, "canceled");
+      // A retirement has already ended the turn as canceled.
+      if (!active.retired) this.finishPromptTurn(active.turnId, "canceled");
       return true;
     }
     if (!switched) return false;
@@ -1635,6 +1636,7 @@ class AcpRuntime {
     if (!held) return false;
     // Text that follows a held frame ends it; the chunk may itself start another frame.
     this.flushHeldFailure();
+    if (continuesLine(active.lastAssistantMessage, update.content.text)) return false;
     if (recover.match(update.content.text) === null) return false;
     active.heldFailure = {
       text: update.content.text,
@@ -3016,7 +3018,10 @@ class AcpRuntime {
   }
 
   private settlePendingWork(failureMessage?: string): void {
-    this.flushHeldFailure();
+    // A failure held for a recovery stays held: the recovery ends the turn without showing it.
+    if (!this.swapInFlight && !this.activePrompt?.recovering) this.flushHeldFailure();
+    // The replaced process is gone, so a swap in flight stops now rather than at its next step.
+    if (failureMessage !== undefined) this.abortSwap();
     this.cancelPendingPermissions();
     if (this.activePrompt?.deferred) {
       this.finishDeferredTurn(
