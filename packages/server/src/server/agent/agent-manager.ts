@@ -4145,8 +4145,13 @@ export class AgentManager {
         await this.persistSnapshot(liveAgent);
         this.emitState(liveAgent, { persist: false });
         if (!liveAgent.internal) {
+          // setTitle stores the title in the registry only, not in config.title.
+          const stored = await this.registry?.get(agentId);
           this.pluginLifecycle?.emit("agent.metadata.after", {
-            agent: describeHookAgent({ ...liveAgent, title: liveAgent.config.title }),
+            agent: describeHookAgent({
+              ...liveAgent,
+              title: stored?.title ?? liveAgent.config.title,
+            }),
             patch,
           });
         }

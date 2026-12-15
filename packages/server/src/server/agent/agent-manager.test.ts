@@ -7492,6 +7492,21 @@ describe("agent.metadata.after hook", () => {
     ]);
   });
 
+  test("a live agent emits the title stored by setTitle", async () => {
+    const { workdir, manager, metadataEvents } = createMetadataHookManager();
+    const created = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: undefined,
+    });
+    await manager.setTitle(created.id, "Generated title");
+
+    await manager.setMetadata(created.id, { a: 1 });
+
+    expect(metadataEvents()).toHaveLength(1);
+    expect(metadataEvents()[0]!.event).toMatchObject({
+      agent: { id: created.id, title: "Generated title" },
+    });
+  });
+
   test("a stored agent emits once with the updated metadata and the patch", async () => {
     const { workdir, manager, metadataEvents } = createMetadataHookManager();
     const created = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {

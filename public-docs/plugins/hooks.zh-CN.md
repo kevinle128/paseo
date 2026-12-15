@@ -59,6 +59,7 @@ Paseo 只观察返回的 Promise，因此独立任务没有错误报告，也没
 | `agent.open.before`       | 是   | `{ request }`                                          | 仅用于启动的 `env`、`appendSystemPrompt`、`tools`、`mcpServers`、`wrap` |
 | `agent.close.after`       | 否   | `{ agent }`                                            |                                                                         |
 | `agent.archive.after`     | 否   | `{ agent, archivedAt }`                                |                                                                         |
+| `agent.metadata.after`    | 否   | `{ agent, patch }`                                     | `patch` 为调用方发送的顶层补丁；`null` 表示删除该键                     |
 | `agent.recap.after`       | 否   | `{ agent, recap }`                                     | `recap` 为 `{ text, at }`                                               |
 | `agent.turn.before`       | 否   | `{ agent, turnId }`                                    |                                                                         |
 | `agent.turn.after`        | 否   | `{ agent, turnId, outcome }`                           |                                                                         |
@@ -351,6 +352,16 @@ server.addHook("agent.create.before", async ({ request }) => {
 ```ts
 server.addHook("agent.create.after", async ({ agent }) => {
   console.log(agent);
+});
+```
+
+## agent.metadata.after {#agentmetadataafter}
+
+非内部 Agent 的元数据写入成功后触发，Agent 在线或已存储均可。每次成功写入触发一次，WebSocket 元数据更新和插件 SDK 的 `setMetadata` 都会触发。`agent.metadata` 已是更新后的值；`patch` 是调用方发送的补丁。写入失败不会触发。
+
+```ts
+server.addHook("agent.metadata.after", async ({ agent, patch }) => {
+  console.log(agent.metadata, patch);
 });
 ```
 
