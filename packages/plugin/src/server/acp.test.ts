@@ -1,7 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import diagnosticsChannel from "node:diagnostics_channel";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -10369,4 +10369,854 @@ lines.on("line", (line) => {
       await connection.close();
     }
   }, 15_000);
+});
+
+// A fake agent whose config resets on every start. Flags are files in CAPTURE_DIR so a test can
+// change what the next process does: fail-resume, slow-resume, no-resume-capability.
+const swapAgent = `const fs = require("node:fs");
+const path = require("node:path");
+const readline = require("node:readline");
+const dir = process.env.CAPTURE_DIR;
+const log = (entry) => fs.appendFileSync(path.join(dir, "log.ndjson"), JSON.stringify({ pid: process.pid, ...entry }) + "\\n");
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+const flag = (name) => fs.existsSync(path.join(dir, name));
+const configOptions = [
+  { id: "model", name: "Model", category: "model", type: "select", currentValue: "m-default", options: [{ value: "m-default", name: "Default" }, { value: "m-chosen", name: "Chosen" }] },
+  { id: "thought_level", name: "Thinking", category: "thought_level", type: "select", currentValue: "high", options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }] },
+  { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] },
+];
+const update = (value) => send({ method: "session/update", params: { sessionId: "native-1", update: value } });
+const commands = () => update({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "help", description: "Help" }] });
+process.on("SIGTERM", () => { log({ event: "sigterm" }); process.exit(0); });
+log({ event: "start" });
+let pending = null;
+const finish = () => { if (pending) { send({ id: pending, result: { stopReason: "end_turn", usage: { inputTokens: 3, outputTokens: 2 } } }); pending = null; } };
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const message = JSON.parse(line);
+  log(message.method ? { method: message.method, params: message.params } : { response: message.id, result: message.result });
+  if (message.method === "initialize") {
+    const sessionCapabilities = flag("no-resume-capability") ? {} : { resume: {} };
+    send({ id: message.id, result: { protocolVersion: message.params.protocolVersion, agentCapabilities: { loadSession: true, sessionCapabilities } } });
+  } else if (message.method === "session/new") {
+    send({ id: message.id, result: { sessionId: "native-1", modes: null, configOptions } });
+    setTimeout(commands, 20);
+  } else if (message.method === "session/resume" || message.method === "session/load") {
+    if (message.method === "session/load") {
+      const frame = "\\n⚠ agent executor error: request failed: oauth2: token expired and refresh token is not set\\n";
+      update({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "old question" } });
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "old answer" } });
+      if (flag("replay-pair") || flag("replay-mismatch")) {
+        update({ sessionUpdate: "agent_message_chunk", messageId: "frame", content: { type: "text", text: "prose before" + frame } });
+        update({ sessionUpdate: "user_message_chunk", content: { type: "text", text: flag("replay-pair") ? "Continue the task from where you stopped. " : "a different question" } });
+        update({ sessionUpdate: "user_message_chunk", content: { type: "text", text: flag("replay-pair") ? "Do not redo steps that are already done." : "" } });
+        update({ sessionUpdate: "agent_message_chunk", messageId: "after", content: { type: "text", text: "finished" } });
+      }
+    }
+    const respond = () => {
+      if (flag("fail-resume")) send({ id: message.id, error: { code: -32000, message: "Authentication required" } });
+      else { send({ id: message.id, result: { configOptions } }); setTimeout(commands, 100); }
+    };
+    if (flag("slow-resume")) setTimeout(respond, 5000); else respond();
+  } else if (message.method === "session/set_config_option") {
+    configOptions.find((option) => option.id === message.params.configId).currentValue = message.params.value;
+    if (flag("slow-config")) setTimeout(() => send({ id: message.id, result: { configOptions } }), 5000);
+    else send({ id: message.id, result: { configOptions } });
+  } else if (message.method === "session/prompt") {
+    const text = message.params.prompt[0].text;
+    pending = message.id;
+    if (text.includes("daemon")) {
+      update({ sessionUpdate: "tool_call", toolCallId: "d1", name: "run_command", title: "dev server", status: "in_progress", rawInput: { IsDaemon: true } });
+      finish();
+    } else if (text.includes("perm")) {
+      send({ id: 900, method: "session/request_permission", params: { sessionId: "native-1", toolCall: { toolCallId: "p1", title: "Write" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] } });
+    } else if (text.includes("work") || text.includes("Continue the task")) {
+      if (text.includes("work")) update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "partial progress" } });
+      if (flag("expire-all") || flag("expire-" + process.pid)) {
+        const expired = 'request failed: Post "https://example.invalid/stream": oauth2: token expired and refresh token is not set';
+        const fail = () => {
+          if (flag("other-error")) update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "\\n⚠ agent executor error: model overloaded\\n" } });
+          else if (flag("split")) {
+            update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "\\n⚠ agent executor " } });
+            update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "error: " + expired + "\\n" } });
+          } else update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "\\n⚠ agent executor error: " + expired + "\\n" } });
+          finish();
+        };
+        // The sign-in expires while the turn runs: the test lets it fail once the new sign-in is on disk.
+        const waitForGo = () => (flag("go") ? fail() : setTimeout(waitForGo, 20));
+        waitForGo();
+      } else {
+        update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "reply from " + process.pid } });
+        finish();
+      }
+    } else if (text.includes("shell calls") || text.includes("close shared")) {
+      const call = () => update({ sessionUpdate: "tool_call", toolCallId: "call_829", name: "run_command", title: "sleep", status: "in_progress", rawInput: { IsDaemon: true } });
+      if (text.includes("shell calls")) { call(); call(); }
+      update({ sessionUpdate: "tool_call_update", toolCallId: "call_829", status: "completed" });
+      finish();
+    } else if (text.includes("hang")) {
+      // Stays open until cancelled.
+    } else {
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "reply from " + process.pid } });
+      finish();
+    }
+  } else if (message.method === "session/cancel") {
+    if (pending) { send({ id: pending, result: { stopReason: "cancelled" } }); pending = null; }
+  } else if (message.method === "session/close") {
+    send({ id: message.id, result: {} });
+  } else if (message.id === 900) {
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "reply from " + process.pid } });
+    finish();
+  }
+});`;
+
+interface LogEntry {
+  pid: number;
+  event?: string;
+  method?: string;
+  params?: Record<string, unknown>;
+  response?: number;
+  result?: Record<string, unknown>;
+}
+
+const recoverTurn = {
+  match(text: string) {
+    const body = text.startsWith("\n") ? text.slice(1) : text;
+    if (!body.startsWith("⚠")) return null;
+    const head = "⚠ agent executor error: ";
+    if (body.length < head.length) return head.startsWith(body) ? ("partial" as const) : null;
+    if (!body.startsWith(head)) return null;
+    const rest = body.slice(head.length);
+    const end = rest.indexOf("\n");
+    if (end === -1) return "partial" as const;
+    if (end !== rest.length - 1) return null;
+    return rest.includes("token expired and refresh token is not set")
+      ? ("complete" as const)
+      : null;
+  },
+  trailingFrameStart(text: string) {
+    const match =
+      /\n?⚠ agent executor error: [^\r\n]*token expired and refresh token is not set\n$/.exec(text);
+    return match ? match.index : null;
+  },
+  continuationText:
+    "Continue the task from where you stopped. Do not redo steps that are already done.",
+};
+const failOnExecutorError: AcpTransformer = {
+  turnEnd: ({ stopReason, lastAssistantMessage }) => {
+    const match = /\n⚠ (agent executor error: [^\r\n]+)\n$/.exec(lastAssistantMessage ?? "");
+    return stopReason === "end_turn" && match
+      ? { state: "failed", error: { message: match[1] } }
+      : null;
+  },
+};
+
+async function swapSession(
+  options: { processRefresh?: boolean; replay?: "pair" | "mismatch" } = {},
+) {
+  const executable = await fakeAcp(swapAgent);
+  const directory = path.dirname(executable);
+  const tokenFile = path.join(directory, "token");
+  await writeFile(tokenFile, "not-a-real-token");
+  const old = new Date(Date.now() - 3_600_000);
+  await utimes(tokenFile, old, old);
+  const registration = runAcpProvider({
+    id: "swap-acp",
+    label: "Swap ACP",
+    command: [process.execPath, executable],
+    acpOptions: {
+      ...(options.processRefresh === false
+        ? {}
+        : {
+            processRefresh: {
+              recoverTurn,
+              signInChangedAt: async ({ env }) => {
+                try {
+                  return (await stat(env.TOKEN_FILE ?? "")).mtimeMs;
+                } catch {
+                  return null;
+                }
+              },
+            },
+          }),
+      deferTurnOnRunningTools: {
+        keepsTurnOpen: (toolCall) =>
+          typeof toolCall.input !== "object" ||
+          toolCall.input === null ||
+          Array.isArray(toolCall.input) ||
+          toolCall.input.IsDaemon !== true,
+      },
+      autoAcceptMode: {
+        mode: { id: "full-access", label: "Full access" },
+        nativeMode: "default",
+        default: true,
+      },
+      startupTimeoutMs: 3_000,
+    },
+    transformers: [failOnExecutorError],
+  });
+  const connection = await registration.connect({
+    versions: [1],
+    capabilities: ["prompt.message", "session.configure", "session.persistence", "permission"],
+    launch: {
+      command: process.execPath,
+      args: [executable],
+      env: { CAPTURE_DIR: directory, TOKEN_FILE: tokenFile },
+    },
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  const input = openInput();
+  input.config.model = "m-chosen";
+  input.config.thinkingOption = "low";
+  if (options.replay) {
+    await writeFile(path.join(directory, `replay-${options.replay}`), "");
+    input.history = "replay";
+    input.persistence = { version: 1, data: { sessionId: "native-1" } };
+  }
+  await connection.send(input);
+  await waitForEvent(events, (event) => event.type === "session.ready");
+  const readLog = async (): Promise<LogEntry[]> =>
+    (await readFile(path.join(directory, "log.ndjson"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as LogEntry);
+  const touchToken = async (offsetMs = 0) => {
+    const when = new Date(Date.now() + offsetMs);
+    await utimes(tokenFile, when, when);
+  };
+  let promptCount = 0;
+  const prompt = async (text: string, during?: () => Promise<void>) => {
+    promptCount += 1;
+    const turnsBefore = events.filter(isFinishedTurn).length;
+    await rm(path.join(directory, "go"), { force: true });
+    const promptsBefore = during
+      ? (await readLog()).filter((entry) => entry.method === "session/prompt").length
+      : 0;
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "session-1",
+      prompt: {
+        clientMessageId: `swap-${promptCount}`,
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text }] },
+      },
+    });
+    if (during) {
+      // The new sign-in lands while the agent works, after Paseo has checked the old one.
+      await expect
+        .poll(
+          async () => (await readLog()).filter((entry) => entry.method === "session/prompt").length,
+        )
+        .toBe(promptsBefore + 1);
+      await during();
+    }
+    await writeFile(path.join(directory, "go"), "");
+    await expect
+      .poll(() => events.filter(isFinishedTurn).length, { timeout: 8_000 })
+      .toBe(turnsBefore + 1);
+  };
+  const replies = () =>
+    events.flatMap((event) =>
+      event.type === "timeline.item" &&
+      event.item.type === "assistant_message" &&
+      event.item.text.startsWith("reply from ")
+        ? [Number(event.item.text.slice("reply from ".length))]
+        : [],
+    );
+  const flag = (name: string) => writeFile(path.join(directory, name), "");
+  const hasLogged = async (match: (entry: LogEntry) => boolean) => (await readLog()).some(match);
+  return { connection, events, directory, readLog, touchToken, prompt, replies, flag, hasLogged };
+}
+
+function isSigterm(pid: number): (entry: LogEntry) => boolean {
+  return (entry) => entry.pid === pid && entry.event === "sigterm";
+}
+
+function isWorkPrompt(entry: LogEntry): boolean {
+  return entry.method === "session/prompt" && JSON.stringify(entry.params).includes("do the work");
+}
+
+function isConfigChange(pid: number): (entry: LogEntry) => boolean {
+  return (entry) => entry.pid === pid && entry.method === "session/set_config_option";
+}
+
+function isResumeRequest(entry: LogEntry): boolean {
+  return entry.method === "session/resume";
+}
+
+function isFinishedTurn(event: ProviderEvent): boolean {
+  return event.type === "session.turn" && event.state !== "started";
+}
+
+function shape(events: readonly ProviderEvent[]): string[] {
+  return events.map((event) => {
+    if (event.type === "timeline.item") return `timeline.item:${event.item.type}`;
+    if (event.type === "session.turn") return `session.turn:${event.state}`;
+    return event.type;
+  });
+}
+
+describe("processRefresh", () => {
+  it("resumes the session in a new process before a prompt when a newer sign-in is on disk", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("first");
+      await session.touchToken();
+      await session.prompt("second");
+      const log = await session.readLog();
+      const starts = log.filter((entry) => entry.event === "start").map((entry) => entry.pid);
+      const sessionPid = log.find((entry) => entry.method === "session/new")!.pid;
+      const resume = log.find((entry) => entry.method === "session/resume")!;
+      expect(starts).toHaveLength(3);
+      expect(resume.pid).not.toBe(sessionPid);
+      expect(resume.params).toMatchObject({ sessionId: "native-1", cwd: process.cwd() });
+      expect(session.replies()).toEqual([sessionPid, resume.pid]);
+      // The replaced process ends without a prompt after the resume.
+      expect(log.some((entry) => entry.pid === sessionPid && entry.event === "sigterm")).toBe(true);
+      const afterResume = log.slice(log.indexOf(resume));
+      expect(
+        afterResume.some((entry) => entry.pid === sessionPid && entry.method === "session/prompt"),
+      ).toBe(false);
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("re-applies the model, thinking option and Full access in the new process", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("first");
+      await session.touchToken();
+      await session.prompt("second");
+      const log = await session.readLog();
+      const resumePid = log.find((entry) => entry.method === "session/resume")!.pid;
+      const applied = log
+        .filter((entry) => entry.pid === resumePid && entry.method === "session/set_config_option")
+        .map((entry) => entry.params);
+      expect(applied).toEqual([
+        expect.objectContaining({ configId: "model", value: "m-chosen" }),
+        expect.objectContaining({ configId: "thought_level", value: "low" }),
+      ]);
+      // Full access still approves a permission request without asking.
+      await session.prompt("perm");
+      const response = (await session.readLog()).find(
+        (entry) => entry.pid === resumePid && entry.response === 900,
+      );
+      expect(response?.result).toMatchObject({
+        outcome: { outcome: "selected", optionId: "allow" },
+      });
+      expect(session.events.some((event) => event.type === "session.permission")).toBe(false);
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("shows no event for the swap that a prompt without a swap would not show", async () => {
+    const withSwap = await swapSession();
+    const without = await swapSession();
+    try {
+      await withSwap.prompt("first");
+      await without.prompt("first");
+      await withSwap.touchToken();
+      const swapStart = withSwap.events.length;
+      const plainStart = without.events.length;
+      await withSwap.prompt("second");
+      await without.prompt("second");
+      // The new process announces its commands again shortly after resuming.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const swapped = shape(withSwap.events.slice(swapStart));
+      expect(swapped).toEqual(shape(without.events.slice(plainStart)));
+      expect(swapped).toEqual([
+        "timeline.item:user_message",
+        "session.prompt_result",
+        "session.turn:started",
+        "timeline.item:assistant_message",
+        "session.usage",
+        "session.turn:completed",
+      ]);
+      expect(withSwap.events.some((event) => event.type === "session.closed")).toBe(false);
+      expect(
+        (await withSwap.readLog()).filter((entry) => entry.method === "session/resume"),
+      ).toHaveLength(1);
+    } finally {
+      await withSwap.connection.close();
+      await without.connection.close();
+    }
+  });
+
+  it("keeps the process when the sign-in is not newer or there is no sign-in file", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("first");
+      await session.prompt("second");
+      await rm(path.join(session.directory, "token"));
+      await session.prompt("third");
+      const log = await session.readLog();
+      expect(log.filter((entry) => entry.method === "session/resume")).toEqual([]);
+      expect(new Set(session.replies()).size).toBe(1);
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("does not swap while a background command is running", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("start a daemon");
+      await session.touchToken();
+      await session.prompt("after that");
+      const log = await session.readLog();
+      expect(log.filter((entry) => entry.method === "session/resume")).toEqual([]);
+      expect(session.replies()).toHaveLength(1);
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("goes on with the old process when the new one cannot resume, and tries again only for a newer sign-in", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("first");
+      await writeFile(path.join(session.directory, "fail-resume"), "");
+      await session.touchToken();
+      await session.prompt("second");
+      let log = await session.readLog();
+      const sessionPid = log.find((entry) => entry.method === "session/new")!.pid;
+      expect(session.replies()).toEqual([sessionPid, sessionPid]);
+      expect(log.filter((entry) => entry.method === "session/resume")).toHaveLength(1);
+      expect(session.events.some((event) => event.type === "session.closed")).toBe(false);
+      expect(
+        session.events.some((event) => event.type === "session.turn" && event.state === "failed"),
+      ).toBe(false);
+      const failedCandidate = log.find((entry) => entry.method === "session/resume")!.pid;
+      expect(log.some((entry) => entry.pid === failedCandidate && entry.event === "sigterm")).toBe(
+        true,
+      );
+
+      await session.prompt("third");
+      log = await session.readLog();
+      expect(log.filter((entry) => entry.method === "session/resume")).toHaveLength(1);
+
+      await rm(path.join(session.directory, "fail-resume"));
+      await session.touchToken(5_000);
+      await session.prompt("fourth");
+      log = await session.readLog();
+      expect(log.filter((entry) => entry.method === "session/resume")).toHaveLength(2);
+      expect(session.replies().at(-1)).not.toBe(sessionPid);
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("stops a swap when the user stops the turn, ends the turn as canceled, and keeps the old process", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("first");
+      await writeFile(path.join(session.directory, "slow-resume"), "");
+      await session.touchToken();
+      await session.connection.send({
+        type: "session.prompt",
+        sessionId: "session-1",
+        prompt: {
+          clientMessageId: "swapped",
+          delivery: "auto",
+          input: { type: "message", content: [{ type: "text", text: "second" }] },
+        },
+      });
+      await expect.poll(() => session.hasLogged(isResumeRequest)).toBe(true);
+      await session.connection.send({
+        type: "session.interrupt",
+        requestId: "stop",
+        sessionId: "session-1",
+      });
+      await expect
+        .poll(() => session.events.findLast(isFinishedTurn), { timeout: 5_000 })
+        .toMatchObject({ type: "session.turn", state: "canceled" });
+      const log = await session.readLog();
+      const sessionPid = log.find((entry) => entry.method === "session/new")!.pid;
+      const candidate = log.find((entry) => entry.method === "session/resume")!.pid;
+      await expect.poll(() => session.hasLogged(isSigterm(candidate))).toBe(true);
+      expect(
+        (await session.readLog()).some(
+          (entry) => entry.pid === sessionPid && entry.event === "sigterm",
+        ),
+      ).toBe(false);
+      expect(session.events.some((event) => event.type === "session.closed")).toBe(false);
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("resumes with session/load and drops its replay when the agent offers no resume", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("first");
+      await writeFile(path.join(session.directory, "no-resume-capability"), "");
+      await session.touchToken();
+      const before = session.events.length;
+      await session.prompt("second");
+      const log = await session.readLog();
+      expect(log.filter((entry) => entry.method === "session/load")).toHaveLength(1);
+      expect(log.some((entry) => entry.method === "session/resume")).toBe(false);
+      const texts = session.events
+        .slice(before)
+        .flatMap((event) =>
+          event.type === "timeline.item" && "text" in event.item ? [event.item.text] : [],
+        );
+      expect(texts.some((text) => text.includes("old "))).toBe(false);
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("stops both processes and sends no prompt when the session closes while the new process restores its config", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("first");
+      await session.flag("slow-config");
+      await session.touchToken();
+      await session.connection.send({
+        type: "session.prompt",
+        sessionId: "session-1",
+        prompt: {
+          clientMessageId: "closing",
+          delivery: "auto",
+          input: { type: "message", content: [{ type: "text", text: "second" }] },
+        },
+      });
+      await expect.poll(() => session.hasLogged(isResumeRequest)).toBe(true);
+      const log = await session.readLog();
+      const sessionPid = log.find((entry) => entry.method === "session/new")!.pid;
+      const candidate = log.find(isResumeRequest)!.pid;
+      await expect.poll(() => session.hasLogged(isConfigChange(candidate))).toBe(true);
+      await session.connection.send({
+        type: "session.close",
+        requestId: "close",
+        sessionId: "session-1",
+      });
+      await expect.poll(() => session.hasLogged(isSigterm(candidate))).toBe(true);
+      await expect.poll(() => session.hasLogged(isSigterm(sessionPid))).toBe(true);
+      const prompts = (await session.readLog()).filter(
+        (entry) => entry.method === "session/prompt",
+      );
+      expect(prompts).toHaveLength(1);
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("shows the same events, usage included, when a prompt swaps the process", async () => {
+    const withSwap = await swapSession();
+    const without = await swapSession();
+    try {
+      await withSwap.prompt("first");
+      await without.prompt("first");
+      await withSwap.touchToken();
+      const swapStart = withSwap.events.length;
+      const plainStart = without.events.length;
+      await withSwap.prompt("second");
+      await without.prompt("second");
+      expect(
+        withSwap.events.slice(swapStart).filter((event) => event.type === "session.usage"),
+      ).toHaveLength(
+        without.events.slice(plainStart).filter((event) => event.type === "session.usage").length,
+      );
+    } finally {
+      await withSwap.connection.close();
+      await without.connection.close();
+    }
+  });
+
+  it("counts calls that share a tool call id, so one finishing does not hide the other", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("first");
+      // Two background commands run under one id and only one of them finishes.
+      await session.prompt("shell calls");
+      await session.touchToken();
+      await session.prompt("after");
+      expect((await session.readLog()).filter(isResumeRequest)).toEqual([]);
+      await session.prompt("close shared");
+      await session.touchToken(2_000);
+      await session.prompt("after the second one finished");
+      expect((await session.readLog()).filter(isResumeRequest)).toHaveLength(1);
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("leaves a provider without the option alone", async () => {
+    const session = await swapSession({ processRefresh: false });
+    try {
+      await session.prompt("first");
+      await session.touchToken();
+      await session.prompt("second");
+      const log = await session.readLog();
+      expect(log.filter((entry) => entry.method === "session/resume")).toEqual([]);
+      expect(new Set(session.replies()).size).toBe(1);
+    } finally {
+      await session.connection.close();
+    }
+  });
+});
+
+describe("a turn that ends on an expired sign-in", () => {
+  const failurePrefix = "⚠ agent executor error";
+
+  function timelineTexts(events: readonly ProviderEvent[]): string[] {
+    return events.flatMap((event) =>
+      event.type === "timeline.item" && "text" in event.item ? [event.item.text] : [],
+    );
+  }
+
+  async function failFirstProcess(session: Awaited<ReturnType<typeof swapSession>>) {
+    await session.prompt("first");
+    const [pid] = session.replies();
+    await session.flag(`expire-${pid}`);
+    return pid!;
+  }
+
+  it("continues in the same turn on a new process without showing the failure", async () => {
+    const recovered = await swapSession();
+    const baseline = await swapSession();
+    try {
+      const pid = await failFirstProcess(recovered);
+      await baseline.prompt("first");
+      const recoveredStart = recovered.events.length;
+      const baselineStart = baseline.events.length;
+      await recovered.prompt("do the work", () => recovered.touchToken());
+      await baseline.prompt("do the work");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const shown = recovered.events.slice(recoveredStart);
+      expect(shape(shown)).toEqual(shape(baseline.events.slice(baselineStart)));
+      expect(timelineTexts(shown).some((text) => text.includes(failurePrefix))).toBe(false);
+      expect(shown.some((event) => event.type === "session.turn" && event.state === "failed")).toBe(
+        false,
+      );
+      expect(shown.filter((event) => event.type === "session.turn")).toHaveLength(2);
+      const log = await recovered.readLog();
+      const resume = log.find((entry) => entry.method === "session/resume")!;
+      const continuation = log.filter(
+        (entry) =>
+          entry.method === "session/prompt" &&
+          JSON.stringify(entry.params).includes("Continue the task from where you stopped"),
+      );
+      expect(continuation).toHaveLength(1);
+      expect(continuation[0]!.pid).toBe(resume.pid);
+      expect(resume.pid).not.toBe(pid);
+      expect(recovered.replies().at(-1)).toBe(resume.pid);
+      expect(
+        shown.filter(
+          (event) => event.type === "timeline.item" && event.item.type === "user_message",
+        ),
+      ).toHaveLength(1);
+    } finally {
+      await recovered.connection.close();
+      await baseline.connection.close();
+    }
+  });
+
+  it("holds a failure frame that arrives in several chunks", async () => {
+    const session = await swapSession();
+    try {
+      await failFirstProcess(session);
+      await session.flag("split");
+      const start = session.events.length;
+      await session.prompt("do the work", () => session.touchToken());
+      expect(
+        timelineTexts(session.events.slice(start)).some((text) => text.includes("executor")),
+      ).toBe(false);
+      expect(
+        session.events
+          .slice(start)
+          .some((event) => event.type === "session.turn" && event.state === "failed"),
+      ).toBe(false);
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("shows a second failure of the same turn and continues only once", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("first");
+      await session.flag("expire-all");
+      const start = session.events.length;
+      await session.prompt("do the work", () => session.touchToken());
+      const shown = session.events.slice(start);
+      expect(
+        shown.find((event) => event.type === "session.turn" && event.state === "failed"),
+      ).toMatchObject({
+        error: { message: expect.stringContaining("token expired") },
+      });
+      expect(timelineTexts(shown).some((text) => text.includes(failurePrefix))).toBe(true);
+      const log = await session.readLog();
+      expect(
+        log.filter(
+          (entry) =>
+            entry.method === "session/prompt" &&
+            JSON.stringify(entry.params).includes("Continue the task"),
+        ),
+      ).toHaveLength(1);
+      expect(log.filter((entry) => entry.method === "session/resume")).toHaveLength(1);
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("shows the failure when no newer sign-in is on disk", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("first");
+      await session.flag("expire-all");
+      const start = session.events.length;
+      await session.prompt("do the work");
+      const shown = session.events.slice(start);
+      expect(shown.some((event) => event.type === "session.turn" && event.state === "failed")).toBe(
+        true,
+      );
+      expect(timelineTexts(shown).some((text) => text.includes(failurePrefix))).toBe(true);
+      expect((await session.readLog()).some((entry) => entry.method === "session/resume")).toBe(
+        false,
+      );
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("shows the failure when the new process cannot resume", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("first");
+      await session.flag("expire-all");
+      await session.flag("fail-resume");
+      const start = session.events.length;
+      await session.prompt("do the work", () => session.touchToken());
+      const shown = session.events.slice(start);
+      expect(shown.some((event) => event.type === "session.turn" && event.state === "failed")).toBe(
+        true,
+      );
+      expect(timelineTexts(shown).some((text) => text.includes(failurePrefix))).toBe(true);
+      const log = await session.readLog();
+      expect(
+        log.some(
+          (entry) =>
+            entry.method === "session/prompt" &&
+            JSON.stringify(entry.params).includes("Continue the task"),
+        ),
+      ).toBe(false);
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("shows the failure while a background command is running", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("start a daemon");
+      await session.flag("expire-all");
+      const start = session.events.length;
+      await session.prompt("do the work", () => session.touchToken());
+      const shown = session.events.slice(start);
+      expect(shown.some((event) => event.type === "session.turn" && event.state === "failed")).toBe(
+        true,
+      );
+      expect((await session.readLog()).some((entry) => entry.method === "session/resume")).toBe(
+        false,
+      );
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("leaves other executor errors alone", async () => {
+    const session = await swapSession();
+    try {
+      await session.prompt("first");
+      await session.flag("expire-all");
+      await session.flag("other-error");
+      const start = session.events.length;
+      await session.prompt("do the work", () => session.touchToken());
+      const shown = session.events.slice(start);
+      expect(
+        shown.find((event) => event.type === "session.turn" && event.state === "failed"),
+      ).toMatchObject({
+        error: { message: "agent executor error: model overloaded" },
+      });
+      expect((await session.readLog()).some((entry) => entry.method === "session/resume")).toBe(
+        false,
+      );
+    } finally {
+      await session.connection.close();
+    }
+  });
+
+  it("ends the turn as canceled, without showing the failure, when the user stops it during the recovery swap", async () => {
+    const session = await swapSession();
+    try {
+      await failFirstProcess(session);
+      await session.flag("slow-resume");
+      await rm(path.join(session.directory, "go"), { force: true });
+      await session.connection.send({
+        type: "session.prompt",
+        sessionId: "session-1",
+        prompt: {
+          clientMessageId: "recovering",
+          delivery: "auto",
+          input: { type: "message", content: [{ type: "text", text: "do the work" }] },
+        },
+      });
+      await expect.poll(() => session.hasLogged(isWorkPrompt)).toBe(true);
+      // The new sign-in lands while the agent works, so the turn fails and the swap starts.
+      await session.touchToken();
+      await session.flag("go");
+      await expect.poll(() => session.hasLogged(isResumeRequest)).toBe(true);
+      await session.connection.send({
+        type: "session.interrupt",
+        requestId: "stop",
+        sessionId: "session-1",
+      });
+      await expect
+        .poll(() => session.events.findLast(isFinishedTurn), { timeout: 5_000 })
+        .toMatchObject({ type: "session.turn", state: "canceled" });
+      expect(timelineTexts(session.events).some((text) => text.includes(failurePrefix))).toBe(
+        false,
+      );
+      expect(session.events.some((event) => event.type === "session.closed")).toBe(false);
+      const log = await session.readLog();
+      const candidate = log.find(isResumeRequest)!.pid;
+      await expect.poll(() => session.hasLogged(isSigterm(candidate))).toBe(true);
+    } finally {
+      await session.connection.close();
+    }
+  });
+});
+
+describe("a replayed history", () => {
+  async function replayedTexts(replay: "pair" | "mismatch") {
+    const session = await swapSession({ replay });
+    try {
+      return session.events.flatMap((event) =>
+        event.type === "timeline.item" && "text" in event.item
+          ? [`${event.item.type}:${event.item.text}`]
+          : [],
+      );
+    } finally {
+      await session.connection.close();
+    }
+  }
+
+  it("leaves out the failure frame and the continuation prompt only as a pair", async () => {
+    const texts = await replayedTexts("pair");
+    expect(texts.some((text) => text.includes("Continue the task"))).toBe(false);
+    expect(texts.some((text) => text.includes("agent executor error"))).toBe(false);
+    expect(texts).toContain("assistant_message:prose before");
+    expect(texts).toContain("assistant_message:finished");
+  });
+
+  it("keeps the frame and a different prompt that follows it", async () => {
+    const texts = await replayedTexts("mismatch");
+    expect(texts.some((text) => text.includes("agent executor error"))).toBe(true);
+    expect(texts).toContain("user_message:a different question");
+  });
 });

@@ -16,6 +16,7 @@ import type {
   ProviderSessionConfig,
 } from "@getpaseo/plugin/server/provider";
 import { z } from "zod";
+import { signInChangedAt } from "./sign-in.js";
 import { mapToolCall } from "./tool-calls.js";
 
 const legacySession = z.object({
@@ -33,6 +34,35 @@ const trailingExecutorError =
   /\n⚠ ((?:agent executor error|failed to construct executor): [^\r\n]+)\n$/;
 const standaloneExecutorError =
   /^(?:⚠\ufe0f?\s*)?((?:agent executor error|failed to construct executor): [^\r\n]+)\n?$/;
+
+// A turn that dies on an expired sign-in ends with one assistant chunk framed like the executor
+// errors above: "\n⚠ agent executor error: ... oauth2: token expired and refresh token is not set\n".
+const TOKEN_EXPIRED = "oauth2: token expired and refresh token is not set";
+const failureFrameHead = "⚠ agent executor error: ";
+const trailingTokenFailureFrame = new RegExp(
+  `\\n?⚠ agent executor error: [^\\r\\n]*${TOKEN_EXPIRED}\\n$`,
+);
+const CONTINUATION_PROMPT =
+  "Continue the task from where you stopped. Do not redo steps that are already done.";
+
+/** "partial" while text could still grow into the token failure frame, "complete" once it is one. */
+function matchTokenFailureFrame(text: string): "partial" | "complete" | null {
+  const body = text.startsWith("\n") ? text.slice(1) : text;
+  if (!body.startsWith("⚠")) return null;
+  if (body.length < failureFrameHead.length) {
+    return failureFrameHead.startsWith(body) ? "partial" : null;
+  }
+  if (!body.startsWith(failureFrameHead)) return null;
+  const rest = body.slice(failureFrameHead.length);
+  const end = rest.indexOf("\n");
+  if (end === -1) return "partial";
+  if (end !== rest.length - 1) return null;
+  return rest.slice(0, end).endsWith(TOKEN_EXPIRED) ? "complete" : null;
+}
+
+function trailingTokenFailureFrameStart(text: string): number | null {
+  return trailingTokenFailureFrame.exec(text)?.index ?? null;
+}
 
 // agy 1.5.13 advertises these built-in commands and its invocable skills in one ACP list.
 const builtInCommands = new Set([
@@ -268,6 +298,16 @@ export function createAntigravityProvider(): ProviderRegistration {
       waitForInitialCommands: true,
       loadReplayQuietPeriodMs: 200,
       includeToolCall: (toolCall) => !relayedSubagentToolCallId.test(toolCall.id),
+      // agy reads its sign-in once at start, and devices only receive a new access token about
+      // every 40 minutes, so a long-lived process ends up holding an expired one.
+      processRefresh: {
+        signInChangedAt: ({ env }) => signInChangedAt(env),
+        recoverTurn: {
+          match: matchTokenFailureFrame,
+          trailingFrameStart: trailingTokenFailureFrameStart,
+          continuationText: CONTINUATION_PROMPT,
+        },
+      },
       // COMPAT(antigravityAcpV1DeferredTurn): added in v0.18.0, remove once Antigravity CLI supports ACP v2 state_update.
       deferTurnOnRunningTools: {
         keepsTurnOpen(toolCall) {
