@@ -201,6 +201,8 @@ export interface PluginHookEvents {
   "agent.archive.after": { agent: PluginHookAgent; archivedAt: string };
   "agent.create.after": { agent: PluginHookAgent };
   "agent.close.after": { agent: PluginHookAgent };
+  /** `agent.metadata` is the metadata after the write; `patch` is what the caller sent (`null` removes a key). */
+  "agent.metadata.after": { agent: PluginHookAgent; patch: Record<string, JsonValue | null> };
   "agent.recap.after": { agent: PluginHookAgent; recap: PluginAgentRecap };
   "workspace.create.after": { workspace: PluginHookWorkspace };
   "workspace.archive.after": { workspace: PluginHookWorkspace };
@@ -304,6 +306,7 @@ export const pluginHookRegistry = {
   "agent.open.before": { waits: true },
   "agent.close.after": { waits: false },
   "agent.archive.after": { waits: false },
+  "agent.metadata.after": { waits: false },
   "agent.recap.after": { waits: false },
   "agent.turn.request": { waits: true },
   "agent.turn.before": { waits: false },

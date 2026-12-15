@@ -61,6 +61,7 @@ Paseo only sees the returned promise, so detached work gets no error reporting a
 | `agent.open.before`       | yes   | `{ request }`                                          | Launch-only `env`, `appendSystemPrompt`, `tools`, `mcpServers`, `wrap` |
 | `agent.close.after`       | no    | `{ agent }`                                            |                                                                        |
 | `agent.archive.after`     | no    | `{ agent, archivedAt }`                                |                                                                        |
+| `agent.metadata.after`    | no    | `{ agent, patch }`                                     | `patch` is the top-level patch the caller sent; `null` removes a key   |
 | `agent.recap.after`       | no    | `{ agent, recap }`                                     | `recap` is `{ text, at }`                                              |
 | `agent.turn.request`      | yes   | `{ request: { agent, promptText } }`                   | `appendUserContext`, a trailing text part of this turn's user message  |
 | `agent.turn.before`       | no    | `{ agent, turnId }`                                    |                                                                        |
@@ -356,6 +357,16 @@ Ordinary creation finishes. Receives `{ agent }`; import and resume do not fire 
 ```ts
 server.addHook("agent.create.after", async ({ agent }) => {
   console.log(agent);
+});
+```
+
+## agent.metadata.after
+
+Metadata of a non-internal agent was written, live or stored. It fires once per successful write, from the WebSocket metadata update and from the plugin SDK `setMetadata` alike. `agent.metadata` is already updated; `patch` is the patch the caller sent. A failed write fires nothing.
+
+```ts
+server.addHook("agent.metadata.after", async ({ agent, patch }) => {
+  console.log(agent.metadata, patch);
 });
 ```
 

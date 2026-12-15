@@ -652,6 +652,32 @@ test("agent.turn.request returns no context when nothing is appended", async () 
   expect(await hooks.invoke("operation", "agent.turn.request", request, paseo)).toEqual({});
 });
 
+test("a metadata hook is accepted and listed in the catalog", async () => {
+  const hooks = new PluginHookHandlers(() => {});
+  const received: unknown[] = [];
+  hooks.addHook("agent.metadata.after", async (event) => {
+    received.push(event);
+  });
+  expect(hooks.catalog()).toEqual(["agent.metadata.after"]);
+  const payload = {
+    agent: {
+      id: "agent",
+      workspaceId: null,
+      parentAgentId: null,
+      provider: "claude",
+      cwd: "/project",
+      title: null,
+      background: false,
+      metadata: { plane: "KEY-1" },
+    },
+    patch: { plane: "KEY-1" },
+  };
+  await expect(
+    hooks.invoke("metadata", "agent.metadata.after", payload, paseo),
+  ).resolves.toBeNull();
+  expect(received).toEqual([payload]);
+});
+
 test("a recap hook is accepted, listed in the catalog, and a throwing handler does not reject", async () => {
   const hooks = new PluginHookHandlers(() => {});
   const received: unknown[] = [];

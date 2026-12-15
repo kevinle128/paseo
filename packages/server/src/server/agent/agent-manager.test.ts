@@ -7443,6 +7443,109 @@ test("reopening a closed agent keeps metadata saved while the loader was reading
   expect((await storage.get(agentId))?.metadata).toEqual({ first: 1, second: 2 });
 });
 
+describe("agent.metadata.after hook", () => {
+  function createMetadataHookManager() {
+    const workdir = mkdtempSync(join(tmpdir(), "agent-manager-metadata-hook-"));
+    const storage = new AgentStorage(join(workdir, "agents"), logger);
+    const emitted: Array<{ name: string; event: unknown }> = [];
+    const manager = new AgentManager({
+      clients: { codex: new TestAgentClient() },
+      registry: storage,
+      logger,
+      pluginLifecycle: {
+        before: async (_name, request) => request,
+        emit: (name, event) => {
+          emitted.push({ name, event });
+        },
+      },
+    });
+    const metadataEvents = () => emitted.filter(({ name }) => name === "agent.metadata.after");
+    return { workdir, manager, metadataEvents };
+  }
+
+  test("a live agent emits once with the updated metadata and the patch", async () => {
+    const { workdir, manager, metadataEvents } = createMetadataHookManager();
+    const created = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: undefined,
+      metadata: { keep: 1, drop: 2 },
+    });
+
+    await manager.setMetadata(created.id, { added: "x", drop: null });
+
+    expect(metadataEvents()).toEqual([
+      {
+        name: "agent.metadata.after",
+        event: {
+          agent: {
+            id: created.id,
+            workspaceId: null,
+            parentAgentId: null,
+            provider: "codex",
+            cwd: workdir,
+            title: null,
+            background: false,
+            metadata: { keep: 1, added: "x" },
+          },
+          patch: { added: "x", drop: null },
+        },
+      },
+    ]);
+  });
+
+  test("a live agent emits the title stored by setTitle", async () => {
+    const { workdir, manager, metadataEvents } = createMetadataHookManager();
+    const created = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: undefined,
+    });
+    await manager.setTitle(created.id, "Generated title");
+
+    await manager.setMetadata(created.id, { a: 1 });
+
+    expect(metadataEvents()).toHaveLength(1);
+    expect(metadataEvents()[0]!.event).toMatchObject({
+      agent: { id: created.id, title: "Generated title" },
+    });
+  });
+
+  test("a stored agent emits once with the updated metadata and the patch", async () => {
+    const { workdir, manager, metadataEvents } = createMetadataHookManager();
+    const created = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: undefined,
+      metadata: { keep: 1 },
+    });
+    await manager.closeAgent(created.id);
+
+    await manager.setMetadata(created.id, { added: "x" });
+
+    expect(metadataEvents()).toHaveLength(1);
+    expect(metadataEvents()[0]!.event).toMatchObject({
+      agent: { id: created.id, metadata: { keep: 1, added: "x" } },
+      patch: { added: "x" },
+    });
+  });
+
+  test("a failed write emits nothing", async () => {
+    const { manager, metadataEvents } = createMetadataHookManager();
+
+    await expect(manager.setMetadata("missing-agent", { a: 1 })).rejects.toThrow("Agent not found");
+
+    expect(metadataEvents()).toEqual([]);
+  });
+
+  test("an internal agent emits nothing", async () => {
+    const { workdir, manager, metadataEvents } = createMetadataHookManager();
+    const created = await manager.createAgent(
+      { provider: "codex", cwd: workdir, internal: true },
+      undefined,
+      { workspaceId: undefined },
+    );
+
+    await manager.setMetadata(created.id, { a: 1 });
+
+    expect(metadataEvents()).toEqual([]);
+  });
+});
+
 test("detachAgent removes relationship lifecycle labels from a live agent and emits state", async () => {
   const workdir = mkdtempSync(join(tmpdir(), "agent-manager-detach-live-"));
   const storagePath = join(workdir, "agents");
