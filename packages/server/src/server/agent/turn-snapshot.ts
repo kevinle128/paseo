@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Logger } from "pino";
 import { snapshotComparisonIndex } from "../../utils/checkout-git.js";
 import { runGitCommand } from "../../utils/run-git-command.js";
@@ -22,8 +23,10 @@ export function turnSnapshotRef(agentId: string, side: "start" | "end"): string 
 /**
  * Writes the working tree as a commit and returns its sha, or null outside a git working tree.
  * The real index and the stash stay untouched: files are added to a copy of the index.
+ * The commit message holds a random nonce: two snapshots of the same tree in the same second
+ * would otherwise share one sha, and the end-snapshot check could not tell their turns apart.
  */
-export async function captureTurnSnapshot(cwd: string): Promise<string | null> {
+export async function captureTurnSnapshot(cwd: string, agentId = "agent"): Promise<string | null> {
   const inside = await runGitCommand(["rev-parse", "--is-inside-work-tree"], {
     cwd,
     acceptExitCodes: [0, 128],
@@ -35,7 +38,14 @@ export async function captureTurnSnapshot(cwd: string): Promise<string | null> {
     await runGitCommand(["add", "-A"], { cwd, envOverlay });
     const tree = (await runGitCommand(["write-tree"], { cwd, envOverlay })).stdout.trim();
     const commit = await runGitCommand(
-      ["-c", "commit.gpgsign=false", "commit-tree", tree, "-m", "paseo turn snapshot"],
+      [
+        "-c",
+        "commit.gpgsign=false",
+        "commit-tree",
+        tree,
+        "-m",
+        `paseo turn snapshot ${agentId} ${randomUUID()}`,
+      ],
       { cwd, envOverlay: GIT_IDENTITY },
     );
     return commit.stdout.trim();
@@ -87,13 +97,18 @@ export async function removeTurnSnapshots(cwd: string, agentId: string): Promise
       `delete ${turnSnapshotRef(agentId, "start")}\n` +
       `delete ${turnSnapshotRef(agentId, "end")}\n` +
       `commit\n`,
+    // Exit 128 is a directory that is not a repository: it holds no refs to remove.
+    acceptExitCodes: [0, 128],
   });
 }
 
-/** Removes the refs of agents that no longer exist, in every repository the daemon knows. */
+/**
+ * Removes the refs of agents this daemon archived, in every repository it knows. Refs of an id
+ * the registry does not know may belong to another daemon on the same repository.
+ */
 export async function sweepTurnSnapshots(input: {
   cwds: Iterable<string>;
-  isLive: (agentId: string) => boolean;
+  isArchived: (agentId: string) => boolean;
   logger: Logger;
 }): Promise<void> {
   for (const cwd of new Set(input.cwds)) {
@@ -106,7 +121,7 @@ export async function sweepTurnSnapshots(input: {
       const orphans = new Set<string>();
       for (const name of listed.stdout.split("\n")) {
         const agentId = name.slice(TURN_REFS.length + 1).split("/")[0];
-        if (agentId && !input.isLive(agentId)) orphans.add(agentId);
+        if (agentId && input.isArchived(agentId)) orphans.add(agentId);
       }
       for (const agentId of orphans) await removeTurnSnapshots(cwd, agentId);
     } catch (err) {

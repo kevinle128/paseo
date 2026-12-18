@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  resolveWorkingDiffBaseRef,
   resolveWorkingDiffCommitFromState,
   resolveWorkingDiffCompare,
   resolveWorkingDiffEndpoints,
@@ -199,5 +200,20 @@ describe("working diff comparison", () => {
     expect(
       resolveWorkingDiffEndpoints(resolveWorkingDiffCompare({ scope: "lastTurn" })),
     ).toBeNull();
+  });
+
+  it("compares with the repo's default branch until a branch is picked", () => {
+    const refs = { defaultBaseRef: "origin/main", checkoutBaseRef: "origin/feature-base" };
+    expect(resolveWorkingDiffBaseRef(refs)).toBe("origin/main");
+    expect(resolveWorkingDiffBaseRef({ ...refs, pickedBaseRef: "origin/develop" })).toBe(
+      "origin/develop",
+    );
+    expect(resolveWorkingDiffBaseRef({ ...refs, defaultBaseRef: null })).toBe(
+      "origin/feature-base",
+    );
+    expect(resolveWorkingDiffCompare({ scope: "branch", ...refs })).toEqual({
+      mode: "all",
+      baseRef: "origin/main",
+    });
   });
 });

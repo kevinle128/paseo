@@ -74,6 +74,16 @@ describe("captureTurnSnapshot", () => {
     expect(git(repo, "stash", "list")).toBe("");
   });
 
+  test("gives two snapshots of the same tree different shas", async () => {
+    const repo = tempRepo();
+    const first = await captureTurnSnapshot(repo, "agent-1");
+    const second = await captureTurnSnapshot(repo, "agent-1");
+    expect(first).not.toBe(second);
+    expect(git(repo, "rev-parse", `${first}^{tree}`)).toBe(
+      git(repo, "rev-parse", `${second}^{tree}`),
+    );
+  });
+
   test("returns null outside a git working tree", async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "turn-snapshot-plain-")));
     dirs.push(dir);
@@ -136,20 +146,22 @@ describe("turn snapshot refs", () => {
     expect(readRef(repo, turnSnapshotRef("agent-2", "start"))).toBe(sha);
   });
 
-  test("a sweep removes the refs of agents that no longer exist", async () => {
+  test("a sweep removes the refs of archived agents and leaves ids it does not know", async () => {
     const repo = tempRepo();
     mkdirSync(join(repo, "sub"));
     const sha = (await captureTurnSnapshot(repo)) as string;
-    await publishTurnStart(repo, "gone", sha);
-    await publishTurnStart(repo, "kept", sha);
+    await publishTurnStart(repo, "archived", sha);
+    await publishTurnStart(repo, "active", sha);
+    await publishTurnStart(repo, "unknown", sha);
 
     await sweepTurnSnapshots({
       cwds: [repo, join(repo, "sub")],
-      isLive: (agentId) => agentId === "kept",
+      isArchived: (agentId) => agentId === "archived",
       logger: pino({ level: "silent" }),
     });
 
-    expect(readRef(repo, turnSnapshotRef("gone", "start"))).toBeNull();
-    expect(readRef(repo, turnSnapshotRef("kept", "start"))).toBe(sha);
+    expect(readRef(repo, turnSnapshotRef("archived", "start"))).toBeNull();
+    expect(readRef(repo, turnSnapshotRef("active", "start"))).toBe(sha);
+    expect(readRef(repo, turnSnapshotRef("unknown", "start"))).toBe(sha);
   });
 });

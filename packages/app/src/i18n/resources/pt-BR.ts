@@ -854,6 +854,7 @@ export const ptBR: TranslationResources = {
       },
       launcher: {
         searchPlaceholder: "Pesquise arquivos ou digite uma URL",
+        searchFilesPlaceholder: "Pesquisar arquivos",
         sideChat: "Chat lateral",
         comingSoon: "Em breve",
       },

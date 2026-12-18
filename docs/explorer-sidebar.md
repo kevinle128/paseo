@@ -107,7 +107,14 @@ The + button of both tab rows creates a New tab directly. The New tab panel is t
 Side panel it has a search box (a web address opens a browser tab on Electron; any other text opens
 the workspace file whose path ends with it, or shows the not-found toast) over the Terminal, Changes,
 Side chat, Files and Browser cards; in the Main panel it offers agents only. A New tab is a
-placeholder: a pane drops it once another tab of that pane is active (`normalizePaneAfterTabChange`).
+placeholder: a pane drops it once another tab of that pane is active, and keeps only its focused New
+tab when several are open (`normalizePaneAfterTabChange`).
+
+A workspace row narrower than Side panel minimum plus Main minimum (600) closes its docked Side panel.
+Opening it then shows the panel over the whole row; every opener sets the same pane state, so none
+checks the width. Widening the row reopens the dock if it was open when the row narrowed and the
+user has not opened or closed it since. The memory of that state lives in the frame, not in the saved
+layout (`stepNarrowSidePanel`).
 
 ## Placement intent
 

@@ -672,11 +672,13 @@ function normalizePaneAfterTabChange(pane: SplitPaneInternal): SplitPaneInternal
   const focusedTab =
     normalizedTabs.find((tab) => tab.tabId === pane.focusedTabId) ??
     normalizedTabs[normalizedTabs.length - 1];
-  // A New tab launcher is a placeholder: it goes as soon as another tab of its pane is active.
-  const tabs =
-    focusedTab && focusedTab.target.kind !== "new_tab"
-      ? normalizedTabs.filter((tab) => tab.target.kind !== "new_tab")
-      : normalizedTabs;
+  // A New tab launcher is a placeholder: it goes as soon as another tab of its pane is active,
+  // and only the focused one stays when several are open.
+  const tabs = normalizedTabs.filter(
+    (tab) =>
+      tab.target.kind !== "new_tab" ||
+      (focusedTab?.target.kind === "new_tab" && tab === focusedTab),
+  );
   const tabIds = tabs.map((tab) => tab.tabId);
   const focusedTabId = focusedTab?.tabId ?? null;
 

@@ -849,6 +849,7 @@ export const ar: TranslationResources = {
       },
       launcher: {
         searchPlaceholder: "ابحث عن الملفات أو أدخل عنوان URL",
+        searchFilesPlaceholder: "ابحث عن الملفات",
         sideChat: "محادثة جانبية",
         comingSoon: "قريبًا",
       },

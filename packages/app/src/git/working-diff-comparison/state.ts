@@ -142,6 +142,18 @@ export function resolveWorkingDiffPickedBaseFromState(
 }
 
 /**
+ * The branch Branch compares with: the one the user picked, else the repo's default branch. The
+ * checkout's own base is only a fallback for a repo that reports no default branch.
+ */
+export function resolveWorkingDiffBaseRef(input: {
+  pickedBaseRef?: string;
+  defaultBaseRef?: string | null;
+  checkoutBaseRef?: string;
+}): string | undefined {
+  return input.pickedBaseRef ?? input.defaultBaseRef ?? input.checkoutBaseRef;
+}
+
+/**
  * The daemon compare for a scope. Branch compares the picked branch with the working tree, so committed and pending edits show together.
  * `baseRef` is what the compare itself needs: the branch (kept for every scope so review drafts stay
  * tied to the same base), or the commit sha for a Committed scope.
@@ -149,12 +161,13 @@ export function resolveWorkingDiffPickedBaseFromState(
 export function resolveWorkingDiffCompare(input: {
   scope: WorkingDiffScope;
   pickedBaseRef?: string;
+  defaultBaseRef?: string | null;
   checkoutBaseRef?: string;
   commit?: WorkingDiffCommit;
   /** The agent selected in the focused Main pane, and whether its turn is still running. */
   lastTurn?: { agentId: string; running: boolean };
 }): { mode: WorkingDiffComparison; baseRef?: string } {
-  const baseRef = input.pickedBaseRef ?? input.checkoutBaseRef;
+  const baseRef = resolveWorkingDiffBaseRef(input);
   switch (input.scope) {
     case "lastTurn":
       return {

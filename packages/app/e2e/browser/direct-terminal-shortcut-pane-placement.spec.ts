@@ -8,7 +8,10 @@ import {
   pressDirectNewTabShortcut,
 } from "../support/helpers/launcher";
 import { seedWorkspace } from "../support/helpers/seed-client";
-import { waitForWorkspaceTabsVisible } from "../support/helpers/workspace-tabs";
+import {
+  launchFromSidePanel,
+  waitForWorkspaceTabsVisible,
+} from "../support/helpers/workspace-tabs";
 
 test.describe("Direct terminal shortcut pane placement", () => {
   test.use({ viewport: { width: 1600, height: 900 } });
@@ -84,8 +87,7 @@ async function expectPanesKeepTabRails(page: Page, panes: Locator[]) {
 }
 
 async function launchTerminalFromPaneRail(page: Page, pane: Locator) {
-  await pane.getByTestId("workspace-new-tab-button").click();
-  await page.getByTestId("workspace-new-tab-menu-terminal").filter({ visible: true }).click();
+  await launchFromSidePanel(page, /^Terminal/);
   await expect(pane.getByTestId("terminal-surface")).toBeVisible({ timeout: 30_000 });
 }
 

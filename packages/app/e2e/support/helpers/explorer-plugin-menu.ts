@@ -8,7 +8,7 @@ import { connectNewWorkspaceDaemonClient } from "./new-workspace";
 import { approveClientPluginsInUi } from "./plugin-execution-approval";
 import { pluginRequirements } from "./plugin-fixture";
 import { seedWorkspace } from "./seed-client";
-import { ensureExplorerSidebar } from "./workspace-tabs";
+import { launchFromSidePanel, openSidePanelNewTab } from "./workspace-tabs";
 
 type ExplorerPanelWorkspace = Awaited<ReturnType<typeof seedWorkspace>>;
 
@@ -34,19 +34,15 @@ export default function contribute(client) {
   return directory;
 }
 
+/** Opens the Side panel's New tab launcher and returns it. */
 async function openExplorerMenu(page: Page) {
-  const explorer = await ensureExplorerSidebar(page);
-  await explorer.getByRole("button", { name: "New tab", exact: true }).click();
-  const menu = page.getByTestId("workspace-new-tab-menu").filter({ visible: true });
-  await expect(menu).toBeVisible();
-  await expect(menu).toHaveCSS("opacity", "1");
-  return menu;
+  await openSidePanelNewTab(page);
+  return page.getByTestId("workspace-new-tab-panel").filter({ visible: true });
 }
 
 async function launchExplorerView(page: Page, name: string | RegExp) {
-  const menu = await openExplorerMenu(page);
-  await menu.getByRole("menuitem", { name, exact: true }).click();
-  await expect(menu).not.toBeVisible();
+  await launchFromSidePanel(page, name);
+  await expect(page.getByTestId("workspace-new-tab-panel").filter({ visible: true })).toBeHidden();
 }
 
 export async function withExplorerPanelPlugins(
@@ -82,12 +78,9 @@ export async function withExplorerPanelPlugins(
 
 export async function expectWorkspacePanelsInExplorerLauncher(page: Page) {
   const menu = await openExplorerMenu(page);
-  await expect(menu.getByRole("menuitem", { name: "Review", exact: true })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "Review agent", exact: true })).toHaveCount(0);
-  await expect(menu.getByRole("menuitem", { name: "Review main only", exact: true })).toHaveCount(
-    0,
-  );
-  await page.keyboard.press("Escape");
+  await expect(menu.getByRole("button", { name: "Review", exact: true })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Review agent", exact: true })).toHaveCount(0);
+  await expect(menu.getByRole("button", { name: "Review main only", exact: true })).toHaveCount(0);
 }
 
 export async function openWorkspacePanelFromExplorerMenu(
@@ -100,13 +93,13 @@ export async function openWorkspacePanelFromExplorerMenu(
     body: await page.screenshot({ path: testInfo.outputPath("explorer-panel-menu.png") }),
     contentType: "image/png",
   });
-  await expect(menu.getByRole("menuitem", { name: "Review", exact: true })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "Other review", exact: true })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "Review summary", exact: true })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Review", exact: true })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Other review", exact: true })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Review summary", exact: true })).toBeVisible();
   await expect(
-    menu.getByRole("menuitem", { name: "Other review summary", exact: true }),
+    menu.getByRole("button", { name: "Other review summary", exact: true }),
   ).toBeVisible();
-  await menu.getByRole("menuitem", { name: "Review", exact: true }).click();
+  await menu.getByRole("button", { name: "Review", exact: true }).click();
   await expect(
     page.getByText(`Review workspace ${workspace.workspaceId}`, { exact: true }),
   ).toBeVisible();
@@ -134,17 +127,11 @@ export async function expectIndependentExplorerPanelTabs(
   await expect(tabs.getByRole("button", { name: "Review summary", exact: true })).toBeVisible();
   const files = tabs.getByRole("button", { name: "Browse workspace files", exact: true });
   await expect(files).toHaveCount(1);
-  const menu = await openExplorerMenu(page);
-  await expect(menu.getByRole("menuitem", { name: /^Files/ })).toHaveCount(0);
-  await page.keyboard.press("Escape");
   await files.click({ button: "right", position: { x: 12, y: 13 } });
   await page.getByRole("menuitem", { name: "Close", exact: true }).click();
   await expect(files).toHaveCount(0);
   await launchExplorerView(page, /^Files/);
   await expect(files).toHaveCount(1);
-  const restoredMenu = await openExplorerMenu(page);
-  await expect(restoredMenu.getByRole("menuitem", { name: /^Files/ })).toHaveCount(0);
-  await page.keyboard.press("Escape");
 }
 
 export async function expectExplorerPanelWithFocusedAgent(
@@ -165,11 +152,11 @@ export async function expectExplorerPanelWithFocusedAgent(
     page.getByTestId(`workspace-tab-agent_${agent.id}`).filter({ visible: true }),
   ).toHaveAttribute("aria-selected", "true");
   const menu = await openExplorerMenu(page);
-  await expect(menu.getByRole("menuitem", { name: "Review agent", exact: true })).toHaveCount(0);
-  await expect(menu.getByRole("menuitem", { name: "Other review agent", exact: true })).toHaveCount(
+  await expect(menu.getByRole("button", { name: "Review agent", exact: true })).toHaveCount(0);
+  await expect(menu.getByRole("button", { name: "Other review agent", exact: true })).toHaveCount(
     0,
   );
-  await menu.getByRole("menuitem", { name: "Review", exact: true }).click();
+  await menu.getByRole("button", { name: "Review", exact: true }).click();
   await expect(
     page.getByText(`Review workspace ${workspace.workspaceId}`, { exact: true }),
   ).toBeVisible();

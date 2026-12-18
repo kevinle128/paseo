@@ -427,7 +427,8 @@ The Changes panel's Last Turn scope compares the working tree at the start of an
 - The start snapshot is taken before the provider's `startTurn`, so the first write of the turn is inside the window. A turn the provider starts on its own is snapshotted when the daemon learns of it; writes before that are missed.
 - A new turn replaces `start` and deletes `end` in one `git update-ref` transaction. The end snapshot is written only while `start` still holds that turn's snapshot, so a turn that finishes late cannot overwrite a newer turn.
 - A snapshot failure is logged and the turn runs. Last Turn then reports that the turn has no snapshot.
-- Archive, delete, and daemon start (for agents that no longer exist) remove the refs.
+- A turn whose start snapshot fails removes the agent's refs, so Last Turn never shows the previous turn's changes.
+- Archive and delete remove the refs. Daemon start removes the refs of agents this registry holds as archived and leaves other ids alone, because a second daemon (a dev daemon with its own `PASEO_HOME`) can share the repository.
 - The snapshot adds files to a copy of the index, so it respects `.gitignore` and never touches the real index or stash. Normal `git push` does not send `refs/paseo/*`; `git push --mirror` does, and the objects hold changed tracked files and untracked, non-ignored files.
 
 ## Workspace activity

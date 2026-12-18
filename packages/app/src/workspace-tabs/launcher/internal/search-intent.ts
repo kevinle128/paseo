@@ -5,7 +5,7 @@ export type LauncherSearchIntent = { kind: "url"; url: string } | { kind: "file"
 
 const SCHEME = /^[a-z][a-z\d+.-]*:\/\//i;
 const HOST_WITH_OPTIONAL_PORT = /^((?:[a-z\d-]+\.)*[a-z\d-]+)(?::(\d+))?(?:[/?#].*)?$/i;
-const SINGLE_LABEL_HOST_PORT = /^[a-z\d-]+:\d+(?:[/?#]|$)/i;
+const HOST_PORT = /^(?:[a-z\d-]+\.)*[a-z\d-]+:\d+(?:[/?#]|$)/i;
 const IPV4_LABEL = /^\d{1,3}$/;
 const ALPHABETIC_TLD = /^[a-z]{2,}$/i;
 
@@ -34,8 +34,8 @@ export function classifyLauncherSearch(
   const value = raw.trim();
   if (!value) return null;
   if (options.browserAvailable && !/\s/.test(value) && looksLikeUrl(value)) {
-    // normalizeBrowserUrl reads `devbox:8080` as a scheme, so a bare host with a port gets http here.
-    const url = SINGLE_LABEL_HOST_PORT.test(value) ? `http://${value}` : normalizeBrowserUrl(value);
+    // normalizeBrowserUrl reads `devbox:8080` or `dev.example.com:8080` as a scheme, so a bare host with a port gets http here.
+    const url = HOST_PORT.test(value) ? `http://${value}` : normalizeBrowserUrl(value);
     return { kind: "url", url };
   }
   return { kind: "file", query: value };

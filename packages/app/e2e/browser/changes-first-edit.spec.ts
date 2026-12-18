@@ -2,7 +2,7 @@ import { appendFile } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/fixtures";
-import { openChangesTreePanel } from "../support/helpers/workspace-tabs";
+import { launchFromSidePanel, openChangesTreePanel } from "../support/helpers/workspace-tabs";
 
 function changesTree(page: Page) {
   return page.getByTestId("changes-tree-panel").filter({ visible: true });
@@ -41,8 +41,7 @@ async function expectReadmeDiff(page: Page, additions: number) {
 }
 
 async function openDiffFromNewTabMenu(page: Page) {
-  await page.getByTestId("workspace-new-tab-button").filter({ visible: true }).first().click();
-  await page.getByTestId("workspace-new-tab-menu-diff").filter({ visible: true }).first().click();
+  await launchFromSidePanel(page, /^Changes/);
   await expect(
     page
       .getByTestId("working-diff-panel")

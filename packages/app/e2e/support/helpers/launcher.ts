@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { buildHostWorkspaceRoute } from "../../../src/utils/host-routes";
 import { createTempGitRepo } from "./workspace";
 import { getServerId } from "./server-id";
-import { createAgentTabFromMenu } from "./workspace-tabs";
+import { createAgentTabFromMenu, openSidePanelNewTab } from "./workspace-tabs";
 
 // ─── Navigation ────────────────────────────────────────────────────────────
 
@@ -94,21 +94,16 @@ export async function clickNewChat(page: Page): Promise<void> {
   await createAgentTabFromMenu(page);
 }
 
-/** Choose Terminal from the pane-local `+` menu. */
+/** Choose Terminal on the Side panel's New tab launcher. */
 export async function clickNewTerminal(page: Page): Promise<void> {
   const item = await openNewTerminalMenuItem(page);
   await item.click();
 }
 
-/** Open the New tab menu and return its Terminal item, for callers that time the click. */
+/** Open the Side panel's New tab launcher and return its Terminal card, for callers that time the click. */
 export async function openNewTerminalMenuItem(page: Page): Promise<Locator> {
-  const trigger = page.getByTestId("workspace-new-tab-button").filter({ visible: true }).first();
-  await expect(trigger).toBeVisible({ timeout: 10_000 });
-  await trigger.click();
-  const item = page
-    .getByTestId("workspace-new-tab-menu-terminal")
-    .filter({ visible: true })
-    .first();
+  await openSidePanelNewTab(page);
+  const item = page.getByTestId("workspace-new-tab-terminal").filter({ visible: true }).first();
   await expect(item).toBeVisible({ timeout: 10_000 });
   return item;
 }

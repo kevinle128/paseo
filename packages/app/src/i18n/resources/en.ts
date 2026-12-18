@@ -848,6 +848,7 @@ export const en = {
       },
       launcher: {
         searchPlaceholder: "Search files or enter a URL",
+        searchFilesPlaceholder: "Search files",
         sideChat: "Side chat",
         comingSoon: "Coming soon",
       },

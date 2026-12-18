@@ -9114,6 +9114,38 @@ test("a turn writes start and end snapshot refs, and archiving removes them", as
   expect(refs()).toBe("");
 });
 
+test("a turn whose start snapshot fails leaves no refs from the previous turn", async () => {
+  const workdir = realpathSync(mkdtempSync(join(tmpdir(), "agent-manager-turn-snapshot-fail-")));
+  onTestFinished(() => rmSync(workdir, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: workdir, encoding: "utf8" });
+  git("init", "-q");
+  git("config", "user.email", "t@example.com");
+  git("config", "user.name", "t");
+  writeFileSync(join(workdir, "a.txt"), "one\n");
+  git("add", ".");
+  git("commit", "-qm", "init");
+  const manager = new AgentManager({
+    clients: { codex: new TestAgentClient() },
+    registry: new AgentStorage(join(workdir, ".agents"), logger),
+    logger,
+    turnSnapshots: true,
+    idFactory: () => "00000000-0000-4000-8000-000000000778",
+  });
+  const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  const refs = () => git("for-each-ref", "--format=%(refname)", "refs/paseo/turns/").trim();
+
+  await manager.runAgent(agent.id, "first");
+  await vi.waitFor(() => expect(refs().split("\n")).toHaveLength(2));
+
+  // A corrupt index makes the next snapshot fail.
+  writeFileSync(join(workdir, ".git", "index"), "not an index");
+  await manager.runAgent(agent.id, "second");
+
+  await vi.waitFor(() => expect(refs()).toBe(""));
+});
+
 test("waitForAgentEvent does not resolve idle until foreground turn is finalized", async () => {
   const workdir = mkdtempSync(join(tmpdir(), "agent-manager-wait-coherence-"));
   const storagePath = join(workdir, "agents");

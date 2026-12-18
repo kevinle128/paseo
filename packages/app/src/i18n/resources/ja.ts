@@ -856,6 +856,7 @@ export const ja: TranslationResources = {
       },
       launcher: {
         searchPlaceholder: "ファイルを検索、または URL を入力",
+        searchFilesPlaceholder: "ファイルを検索",
         sideChat: "サイドチャット",
         comingSoon: "近日公開",
       },

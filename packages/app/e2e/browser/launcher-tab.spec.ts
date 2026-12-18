@@ -19,11 +19,6 @@ import {
 import { expectComposerVisible, composerLocator } from "../support/helpers/composer";
 import { expectTerminalSurfaceVisible } from "../support/helpers/terminal-perf";
 import { seedWorkspace, type SeededWorkspace } from "../support/helpers/seed-client";
-import {
-  expectTerminalOutputContains,
-  seedTerminalProfiles,
-  type TerminalProfile,
-} from "../support/helpers/new-workspace-launch";
 import { gotoAppShell } from "../support/helpers/app";
 import { runCommandCenterItem } from "../support/helpers/command-center";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
@@ -33,13 +28,6 @@ import { getServerId } from "../support/helpers/server-id";
 
 let workspace: SeededWorkspace;
 let secondWorkspaceId: string | null = null;
-
-const EMPTY_PROMPT_PROFILE: TerminalProfile = {
-  id: "e2e-empty-prompt",
-  name: "Empty Prompt",
-  command: "/bin/sh",
-  args: ["-c", 'echo prompt-args: "$#"; exec cat', "profile-name", "{{{prompt}}}"],
-};
 
 async function tabTestIds(tabs: Locator): Promise<(string | null)[]> {
   return tabs.evaluateAll((elements) =>
@@ -121,7 +109,7 @@ test.describe("Tab creation", () => {
     await expect.poll(() => countTabsOfKind(page, "new_tab")).toBe(newTabCountBefore);
   });
 
-  test("opens the menu, then creates independent New tabs without creating agents", async ({
+  test("opens a New tab launcher, and a second one replaces the first without creating agents", async ({
     page,
   }) => {
     await gotoWorkspace(page, workspace.workspaceId);
@@ -129,31 +117,26 @@ test.describe("Tab creation", () => {
     const newTabs = page
       .locator('[data-testid^="workspace-tab-tab_"]')
       .filter({ hasText: "New tab" });
-    // The workspace opens on a New tab of its own; count from the tab the shortcut adds.
+    // The workspace opens on a New tab of its own, and a pane keeps only its focused one.
     await expect(newTabs.first()).toBeVisible();
     const openedCount = await newTabs.count();
-    await pressNewTabShortcut(page);
-    await expect(newTabs).toHaveCount(openedCount + 1);
-    const countBefore = openedCount + 1;
     const draftCount = await countTabsOfKind(page, "draft");
 
-    await test.step("opening the plus menu leaves the current tabs intact", async () => {
-      await page.getByTestId("workspace-new-tab-button").filter({ visible: true }).click();
+    await test.step("the plus button opens the launcher", async () => {
+      await page.getByTestId("workspace-new-tab-button").filter({ visible: true }).first().click();
       await expect(
-        page.getByTestId("workspace-new-tab-menu").filter({ visible: true }),
+        page.getByTestId("workspace-new-tab-panel").filter({ visible: true }),
       ).toBeVisible();
-      await expect(newTabs).toHaveCount(countBefore);
-      await page.keyboard.press("Escape");
+      await expect(newTabs).toHaveCount(openedCount);
     });
-    await test.step("two shortcuts open two independent launchers", async () => {
-      await pressNewTabShortcut(page);
-      await expect(newTabs).toHaveCount(countBefore + 1);
+    await test.step("two shortcuts never stack New tabs", async () => {
       const firstIds = await tabTestIds(newTabs);
       await pressNewTabShortcut(page);
-      await expect(newTabs).toHaveCount(countBefore + 2);
+      await pressNewTabShortcut(page);
+      await expect(newTabs).toHaveCount(openedCount);
       const ids = await tabTestIds(newTabs);
       expect(new Set(ids).size).toBe(ids.length);
-      expect(ids).toEqual(expect.arrayContaining(firstIds));
+      expect(firstIds).toHaveLength(openedCount);
       expect(await countTabsOfKind(page, "draft")).toBe(draftCount);
       await expect(
         page.getByTestId("workspace-new-tab-panel").filter({ visible: true }),
@@ -161,25 +144,14 @@ test.describe("Tab creation", () => {
     });
   });
 
-  test("New tab exposes shortcuts and supports arrow navigation after refocus", async ({
-    page,
-  }) => {
+  test("New tab exposes the Agent shortcut and keeps focus after refocus", async ({ page }) => {
     await gotoWorkspace(page, workspace.workspaceId);
     await openNewTabMenuWithShortcut(page);
 
     const panel = page.getByTestId("workspace-new-tab-panel").filter({ visible: true });
     const agent = panel.getByRole("button", { name: /^Agent/ });
-    const terminal = panel.getByRole("button", { name: /^Terminal/ });
-    const diff = panel.getByRole("button", { name: /Diff/ });
     const shortcutPrefix = process.platform === "darwin" ? /⇧⌘/ : /Ctrl.*Shift/;
     await expect(agent).toContainText(new RegExp(`${shortcutPrefix.source}.*A`));
-    await expect(terminal).toContainText(new RegExp(`${shortcutPrefix.source}.*T`));
-    await expect(diff).toContainText(new RegExp(`${shortcutPrefix.source}.*G`));
-    await expect(agent).toBeFocused();
-
-    await page.keyboard.press("ArrowDown");
-    await expect(terminal).toBeFocused();
-    await page.keyboard.press("ArrowUp");
     await expect(agent).toBeFocused();
 
     await pressDirectNewTabShortcut(page, "e");
@@ -247,87 +219,6 @@ test.describe("Tab creation", () => {
       expect(tabsAfter.filter((id) => id.includes("terminal"))).toHaveLength(1);
     } finally {
       await terminalWorkspace.cleanup();
-    }
-  });
-
-  test("launching a profile from the New tab menu drops its empty prompt argument", async ({
-    page,
-  }) => {
-    test.setTimeout(45_000);
-    const profileSeed = await seedTerminalProfiles([EMPTY_PROMPT_PROFILE]);
-
-    try {
-      await gotoWorkspace(page, workspace.workspaceId);
-      await page.getByTestId("workspace-new-tab-button").filter({ visible: true }).click();
-      await page
-        .getByTestId("workspace-new-tab-menu")
-        .filter({ visible: true })
-        .getByRole("menuitem", { name: EMPTY_PROMPT_PROFILE.name })
-        .click();
-
-      await expectTerminalOutputContains(page, "prompt-args: 0");
-    } finally {
-      await profileSeed.restore();
-    }
-  });
-
-  test("terminal profiles are grouped with a settings action", async ({ page }) => {
-    await gotoWorkspace(page, workspace.workspaceId);
-    await page.getByTestId("workspace-new-tab-button").filter({ visible: true }).click();
-
-    const menu = page.getByTestId("workspace-new-tab-menu").filter({ visible: true });
-    await expect(menu.getByText("Terminal profiles", { exact: true })).toBeVisible();
-
-    const editProfiles = menu.getByTestId("workspace-new-tab-menu-edit-terminal-profiles");
-    await expect(editProfiles).toHaveAccessibleName("Edit profiles");
-
-    await editProfiles.click();
-    await expect(page).toHaveURL(/\/settings\/hosts\/[^/]+\/terminals$/);
-  });
-
-  test("Cursor CLI profile uses the Cursor icon in New tab and host settings", async ({ page }) => {
-    const guessed: TerminalProfile = {
-      id: "e2e-cursor-guessed",
-      name: "Cursor guessed",
-      command: "cursor-agent",
-      args: ["{{{prompt}}}"],
-    };
-    const explicit: TerminalProfile = {
-      ...guessed,
-      id: "e2e-cursor-explicit",
-      name: "Cursor explicit",
-      icon: "cursor",
-    };
-    const profileSeed = await seedTerminalProfiles([guessed, explicit]);
-
-    try {
-      await gotoWorkspace(page, workspace.workspaceId);
-      await page.getByTestId("workspace-new-tab-button").filter({ visible: true }).click();
-
-      const menu = page.getByTestId("workspace-new-tab-menu").filter({ visible: true });
-      const menuIconPath = (name: string) =>
-        menu
-          .getByRole("menuitem", { name })
-          .evaluate((element) => element.querySelector("svg path")?.getAttribute("d") ?? null);
-      const guessedMenuPath = await menuIconPath(guessed.name);
-      const explicitMenuPath = await menuIconPath(explicit.name);
-
-      await menu.getByTestId("workspace-new-tab-menu-edit-terminal-profiles").click();
-      await expect(page).toHaveURL(/\/settings\/hosts\/[^/]+\/terminals$/);
-
-      const settingsIconPath = (id: string) =>
-        page
-          .getByTestId(`terminal-profile-row-${id}`)
-          .evaluate((element) => element.querySelector("svg path")?.getAttribute("d") ?? null);
-      const guessedSettingsPath = await settingsIconPath(guessed.id);
-      const explicitSettingsPath = await settingsIconPath(explicit.id);
-
-      expect(explicitMenuPath).not.toBeNull();
-      expect(explicitSettingsPath).not.toBeNull();
-      expect.soft(guessedMenuPath, "New tab Cursor profile icon").toBe(explicitMenuPath);
-      expect.soft(guessedSettingsPath, "Settings Cursor profile icon").toBe(explicitSettingsPath);
-    } finally {
-      await profileSeed.restore();
     }
   });
 });

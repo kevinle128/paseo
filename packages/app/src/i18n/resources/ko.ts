@@ -851,6 +851,7 @@ export const ko: TranslationResources = {
       },
       launcher: {
         searchPlaceholder: "파일 검색 또는 URL 입력",
+        searchFilesPlaceholder: "파일 검색",
         sideChat: "사이드 채팅",
         comingSoon: "곧 제공 예정",
       },

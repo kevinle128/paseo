@@ -852,6 +852,7 @@ export const viVN: TranslationResources = {
       },
       launcher: {
         searchPlaceholder: "Tìm tệp hoặc nhập URL",
+        searchFilesPlaceholder: "Tìm tệp",
         sideChat: "Trò chuyện bên",
         comingSoon: "Sắp ra mắt",
       },

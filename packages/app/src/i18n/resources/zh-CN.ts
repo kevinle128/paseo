@@ -849,6 +849,7 @@ export const zhCN: TranslationResources = {
       },
       launcher: {
         searchPlaceholder: "搜索文件或输入网址",
+        searchFilesPlaceholder: "搜索文件",
         sideChat: "侧边聊天",
         comingSoon: "即将推出",
       },

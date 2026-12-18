@@ -857,6 +857,7 @@ export const ru: TranslationResources = {
       },
       launcher: {
         searchPlaceholder: "Найдите файл или введите URL",
+        searchFilesPlaceholder: "Поиск файлов",
         sideChat: "Боковой чат",
         comingSoon: "Скоро",
       },

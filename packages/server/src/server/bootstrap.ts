@@ -1636,12 +1636,11 @@ async function assemblePaseoDaemon({
     { elapsed: elapsed() },
     `Agent registry loaded (${persistedRecords.length} record${persistedRecords.length === 1 ? "" : "s"}); agents will initialize on demand`,
   );
-  // Refs of agents that were archived or deleted while the daemon was down.
+  // Refs of agents archived while the daemon was down. Other ids may belong to another daemon.
   void sweepTurnSnapshots({
     cwds: persistedRecords.map((record) => record.cwd),
-    isLive: (agentId) =>
-      agentManager.getAgent(agentId) !== null ||
-      persistedRecords.some((record) => record.id === agentId && !record.archivedAt),
+    isArchived: (agentId) =>
+      persistedRecords.some((record) => record.id === agentId && Boolean(record.archivedAt)),
     logger,
   });
   logger.info(

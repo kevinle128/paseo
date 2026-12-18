@@ -17,7 +17,10 @@ import { diffEntryHeaders } from "./diff-snapshot";
 import { useCheckoutDiffQuery } from "@/git/use-diff-query";
 import { useCheckoutStatusQuery } from "@/git/use-status-query";
 import { useWorkingDiffComparison } from "@/git/working-diff-comparison";
-import { resolveWorkingDiffCompare } from "@/git/working-diff-comparison/state";
+import {
+  resolveWorkingDiffBaseRef,
+  resolveWorkingDiffCompare,
+} from "@/git/working-diff-comparison/state";
 
 interface UseWorkingDiffOptions {
   serverId: string;
@@ -84,7 +87,7 @@ export function useWorkingDiff({
   );
   // COMPAT(diffSubscription): added in v0.15.0, remove after 2027-05-06.
   const checkoutBaseRef = resolveCheckoutBaseRef(gitStatus, modernDiff);
-  const defaultBaseRef = gitStatus?.defaultBaseRef ?? checkoutBaseRef;
+  const defaultBaseRef = gitStatus?.defaultBaseRef;
   const currentBranchName =
     gitStatus?.currentBranch && gitStatus.currentBranch !== "HEAD" ? gitStatus.currentBranch : null;
 
@@ -102,12 +105,13 @@ export function useWorkingDiff({
   const { mode: diffMode, baseRef: compareRef } = resolveWorkingDiffCompare({
     scope,
     pickedBaseRef,
+    defaultBaseRef,
     checkoutBaseRef,
     commit,
     lastTurn: lastTurn.target,
   });
   // The branch the compare picker shows. A Committed scope compares a commit instead.
-  const baseRef = pickedBaseRef ?? checkoutBaseRef;
+  const baseRef = resolveWorkingDiffBaseRef({ pickedBaseRef, defaultBaseRef, checkoutBaseRef });
   const selectLastTurn = useCallback(() => selectScope("lastTurn"), [selectScope]);
   const selectUncommitted = useCallback(() => selectScope("uncommitted"), [selectScope]);
   const selectUnstaged = useCallback(() => selectScope("unstaged"), [selectScope]);
@@ -166,7 +170,7 @@ export function useWorkingDiff({
     statusErrorMessage,
     scope,
     baseRef,
-    defaultBaseRef,
+    defaultBaseRef: defaultBaseRef ?? checkoutBaseRef,
     currentBranchName,
     diffMode,
     compareRef,

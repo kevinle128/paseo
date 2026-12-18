@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { View, type LayoutChangeEvent } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
@@ -8,10 +8,44 @@ import {
 import { useIsMobilePanelActive } from "@/mobile-panels/provider";
 import { MobilePanelOverlay } from "@/mobile-panels/presentation";
 import { RetainedPanelActivity } from "@/components/retained-panel";
-import { resolveExplorerSidebarWidth } from "@/components/explorer-sidebar-layout";
-import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
+import {
+  isExplorerRowNarrow,
+  resolveExplorerSidebarWidth,
+  stepNarrowSidePanel,
+  type NarrowSidePanelState,
+} from "@/components/explorer-sidebar-layout";
+import {
+  selectIsExplorerSidebarVisible,
+  useWorkspaceLayoutStore,
+} from "@/stores/workspace-layout-store";
 import { useExplorerGeometry } from "./geometry";
 import type { ExplorerFrameProps } from "./frame-props";
+
+/**
+ * A row too narrow for Side panel plus Main closes its docked Side panel. Opening it then shows it
+ * over the whole row, and widening the row restores the dock. Every way of opening the Side panel
+ * sets the same pane state, so none of them needs to know about the row width.
+ */
+function useNarrowRowSidePanel(input: {
+  active: boolean;
+  persistenceKey: string;
+  containerWidth: number;
+}): boolean {
+  const { active, persistenceKey, containerWidth } = input;
+  const narrow = active && isExplorerRowNarrow(containerWidth);
+  const paneOpen = useWorkspaceLayoutStore((state) =>
+    selectIsExplorerSidebarVisible(state, persistenceKey),
+  );
+  const stateRef = useRef<NarrowSidePanelState>({ narrow: false, restoreOpen: false });
+  useEffect(() => {
+    const step = stepNarrowSidePanel(stateRef.current, { narrow, paneOpen });
+    stateRef.current = step.state;
+    const store = useWorkspaceLayoutStore.getState();
+    if (step.action === "hide") store.hideExplorerSidebar(persistenceKey);
+    if (step.action === "show") store.showExplorerSidebar(persistenceKey);
+  }, [narrow, paneOpen, persistenceKey]);
+  return narrow;
+}
 
 function ExplorerFrameBase({
   children,
@@ -30,7 +64,12 @@ function ExplorerFrameBase({
   const overlay = presentation === "overlay";
   const settledOpen = useIsMobilePanelActive("file-explorer");
   const active = isWorkspaceActive && (overlay ? settledOpen : isOpen);
-  const resizeEnabled = isWorkspaceActive && !overlay && isOpen;
+  const narrowRow = useNarrowRowSidePanel({
+    active: isWorkspaceActive && !overlay,
+    persistenceKey,
+    containerWidth,
+  });
+  const resizeEnabled = isWorkspaceActive && !overlay && isOpen && !narrowRow;
   const { gesture, gestureRef } = useCloseFileExplorerGesture(isWorkspaceActive && overlay);
   const storedWidth = useWorkspaceLayoutStore(
     (state) => state.explorerSidebarWidthByWorkspace[persistenceKey],
@@ -64,7 +103,7 @@ function ExplorerFrameBase({
           closeGesture={gesture}
           presentation={presentation}
           dockVisible={isOpen}
-          frameStyle={geometry.frameStyle}
+          frameStyle={narrowRow ? styles.narrowRowOverlay : geometry.frameStyle}
           panelStyle={[{ backgroundColor: surfaceColor }, geometry.panelStyle]}
         >
           <View style={styles.content}>
@@ -82,6 +121,8 @@ export const ExplorerFrame = withUnistyles(ExplorerFrameBase, (theme) => ({
 }));
 const styles = StyleSheet.create({
   content: { flex: 1, minHeight: 0 },
+  // Covers the whole workspace row, so the Main panel of a narrow cell is hidden behind it.
+  narrowRowOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 10 },
   // Measure the workspace row even when the dock is closed. The gesture host stays in its slot.
   measurement: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
 });

@@ -1464,6 +1464,33 @@ describe("workspace-layout-store actions", () => {
     expect(findPaneById(layout.root, "explorer")?.tabIds).toContain(newTabId);
   });
 
+  it("keeps only the focused New tab when + is pressed twice in the Side panel", () => {
+    const workspaceKey = createWorkspaceKey();
+    const store = workspaceLayoutStore.getState();
+    store.openTab({
+      workspaceKey,
+      target: { kind: "file", path: "/repo/notes.md" },
+      intent: "reveal",
+    });
+    const openNewTab = () =>
+      store.openTab({
+        workspaceKey,
+        target: { kind: "new_tab" },
+        intent: "new",
+        placement: { mode: "pane", paneId: "explorer" },
+      }) as string;
+    openNewTab();
+    const second = openNewTab();
+
+    const root = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey].root;
+    const pane = findPaneById(root, "explorer");
+    const emptyTabs = collectAllTabs(root).filter(
+      (tab) => tab.target.kind === "new_tab" && pane?.tabIds.includes(tab.tabId),
+    );
+    expect(emptyTabs.map((tab) => tab.tabId)).toEqual([second]);
+    expect(pane?.focusedTabId).toBe(second);
+  });
+
   it("refuses to retarget a Side panel terminal to an agent", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();

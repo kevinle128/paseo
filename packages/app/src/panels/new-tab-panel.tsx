@@ -195,11 +195,15 @@ function LauncherSearch({
     [onArrowDown, submit],
   );
 
+  const placeholder = launcher.showBrowser
+    ? t("workspace.tabs.launcher.searchPlaceholder")
+    : t("workspace.tabs.launcher.searchFilesPlaceholder");
+
   return (
     <FormTextInput
       ref={inputRef}
-      accessibilityLabel={t("workspace.tabs.launcher.searchPlaceholder")}
-      placeholder={t("workspace.tabs.launcher.searchPlaceholder")}
+      accessibilityLabel={placeholder}
+      placeholder={placeholder}
       autoCapitalize="none"
       autoCorrect={false}
       blurOnSubmit={false}

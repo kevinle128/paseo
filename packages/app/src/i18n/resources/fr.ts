@@ -856,6 +856,7 @@ export const fr: TranslationResources = {
       },
       launcher: {
         searchPlaceholder: "Rechercher des fichiers ou saisir une URL",
+        searchFilesPlaceholder: "Rechercher des fichiers",
         sideChat: "Discussion latérale",
         comingSoon: "Bientôt disponible",
       },

@@ -201,6 +201,17 @@ describe("NewTabPanel launcher", () => {
     expect(renderedRowIds).not.toContain("workspace-new-tab-browser");
   });
 
+  it("asks for files only when the browser is not available", () => {
+    const searchPlaceholder = () =>
+      host.querySelector('[data-testid="workspace-new-tab-search"]')?.getAttribute("placeholder");
+
+    renderPanel(PANE_VALUE);
+    expect(searchPlaceholder()).toBe("Search files or enter a URL");
+
+    renderPanel(PANE_VALUE, { ...LAUNCHER_VALUE, showBrowser: false });
+    expect(searchPlaceholder()).toBe("Search files");
+  });
+
   it("answers Side chat with a Coming soon toast and opens nothing", () => {
     renderPanel(PANE_VALUE);
 

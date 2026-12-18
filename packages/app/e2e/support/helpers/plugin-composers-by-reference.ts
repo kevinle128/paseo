@@ -29,6 +29,7 @@ import {
   createAgentTabFromMenu,
   dragTabIntoExplorer,
   ensureExplorerSidebar,
+  launchFromSidePanel,
 } from "./workspace-tabs";
 
 const WIDE = { width: 1440, height: 900 };
@@ -92,13 +93,7 @@ export async function withComposerToolsExample(
     await run({
       openComposerToolsInExplorer: () =>
         test.step("open the Composer tools panel in the Explorer", async () => {
-          const explorer = await ensureExplorerSidebar(page);
-          await explorer.getByRole("button", { name: "New tab", exact: true }).click();
-          await page
-            .getByTestId("workspace-new-tab-menu")
-            .filter({ visible: true })
-            .getByRole("menuitem", { name: "Composer tools", exact: true })
-            .click();
+          await launchFromSidePanel(page, "Composer tools");
           await expect(page.getByText("Focused agent: mock", { exact: true })).toBeVisible();
         }),
       typeInComposer: (text, cursorAfter) =>
@@ -393,13 +388,7 @@ export default function contribute(client) {
         test.step("use a phone-sized window", () => page.setViewportSize(COMPACT)),
       coverComposerWithExplorerPanel: () =>
         test.step("open the plugin's panel in the Explorer, covering the composer", async () => {
-          const explorer = await ensureExplorerSidebar(page);
-          await explorer.getByRole("button", { name: "New tab", exact: true }).click();
-          await page
-            .getByTestId("workspace-new-tab-menu")
-            .filter({ visible: true })
-            .getByRole("menuitem", { name: "Focus tools", exact: true })
-            .click();
+          await launchFromSidePanel(page, "Focus tools");
           await expect(panelFocusButton()).toBeVisible();
         }),
       pressPanelFocusButton: () =>

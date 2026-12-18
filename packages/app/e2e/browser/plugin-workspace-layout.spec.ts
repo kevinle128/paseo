@@ -476,7 +476,7 @@ async function expectNewTabLauncherPanelAvailability(
   input: { present: readonly string[]; absent: readonly string[] },
 ): Promise<void> {
   await mainPanes(page).first().getByTestId("workspace-new-tab-button").click();
-  const menu = page.getByTestId("workspace-new-tab-menu").filter({ visible: true });
+  const menu = page.getByTestId("workspace-new-tab-panel").filter({ visible: true });
   for (const label of input.present) {
     await expect(menu.getByText(label, { exact: true })).toBeVisible();
   }

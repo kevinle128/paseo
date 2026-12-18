@@ -142,6 +142,24 @@ export async function openFilesPanel(page: Page): Promise<void> {
   });
 }
 
+/** Presses the + button of the Side panel, which opens its New tab launcher. */
+export async function openSidePanelNewTab(page: Page): Promise<void> {
+  const explorer = await ensureExplorerSidebar(page);
+  await explorer.getByRole("button", { name: "New tab", exact: true }).click();
+  await expect(visibleTestId(page, "workspace-new-tab-panel").first()).toBeVisible({
+    timeout: 10_000,
+  });
+}
+
+/** Opens the Side panel's New tab launcher and presses one of its cards. */
+export async function launchFromSidePanel(page: Page, name: string | RegExp): Promise<void> {
+  await openSidePanelNewTab(page);
+  await visibleTestId(page, "workspace-new-tab-panel")
+    .first()
+    .getByRole("button", { name, exact: typeof name === "string" })
+    .click();
+}
+
 export async function openPullRequestPanel(page: Page): Promise<void> {
   const existingTab = visibleTestId(page, "workspace-tab-pull_request").first();
   if ((await existingTab.count()) > 0) {
@@ -149,9 +167,9 @@ export async function openPullRequestPanel(page: Page): Promise<void> {
     await expect(visibleTestId(page, "pr-pane").first()).toBeVisible({ timeout: 15_000 });
     return;
   }
-  const trigger = visibleTestId(page, "workspace-new-tab-button").first();
-  await trigger.click();
-  await visibleTestId(page, "workspace-new-tab-menu-pull-request").first().click();
+  // The launcher has no pull request card: the Changes panel links to it.
+  await launchFromSidePanel(page, "Changes");
+  await visibleTestId(page, "changes-open-pull-request").first().click();
   await expect(visibleTestId(page, "pr-pane").first()).toBeVisible({ timeout: 15_000 });
 }
 
@@ -164,12 +182,12 @@ export async function waitForWorkspaceTabsVisible(page: Page): Promise<void> {
   });
 }
 
-/** Open the pane-local `+` menu and pick Agent. */
+/** Press the Main panel's `+` and pick Agent on the New tab launcher. */
 export async function createAgentTabFromMenu(page: Page): Promise<void> {
   const trigger = visibleTestId(page, "workspace-new-tab-button").first();
   await expect(trigger).toBeVisible({ timeout: 10_000 });
   await trigger.click();
-  const item = visibleTestId(page, "workspace-new-tab-menu-agent").first();
+  const item = visibleTestId(page, "workspace-new-tab-agent").first();
   await expect(item).toBeVisible({ timeout: 10_000 });
   await item.click();
 }

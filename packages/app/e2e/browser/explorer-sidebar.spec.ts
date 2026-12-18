@@ -156,24 +156,19 @@ test("Explorer keeps Files and Changes close actions in the context menu", async
     const explorer = await ensureExplorerSidebar(page);
     await expectTabTitleFits(page, "Files", { min: 64, max: 90 });
 
-    await test.step("Explorer's + menu excludes Agent and terminal profiles", async () => {
+    await test.step("the Side panel launcher offers tools, and the Main launcher offers agents", async () => {
       await explorer.getByRole("button", { name: "New tab", exact: true }).click();
-      const menu = page.getByTestId("workspace-new-tab-menu").filter({ visible: true });
-      await expect(menu).toBeVisible();
-      await expect(menu.getByRole("menuitem", { name: /^Agent/ })).toHaveCount(1);
-      await expect(menu.getByRole("menuitem", { name: /^Files/ })).toHaveCount(0);
-      await expect(menu.getByRole("menuitem", { name: /^Changes/ })).toHaveCount(0);
-      await expect(menu.getByRole("menuitem", { name: /^Terminal/ })).toBeVisible();
-      const entries = await menu.getByRole("menuitem").allTextContents();
-      expect(entries.findIndex((entry) => entry.startsWith("Terminal"))).toBeLessThan(
-        entries.findIndex((entry) => entry.startsWith("Diff")),
-      );
-      await page.keyboard.press("Escape");
+      const launcher = page.getByTestId("workspace-new-tab-panel").filter({ visible: true });
+      await expect(launcher).toBeVisible();
+      await expect(launcher.getByRole("button", { name: /^Agent/ })).toHaveCount(0);
+      await expect(launcher.getByRole("button", { name: /^Terminal/ })).toBeVisible();
+      await expect(launcher.getByRole("button", { name: /^Changes/ })).toBeVisible();
+      await expect(launcher.getByRole("button", { name: /^Files/ })).toBeVisible();
+      await expect(launcher.getByText("Terminal profiles", { exact: true })).toHaveCount(0);
       await main.getByTestId("workspace-new-tab-button").click();
-      await expect(menu).toBeVisible();
-      await expect(menu.getByRole("menuitem", { name: /^Agent/ })).toBeVisible();
-      await expect(menu.getByText("Terminal profiles", { exact: true })).toBeVisible();
-      await page.keyboard.press("Escape");
+      const mainLauncher = main.getByTestId("workspace-new-tab-panel").filter({ visible: true });
+      await expect(mainLauncher.getByRole("button", { name: /^Agent/ })).toBeVisible();
+      await expect(mainLauncher.getByRole("button", { name: /^Terminal/ })).toHaveCount(0);
     });
 
     await test.step("Files and Changes omit X, and + restores Files after context-menu close", async () => {
@@ -234,11 +229,6 @@ test("moves agents into Explorer and keeps the shared Agent launcher available",
     await dragTabIntoExplorer(page, `agent_${agent.id}`);
     await expect(explorer.getByTestId(`workspace-tab-agent_${agent.id}`)).toBeVisible();
     await expect(main.getByTestId(`workspace-tab-agent_${agent.id}`)).toHaveCount(0);
-    await explorer.getByRole("button", { name: "New tab", exact: true }).click();
-    const menu = page.getByTestId("workspace-new-tab-menu").filter({ visible: true });
-    await expect(menu).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: /^Agent/ })).toHaveCount(1);
-    await page.keyboard.press("Escape");
     await testInfo.attach("agent-in-explorer", {
       body: await page.screenshot(),
       contentType: "image/png",

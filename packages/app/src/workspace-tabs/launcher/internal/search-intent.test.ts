@@ -10,6 +10,8 @@ describe("classifyLauncherSearch", () => {
     ["localhost:3000/login", "http://localhost:3000/login"],
     ["127.0.0.1:8080", "http://127.0.0.1:8080"],
     ["devbox:8080", "http://devbox:8080"],
+    ["dev.example.com:8080", "http://dev.example.com:8080"],
+    ["app.internal.example.com:3000/login", "http://app.internal.example.com:3000/login"],
     ["example.com", "https://example.com"],
     ["docs.example.co.uk/guide?x=1", "https://docs.example.co.uk/guide?x=1"],
   ])("opens %s in the browser", (typed, url) => {

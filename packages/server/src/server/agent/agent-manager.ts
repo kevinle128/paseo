@@ -5223,7 +5223,7 @@ export class AgentManager {
   private async snapshotForTurnStart(agent: ActiveManagedAgent): Promise<string | null> {
     if (!this.turnSnapshotsEnabled || agent.internal) return null;
     try {
-      return await captureTurnSnapshot(agent.cwd);
+      return await captureTurnSnapshot(agent.cwd, agent.id);
     } catch (err) {
       this.logger.warn({ err, agentId: agent.id }, "Could not snapshot the working tree");
       return null;
@@ -5234,14 +5234,17 @@ export class AgentManager {
     if (!this.turnSnapshotsEnabled || agent.internal) return;
     const { id: agentId, cwd } = agent;
     const startSha = captured.then(async (sha) => {
-      if (sha === null) return null;
-      try {
-        await publishTurnStart(cwd, agentId, sha);
-        return sha;
-      } catch (err) {
-        this.logger.warn({ err, agentId }, "Could not publish the turn start snapshot");
-        return null;
+      if (sha !== null) {
+        try {
+          await publishTurnStart(cwd, agentId, sha);
+          return sha;
+        } catch (err) {
+          this.logger.warn({ err, agentId }, "Could not publish the turn start snapshot");
+        }
       }
+      // The refs of the previous turn would otherwise pass for this turn's changes.
+      await this.discardTurnSnapshots(agentId, cwd, { keepOpenTurn: true });
+      return null;
     });
     this.openTurnSnapshots.set(agentId, { cwd, startSha });
   }
@@ -5254,7 +5257,7 @@ export class AgentManager {
     void (async () => {
       const startSha = await open.startSha;
       if (startSha === null) return;
-      const endSha = await captureTurnSnapshot(open.cwd);
+      const endSha = await captureTurnSnapshot(open.cwd, agent.id);
       if (endSha !== null) await publishTurnEnd(open.cwd, agent.id, startSha, endSha);
     })().catch((err) => {
       this.logger.warn({ err, agentId: agent.id }, "Could not snapshot the end of the turn");
@@ -5262,9 +5265,13 @@ export class AgentManager {
   }
 
   /** Drops the snapshot refs of an agent that is archived or deleted. */
-  private async discardTurnSnapshots(agentId: string, cwd: string): Promise<void> {
+  private async discardTurnSnapshots(
+    agentId: string,
+    cwd: string,
+    options?: { keepOpenTurn: boolean },
+  ): Promise<void> {
     if (!this.turnSnapshotsEnabled) return;
-    this.openTurnSnapshots.delete(agentId);
+    if (!options?.keepOpenTurn) this.openTurnSnapshots.delete(agentId);
     try {
       await removeTurnSnapshots(cwd, agentId);
     } catch (err) {

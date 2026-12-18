@@ -3,6 +3,7 @@ import { TerminalE2EHarness, withTerminalInApp } from "../support/helpers/termin
 import { getTerminalBufferText } from "../support/helpers/terminal-perf";
 import { buildHostWorkspaceRoute } from "../../src/utils/host-routes";
 import { getServerId } from "../support/helpers/server-id";
+import { launchFromSidePanel } from "../support/helpers/workspace-tabs";
 
 /**
  * Regression: a terminal created while the window is unfocused must still claim its PTY size
@@ -56,15 +57,7 @@ async function readRenderedTerminalSize(page: Page): Promise<RenderedTerminalSiz
 }
 
 async function createTerminalViaMenu(page: Page): Promise<void> {
-  // Workspaces always render a hidden explorer companion pane alongside the
-  // main pane, so an unscoped testid locator matches both; scope to the
-  // visible one.
-  await page.getByTestId("workspace-new-tab-button").filter({ visible: true }).click();
-  await page
-    .getByTestId("workspace-new-tab-menu-terminal")
-    .filter({ visible: true })
-    .first()
-    .click();
+  await launchFromSidePanel(page, /^Terminal/);
 }
 
 async function listTerminalIds(harness: TerminalE2EHarness): Promise<string[]> {
