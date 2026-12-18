@@ -5,6 +5,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setPanelInstanceAttributes } from "@/panels/panel-instance-attributes";
 import { buildTerminalsQueryKey } from "@/screens/workspace/terminals/state";
+import { selectIsCompactFileExplorerOpen, usePanelStore } from "@/stores/panel-store";
 import { useSessionStore, type Agent } from "@/stores/session-store";
 import {
   collectAllPanes,
@@ -191,6 +192,34 @@ describe("closing a tab with no guard", () => {
 
     expect(openTabIds()).toContain(tabId);
     expect(dialog.prompts).toEqual([]);
+  });
+});
+
+describe("closing the last Side panel tab on a phone", () => {
+  it("dismisses the Side panel overlay and returns to the agent", async () => {
+    const { closeTab } = setup();
+    open({ kind: "agent", agentId: "agent-1" });
+    const fileTabId = open({ kind: "file", path: "src/a.ts" });
+    useWorkspaceLayoutStore.getState().setLayoutMode("compact");
+    usePanelStore.getState().showMobileFileExplorer();
+    expect(selectIsCompactFileExplorerOpen(usePanelStore.getState())).toBe(true);
+
+    await expect(closeTab(WORKSPACE_KEY, fileTabId)).resolves.toBe(true);
+
+    expect(usePanelStore.getState().mobilePanel.target).toBe("agent");
+  });
+
+  it("keeps the overlay open while the Side panel still has a tab", async () => {
+    const { closeTab } = setup();
+    open({ kind: "agent", agentId: "agent-1" });
+    const fileTabId = open({ kind: "file", path: "src/a.ts" });
+    open({ kind: "file", path: "src/b.ts" });
+    useWorkspaceLayoutStore.getState().setLayoutMode("compact");
+    usePanelStore.getState().showMobileFileExplorer();
+
+    await expect(closeTab(WORKSPACE_KEY, fileTabId)).resolves.toBe(true);
+
+    expect(usePanelStore.getState().mobilePanel.target).toBe("file-explorer");
   });
 });
 
@@ -442,18 +471,17 @@ describe("closing an agent tab", () => {
 
 describe("closing a pane", () => {
   function openSidePane(): { paneId: string; tabIds: string[] } {
-    open({ kind: "file", path: "src/stays.ts" });
+    seedAgent("stays");
+    open({ kind: "agent", agentId: "stays" });
     const paneId = useWorkspaceLayoutStore
       .getState()
       .splitPaneEmpty(WORKSPACE_KEY, { targetPaneId: "main", position: "right" });
     if (!paneId) throw new Error("Pane did not split");
     seedAgent("a1");
+    seedAgent("a2");
     return {
       paneId,
-      tabIds: [
-        open({ kind: "agent", agentId: "a1" }),
-        open({ kind: "terminal", terminalId: "t1" }),
-      ],
+      tabIds: [open({ kind: "agent", agentId: "a1" }), open({ kind: "agent", agentId: "a2" })],
     };
   }
 
@@ -470,7 +498,7 @@ describe("closing a pane", () => {
     await expect(closePane(WORKSPACE_KEY, paneId)).resolves.toBe(true);
 
     expect(dialog.prompts).toHaveLength(1);
-    expect(daemon.requests).toEqual([["closeItems", { agentIds: ["a1"], terminalIds: ["t1"] }]]);
+    expect(daemon.requests).toEqual([["closeItems", { agentIds: ["a1", "a2"], terminalIds: [] }]]);
     expect(paneIds()).not.toContain(paneId);
     for (const tabId of tabIds) expect(openTabIds()).not.toContain(tabId);
   });

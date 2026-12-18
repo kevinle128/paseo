@@ -42,7 +42,7 @@ const PANE_FOCUS_VALUE = {
 };
 
 const PANE_VALUE = {
-  host: "main" as const,
+  host: "explorer" as const,
   serverId: SERVER_ID,
   workspaceId: WORKSPACE_ID,
   tabId: TAB_ID,
@@ -55,6 +55,8 @@ const PANE_VALUE = {
   openFileInWorkspace: noop,
   openImportSheet: noop,
 };
+
+const MAIN_PANE_VALUE = { ...PANE_VALUE, host: "main" as const };
 
 const LAUNCHER_VALUE = {
   showChanges: true,
@@ -92,6 +94,7 @@ describe("NewTabPanel spacing and plugin panel grouping", () => {
                 id: "decision",
                 title: "Decision",
                 icon: "Scale",
+                locations: ["workspace", "explorer"],
                 Component,
               });
               return function() {};
@@ -111,7 +114,7 @@ describe("NewTabPanel spacing and plugin panel grouping", () => {
     vi.unstubAllGlobals();
   });
 
-  it("places plugin workspace panels right after built-in tabs and keeps rail and header gaps uniform", () => {
+  function renderPanel(paneValue: typeof PANE_VALUE | typeof MAIN_PANE_VALUE) {
     const queryClient = new QueryClient();
 
     act(() => {
@@ -120,7 +123,7 @@ describe("NewTabPanel spacing and plugin panel grouping", () => {
           <I18nextProvider i18n={i18n}>
             <CoreRegistriesProvider>
               <PaneFocusProvider value={PANE_FOCUS_VALUE}>
-                <PaneProvider value={PANE_VALUE}>
+                <PaneProvider value={paneValue}>
                   <NewTabLauncherProvider value={LAUNCHER_VALUE}>
                     <NewTabPanel />
                   </NewTabLauncherProvider>
@@ -132,16 +135,21 @@ describe("NewTabPanel spacing and plugin panel grouping", () => {
       );
     });
 
-    const renderedRowIds = Array.from(
-      host.querySelectorAll('[data-new-tab-launcher-row="true"]'),
-    ).map((node) => node.getAttribute("data-testid"));
-    expect(renderedRowIds.slice(0, 5)).toEqual([
-      "workspace-new-tab-agent",
-      "workspace-new-tab-terminal",
-      "workspace-new-tab-diff",
-      "workspace-new-tab-browser",
-      "workspace-new-tab-plugin:launcher-plugin:decision",
-    ]);
+    return Array.from(host.querySelectorAll('[data-new-tab-launcher-row="true"]')).map((node) =>
+      node.getAttribute("data-testid"),
+    );
+  }
+
+  it("places plugin workspace panels right after built-in tabs and keeps rail and header gaps uniform", () => {
+    const renderedRowIds = renderPanel(PANE_VALUE);
+    const pluginRowId = "workspace-new-tab-plugin:launcher-plugin:decision";
+    const pluginIndex = renderedRowIds.indexOf(pluginRowId);
+    // Agents live in the Main panel, so the Side panel launcher never offers them.
+    expect(renderedRowIds).not.toContain("workspace-new-tab-agent");
+    expect(renderedRowIds[0]).toBe("workspace-new-tab-changes");
+    expect(renderedRowIds[1]).toBe("workspace-new-tab-terminal");
+    expect(pluginIndex).toBeGreaterThan(1);
+    const lastBuiltInId = renderedRowIds[pluginIndex - 1];
 
     const box = (selector: string) => {
       const node = host.querySelector(selector);
@@ -149,10 +157,10 @@ describe("NewTabPanel spacing and plugin panel grouping", () => {
       return node!.getBoundingClientRect();
     };
 
-    const agentBox = box('[data-testid="workspace-new-tab-agent"]');
-    const terminalBox = box('[data-testid="workspace-new-tab-terminal"]');
-    const browserBox = box('[data-testid="workspace-new-tab-browser"]');
-    const decisionBox = box('[data-testid="workspace-new-tab-plugin:launcher-plugin:decision"]');
+    const firstBox = box(`[data-testid="${renderedRowIds[0]}"]`);
+    const secondBox = box(`[data-testid="${renderedRowIds[1]}"]`);
+    const lastBuiltInBox = box(`[data-testid="${lastBuiltInId}"]`);
+    const decisionBox = box(`[data-testid="${pluginRowId}"]`);
     const firstProfileBox = box('[data-testid="workspace-new-tab-terminal-profile:claude"]');
     const profileLabel = Array.from(host.querySelectorAll("*")).find(
       (node) => node.children.length === 0 && node.textContent === "Terminal profiles",
@@ -160,9 +168,20 @@ describe("NewTabPanel spacing and plugin panel grouping", () => {
     expect(profileLabel?.parentElement).toBeTruthy();
     const profileHeaderBox = profileLabel!.parentElement!.getBoundingClientRect();
 
-    expect(Math.round(terminalBox.top - agentBox.bottom)).toBe(4);
-    expect(Math.round(decisionBox.top - browserBox.bottom)).toBe(4);
+    expect(Math.round(secondBox.top - firstBox.bottom)).toBe(4);
+    expect(Math.round(decisionBox.top - lastBuiltInBox.bottom)).toBe(4);
     expect(Math.round(profileHeaderBox.top - decisionBox.bottom)).toBe(32);
     expect(Math.round(firstProfileBox.top - profileHeaderBox.bottom)).toBe(4);
+  });
+
+  it("offers no terminal launchers in the Main panel", () => {
+    const renderedRowIds = renderPanel(MAIN_PANE_VALUE);
+
+    // Terminals live in the Side panel; a Main panel launch would replace into a host that refuses them.
+    expect(renderedRowIds).toContain("workspace-new-tab-agent");
+    expect(renderedRowIds).not.toContain("workspace-new-tab-terminal");
+    expect(
+      renderedRowIds.filter((id) => id?.startsWith("workspace-new-tab-terminal-profile:")),
+    ).toEqual([]);
   });
 });

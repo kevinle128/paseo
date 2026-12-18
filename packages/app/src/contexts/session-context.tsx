@@ -2,7 +2,11 @@ import { useRef, ReactNode, useCallback, useEffect } from "react";
 import { Buffer } from "buffer";
 import { AppState } from "react-native";
 import { isNative } from "@/constants/platform";
-import { observeOpenWorkspaceAgentIds } from "@/stores/workspace-layout-store";
+import {
+  observeOpenWorkspaceAgentIds,
+  useWorkspaceLayoutStoreHydrated,
+} from "@/stores/workspace-layout-store";
+import { killOrphanedTerminals } from "@/workspace-tabs/orphaned-terminals";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useClientActivity } from "@/hooks/use-client-activity";
@@ -385,6 +389,12 @@ function SessionProviderInternal({ children, serverId, client }: SessionProvider
   useEffect(() => {
     viewedTimelineSyncRef.current?.setConnected(isConnected);
   }, [isConnected]);
+
+  // Layout hydration queues the orphaned terminals, so wait for it as well as the connection.
+  const hasHydratedLayout = useWorkspaceLayoutStoreHydrated();
+  useEffect(() => {
+    if (isConnected && hasHydratedLayout) void killOrphanedTerminals(serverId, client);
+  }, [client, hasHydratedLayout, isConnected, serverId]);
 
   // Daemon message handlers - directly update Zustand store
   useEffect(() => {

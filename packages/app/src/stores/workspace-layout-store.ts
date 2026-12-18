@@ -44,6 +44,7 @@ import {
   reconcileWorkspaceTabs,
   removePaneFromTree,
   removeTabFromTree,
+  migrateTabsToPanelHosts,
   reorderFocusedPaneTabsInLayout,
   reorderPaneTabsInLayout,
   resolveGroupSizes,
@@ -73,6 +74,7 @@ import {
 import { isSheetTabModified, resolveCompactSheetPolicy } from "@/workspace-tabs/compact-sheet";
 import { panelResourceKey, type CompactSheetPolicy } from "@/panels/panel-manifest";
 import { createValidatedPersistStorage } from "@/storage/validated-persist-storage";
+import { queueOrphanedTerminals } from "@/workspace-tabs/orphaned-terminals";
 import { panelTargetSupportsHostForWorkspaceKey } from "@/plugins/workspace-panels/locations";
 import {
   syncPaneTabFocusHistory,
@@ -93,6 +95,7 @@ export {
   getFocusedBrowserId,
   getTreeDepth,
   insertSplit,
+  migrateTabsToPanelHosts,
   normalizeLayout,
   removePaneFromTree,
   removeTabFromTree,
@@ -657,6 +660,42 @@ function ensurePersistedExplorerSidebarPane(input: {
   };
 }
 
+/**
+ * Wide layouts show the Side panel when an interactive open lands in it; a background open leaves
+ * it as it was. Compact layouts keep the overlay's own visibility.
+ */
+function applySidePanelVisibilityToOpen(input: {
+  isCompact: boolean;
+  intent: OpenWorkspaceTabInput["intent"];
+  tabId: string;
+  openedLayout: WorkspaceLayout;
+  previousLayout: WorkspaceLayout;
+  explorerSidebarPaneId: string | null;
+}): WorkspaceLayout {
+  const { explorerSidebarPaneId } = input;
+  if (!explorerSidebarPaneId) return input.openedLayout;
+  if (input.isCompact) {
+    const wasHidden = findPaneById(input.previousLayout.root, explorerSidebarPaneId)?.hidden;
+    return (
+      setPaneHiddenInLayout({
+        layout: input.openedLayout,
+        paneId: explorerSidebarPaneId,
+        hidden: wasHidden === true,
+      }) ?? input.openedLayout
+    );
+  }
+  const landedInSidePanel =
+    findPaneContainingTab(input.openedLayout.root, input.tabId)?.id === explorerSidebarPaneId;
+  if (input.intent === "background" || !landedInSidePanel) return input.openedLayout;
+  return (
+    setPaneHiddenInLayout({
+      layout: input.openedLayout,
+      paneId: explorerSidebarPaneId,
+      hidden: false,
+    }) ?? input.openedLayout
+  );
+}
+
 function getOpenTabPlacement(
   state: WorkspaceLayoutStore,
   workspaceKey: string,
@@ -685,8 +724,9 @@ function getOpenTabPlacement(
       ? requestedPlacement.paneId
       : layout.focusedPaneId;
   const requestedPane = findPaneById(layout.root, requestedPaneId);
-  const fallbackPane = collectAllPanes(layout.root).find(
-    (pane) => pane.hidden !== true && supportsPane(pane),
+  // The Side panel is a compatible destination for its kinds even while it is hidden.
+  const fallbackPane = collectAllPanesIncludingHidden(layout.root).find(
+    (pane) => (pane.hidden !== true || pane.id === explorerSidebarPaneId) && supportsPane(pane),
   );
   let resolvedPlacement = requestedPlacement;
   if ((!requestedPane || !supportsPane(requestedPane)) && fallbackPane) {
@@ -970,9 +1010,18 @@ function promoteSheetToTab(
     ? revealTargetInLayout(input)
     : createTabInLayout(input);
   if (!result) return null;
+  // A sheet the user had open is an interactive open: widening shows the Side panel it lands in.
+  const openedLayout = applySidePanelVisibilityToOpen({
+    isCompact: state.layoutMode === "compact",
+    intent: "reveal",
+    tabId: result.tabId,
+    openedLayout: result.layout,
+    previousLayout: placement.layout,
+    explorerSidebarPaneId: placement.explorerSidebarPaneId,
+  });
   const nextLayout = attachParentTab({
     layout: keepWorkspaceFocusOutOfExplorerSidebar(
-      result.layout,
+      openedLayout,
       placement.explorerSidebarPaneId,
       placement.layout.focusedPaneId,
     ),
@@ -1298,16 +1347,14 @@ export function createWorkspaceLayoutStore(
           if (!result) {
             return null;
           }
-          const openedLayout =
-            get().layoutMode === "compact" && placement.explorerSidebarPaneId
-              ? (setPaneHiddenInLayout({
-                  layout: result.layout,
-                  paneId: placement.explorerSidebarPaneId,
-                  hidden:
-                    findPaneById(placement.layout.root, placement.explorerSidebarPaneId)?.hidden ===
-                    true,
-                }) ?? result.layout)
-              : result.layout;
+          const openedLayout = applySidePanelVisibilityToOpen({
+            isCompact: get().layoutMode === "compact",
+            intent: input.intent,
+            tabId: result.tabId,
+            openedLayout: result.layout,
+            previousLayout: placement.layout,
+            explorerSidebarPaneId: placement.explorerSidebarPaneId,
+          });
           const nextLayout = keepWorkspaceFocusOutOfExplorerSidebar(
             openedLayout,
             placement.explorerSidebarPaneId,
@@ -1695,8 +1742,28 @@ export function createWorkspaceLayoutStore(
             set(promoted?.patch ?? withoutSheet(next, normalizedWorkspaceKey, normalizedTabId));
             return promoted?.tabId ?? null;
           }
+          const currentLayout = getWorkspaceLayout(get().layoutByWorkspace, normalizedWorkspaceKey);
+          const replacedPane = findPaneContainingTab(currentLayout.root, normalizedTabId);
+          const replacedHost =
+            replacedPane?.id ===
+            resolveExplorerSidebarPaneId(
+              currentLayout,
+              get().explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
+            )
+              ? "explorer"
+              : "main";
+          if (
+            replacedPane &&
+            !panelTargetSupportsHostForWorkspaceKey(
+              normalizedWorkspaceKey,
+              normalizedTarget,
+              replacedHost,
+            )
+          ) {
+            return null;
+          }
           const result = replaceTabTargetInLayout({
-            layout: getWorkspaceLayout(get().layoutByWorkspace, normalizedWorkspaceKey),
+            layout: currentLayout,
             tabId: normalizedTabId,
             target: normalizedTarget,
             createTabId: createWorkspaceTabInstanceId,
@@ -2434,10 +2501,19 @@ export function createWorkspaceLayoutStore(
               registeredPaneId: explorerSidebarPaneIdByWorkspace[workspaceKey],
               ids,
             });
-            layoutByWorkspace[workspaceKey] = explorerSidebar?.layout ?? restoredLayout;
             if (explorerSidebar) {
               explorerSidebarPaneIdByWorkspace[workspaceKey] = explorerSidebar.paneId;
             }
+            // Runs on every load and only moves tabs that are on the wrong host.
+            const migrated = migrateTabsToPanelHosts({
+              layout: explorerSidebar?.layout ?? restoredLayout,
+              explorerSidebarPaneId: resolveExplorerSidebarPaneId(
+                explorerSidebar?.layout ?? restoredLayout,
+                explorerSidebarPaneIdByWorkspace[workspaceKey],
+              ),
+            });
+            queueOrphanedTerminals(workspaceKey, migrated.removedTerminalIds);
+            layoutByWorkspace[workspaceKey] = migrated.layout;
           }
           return {
             ...currentState,

@@ -54,7 +54,6 @@ export type SendBehavior = ActiveTurnBehavior | "queue";
 export type ReleaseChannel = "stable" | "beta";
 export type ServiceUrlBehavior = "ask" | "in-app" | "external";
 export type WorkspaceTitleSource = "title" | "branch";
-export type PullRequestOpenLocation = "main" | "side" | "explorer";
 /** What a sidebar workspace row shows in the space to the right of its title. */
 export type SidebarWorkspaceTrailing = "diff" | "timestamp" | "none";
 /** How much of an agent's work the chat shows between the user's message and the reply. */
@@ -132,9 +131,6 @@ export interface AppSettings {
   vimKeybindings: boolean;
   sendShortcut: SendShortcut;
   filePanelAssociations: Record<string, string>;
-  /** Desktop-only preferences for implicit opens into the ordinary side pane. */
-  openInSidePane: OpenInSidePanePreferences;
-  pullRequestOpenLocation: PullRequestOpenLocation;
   notifications: NotificationPreferences;
   /** Client-wide recap switch; the hosts follow whichever side changed last. */
   sessionRecap: SessionRecapSwitch;
@@ -154,22 +150,6 @@ export const DEFAULT_SESSION_RECAP_SWITCH: SessionRecapSwitch = {
 export type AppSettingsUpdate =
   | Partial<AppSettings>
   | ((current: AppSettings) => Partial<AppSettings>);
-
-export interface OpenInSidePanePreferences {
-  explorerFiles: boolean;
-  diffs: boolean;
-  chatFiles: boolean;
-  diffFiles: boolean;
-  subagents: boolean;
-}
-
-export const DEFAULT_OPEN_IN_SIDE_PANE_PREFERENCES: OpenInSidePanePreferences = {
-  explorerFiles: false,
-  diffs: false,
-  chatFiles: false,
-  diffFiles: false,
-  subagents: false,
-};
 
 export interface Settings extends AppSettings {
   manageBuiltInDaemon: boolean;
@@ -205,8 +185,6 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
   vimKeybindings: false,
   sendShortcut: "enter",
   filePanelAssociations: {},
-  openInSidePane: DEFAULT_OPEN_IN_SIDE_PANE_PREFERENCES,
-  pullRequestOpenLocation: "explorer",
   notifications: DEFAULT_NOTIFICATION_PREFERENCES,
   sessionRecap: DEFAULT_SESSION_RECAP_SWITCH,
 };
@@ -316,29 +294,6 @@ const StoredAppSettingsSchema = z
     vimKeybindings: z.boolean().catch(false),
     sendShortcut: z.enum(["enter", "mod-enter"]).catch("enter"),
     filePanelAssociations: z.record(z.string(), z.string()).catch({}),
-    openInSidePane: z
-      .object({
-        explorerFiles: z.boolean().catch(false),
-        diffs: z.boolean().optional(),
-        // COMPAT(diffDestinationPreference): legacy split preferences, remove after 2027-02-26.
-        explorerChanges: z.boolean().optional(),
-        changesLinks: z.boolean().optional(),
-        chatFiles: z.boolean().catch(false),
-        diffFiles: z.boolean().catch(false),
-        subagents: z.boolean().catch(false),
-        // COMPAT(pullRequestOpenLocation): legacy side-pane toggle, remove after 2027-02-26.
-        pullRequests: z.boolean().optional(),
-      })
-      .transform(({ explorerChanges, changesLinks, pullRequests, ...preferences }) => ({
-        ...preferences,
-        diffs: preferences.diffs ?? explorerChanges ?? changesLinks ?? false,
-        legacyPullRequestsInSidePane: pullRequests,
-      }))
-      .catch({
-        ...DEFAULT_OPEN_IN_SIDE_PANE_PREFERENCES,
-        legacyPullRequestsInSidePane: undefined,
-      }),
-    pullRequestOpenLocation: z.enum(["main", "side", "explorer"]).optional(),
     notifications: z
       .unknown()
       .transform((value) => normalizeNotificationPreferences(value))
@@ -356,7 +311,6 @@ const StoredAppSettingsSchema = z
     releaseChannel: z.enum(["stable", "beta"]).optional().catch(undefined),
   })
   .transform(({ contentMaxWidth, ...stored }) => {
-    const { legacyPullRequestsInSidePane, ...openInSidePane } = stored.openInSidePane;
     const needsWrite =
       contentMaxWidth !== undefined ||
       (stored.uiBaseFontSize === undefined && stored.uiFontSize !== undefined) ||
@@ -378,9 +332,6 @@ const StoredAppSettingsSchema = z
     return {
       ...stored,
       contentWidth: stored.contentWidth ?? contentMaxWidth ?? "default",
-      openInSidePane,
-      pullRequestOpenLocation:
-        stored.pullRequestOpenLocation ?? (legacyPullRequestsInSidePane ? "side" : "explorer"),
       uiBaseFontSize,
       contentFontSize: stored.contentFontSize ?? uiBaseFontSize,
       sidebarChecksDisplay,

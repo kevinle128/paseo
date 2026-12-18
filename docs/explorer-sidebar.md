@@ -1,13 +1,15 @@
-# Explorer sidebar and side pane
+# Side panel, Main panel and compact sheets
 
-The Explorer sidebar and the side pane share panel implementations, but they have different shell
-contracts.
+A workspace has one Main panel and one Side panel. The Main panel holds agent tabs only and can
+split into panes. The Side panel (the persisted `explorer` pane, docked beside the workspace)
+holds every other tab and never splits. The two share panel implementations but have different
+shell contracts.
 
-| Surface          | Purpose                      | Lifecycle                                  |
-| ---------------- | ---------------------------- | ------------------------------------------ |
-| Explorer sidebar | Files and Changes navigation | Cmd+E shows or hides the dedicated dock    |
-| Side pane        | Ordinary workspace content   | Created and closed like any workspace pane |
-| Sheets           | Compact look-ups             | One tab each, on the app-wide sheet stack  |
+| Surface    | Holds                                                                 | Lifecycle                                     |
+| ---------- | --------------------------------------------------------------------- | --------------------------------------------- |
+| Main panel | Agents, subagents, drafts, the Setup tab (and plugin tabs by default) | Panes split and close like any workspace pane |
+| Side panel | Terminal, Browser, Changes, Files, files, diffs, pull requests        | Cmd+E shows or hides the dedicated dock       |
+| Sheets     | Compact look-ups                                                      | One tab each, on the app-wide sheet stack     |
 
 ## Panel host contract
 
@@ -16,10 +18,16 @@ fixed-target labels and icons from that registration, filter by host, and never 
 panel type for another. Tab moves reject unsupported destinations, and placement resolves only to
 a compatible pane.
 
-Files and Changes are the Explorer defaults. Their panel manifests mark them as singletons,
-so a pane’s + menu omits each while that pane already contains it. Closing one makes its menu
-item available again. Other compatible tabs, including agents, terminals, files, and diffs,
-can move between Explorer and main panes.
+The manifest's `supportedHosts` is the only routing table. Main only: `agent`, `provider_subagent`,
+`draft`, `setup`. Side panel only: `terminal`, `browser`, `changes_tree`, `files`, `file`,
+`working_diff`, `pull_request`, `commit_diff`. `new_tab` and `plugin` fit both: a plugin keeps the
+placement it declares with `locations`, so the layout cleanup below never moves plugin tabs.
+Files and Changes are singletons, so a pane's + menu omits each while that pane already contains
+it. Every Side panel tab has a close button, including Files and Changes.
+Opening a tool kind reveals the Side panel and places the tab there; a subagent opens beside its
+parent agent. An agent tab can never land in the Side panel, and a tool tab never in the Main panel:
+open, move, drag, split and replace all refuse the wrong host.
+
 Keep panel implementations independent of either shell. `WorkspacePanelHost` owns mounting and
 retention. The shared Explorer owns its tab rail; its shared frame owns visibility, activity and
 close-gesture lifetime. Platform adapters own resizing and inset geometry.
@@ -74,83 +82,7 @@ Moving its tab to another host remounts the panel, and the file editor keeps uns
 mounted view, so the move would drop it. Widening the layout is the known exception: it still moves
 the sheet's tab into a pane, and edits the autosave has not started writing are lost.
 
-## Explorer sidebar
-
-`packages/app/src/workspace-tabs/explorer-sidebar.ts` owns show, hide, toggle, and view selection.
-One Explorer host stays beside the center column across compact overlays and docks. Keep its
-providers and gesture roots at the same React position when width or appearance changes. The
-workspace route preserves panel ancestry during appearance updates. Appearance-dependent leaves
-subscribe to theme changes; the file editor reconfigures its existing editor theme compartment.
-Ordinary leaf routes retain the stack appearance policy.
-The shell is outside the workspace split canvas so it divides the full workspace, including the header. It has its own persisted width and resize handle. Main-pane splits
-never read or modify that width.
-
-`packages/app/src/workspace-tabs/open-supporting-view.ts` owns semantic Changes and pull-request
-opens. Compact and wide native layouts select the matching workspace tab in Explorer. Desktop Changes opens
-follow the shared diff preference. Desktop pull requests use their Main panel, On the side, or
-Explorer sidebar setting. Automatic PR discovery follows that preference once per workspace without
-interrupting the user's work. Closing the tab opts that workspace out of future automatic opens,
-even for a different PR; moving or reordering it remains the user's choice.
-Callers request the content and never choose the shell.
-The composer Changes pill is a two-stage desktop action: it first reveals Explorer on Changes, then
-routes later presses to the working diff through the shared diff preference.
-
-The persisted layout still contains the Explorer pane so tabs survive reloads. The renderer removes
-that pane from the workspace split tree and docks it separately. Persisted identifiers retain the
-literal `"explorer"` pane id and `explorerPaneIdByWorkspace` key for compatibility.
-
-Explorer uses the shared workspace tab row and ordinary tab context menus. Files and Changes
-hide their close buttons through the panel manifest; close them from the tab context menu.
-Other tabs reveal the close control on hover. Compact layouts show no inline close on any tab,
-since a narrow X beside the label is easy to hit by accident; the long-press menu closes it.
-Compact tabs also keep their natural width and the rail scrolls as soon as they overflow, while
-pointer layouts shrink tabs toward the clickable minimum first. A rail that scrolls never truncates.
-The + menu opens compatible panels in the dock, including Agent and terminal profiles. Compact
-layouts omit Diff from it because compact Changes shows each file's diff inline.
-Web also supports dragging agents and terminals into Explorer.
-Bulk-close actions apply only to the dock's tabs. Explorer tabs can be reordered and dragged
-between compatible panes, but the dock cannot be split or maximized. Selecting an Explorer tab
-does not change workspace focus. Web dragging shares the workspace drag scope; compact layouts
-accept only reordering inside the source pane.
-
-Cmd+E shows or hides Explorer without changing its selected view. All layouts use the same
-workspace tabs, launcher, and panel host. Below 600 points the shell is the swipeable Explorer
-overlay; at 600 points and above it reserves width beside the workspace. Native docking keeps its
-touch resize handle. Full workspace splits remain a separate web-only capability.
-
-The dock reserves at least 240 points and the workspace 360. App navigation yields when it cannot
-share the remaining width with both. This keeps a portrait tablet from rendering three unusably
-narrow columns; widening restores navigation without changing its saved open state.
-
-Compact panel gestures own overlay visibility; the workspace layout owns its tab selection and
-contents on every platform. Explicit pane destinations bypass compact sheet placement, so choosing
-a panel in Explorer's + menu keeps it there. Ordinary compact file and subagent look-ups still use
-the sheet policy. Resolving an existing main tab reveals center immediately; a new file sheet
-keeps Explorer underneath and closing the sheet uncovers it. Semantic navigation resolves the
-actual destination before revealing it, including deduplicated targets.
-
-Compact overlay selection and saved dock visibility are independent. Folding changes geometry,
-not either mode’s visibility intent. Native workspace retention remains one workspace; web retains
-up to ten with its existing inactive TTL.
-
-PR discovery belongs to the active workspace: split layouts discover while active, and other
-layouts discover while Explorer is active. The rail requests summary status; selected visible PR
-content also requests timeline data. Inactive consumers read cached data without request demand.
-Discovery uses ordinary PR tabs and their existing once-per-workspace close opt-out.
-
-## Side pane
-
-`packages/app/src/workspace-tabs/open-beside.ts` owns content opened beside the user's work. The
-layout store remembers one ordinary pane per workspace. The first side open creates a full-height
-right split around the workspace root; later side opens reuse it. Only the `split-panes` layout
-mode opens beside. Compact and single-pane layouts (touch tablets) open the same target in the main
-pane, so callers never check whether splits render.
-
-Removing a pane clears its remembered id; a later side open creates a new pane. The last visible
-ordinary pane stays when its final tab closes and shows the New launcher. An empty workspace does
-not automatically create an agent draft tab; choosing Agent opens one. Explorer cannot replace the
-workspace canvas, even when visible. Restoring a saved layout enforces the same rule while preserving Explorer and saved
-tab content. There is no hidden side-pane lifecycle.
+## Placement intent
 
 Placement intent still controls existing tabs:
 
@@ -161,19 +93,16 @@ Placement intent still controls existing tabs:
 | `focused` | opens in the focused pane   | focuses it where it already lives |
 | `ambient` | opens in a compatible pane  | focuses it where it already lives |
 
-Explicit **Open to Side** uses `pane`. Implicit opens use `prefer`, so a preference affects only a
-new target and never yanks an existing tab out of a user-selected pane.
+A requested pane of the wrong host is ignored and the tab goes to the first compatible pane.
+Implicit opens use `prefer`, so they never yank an existing tab out of a user-selected pane.
+Closing the last agent tab of a split Main pane closes that pane, whichever pane it is; only the
+last visible Main pane stays and shows the New launcher.
 
-## Routing preferences
+## Saved layouts
 
-Desktop **Settings → Layout → Open location** has independent Main panel or On the side choices for
-Explorer Files, diffs, chat files, files opened from diffs, and subagents. They default to Main
-panel. Mobile ignores them.
-
-Pull requests have a three-way open location: Main panel, On the side, or Explorer sidebar. Explorer
-sidebar is the default. Compact layouts always open pull requests in Explorer regardless of this
-desktop preference.
-
-Panels request an implicit open through the narrow `openPreferredTarget(target, source)` pane
-contract. Entry points outside panels use `openPreferredWorkspaceTarget`. Do not branch on a
-specific shell inside a panel.
+On every load, `migrateTabsToPanelHosts` (`packages/app/src/stores/workspace-layout-actions.ts`)
+moves each tab to its own host. Tool tabs found in a Main pane are removed. Agent tabs found in the
+Side panel move to the focused Main pane and keep their chat. The load never calls the close
+command, because that command awaits a confirm dialog. Instead the removed terminal ids go to the
+queue in `workspace-tabs/orphaned-terminals.ts`, and each host's session kills them once its
+daemon connects, ignoring a terminal the daemon no longer has.

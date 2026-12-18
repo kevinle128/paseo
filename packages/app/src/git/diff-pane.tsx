@@ -84,9 +84,6 @@ import {
   toolbarLabelTriggerTextStyle,
   toolbarLabelTriggerStyle,
 } from "@/components/ui/toolbar-label-trigger";
-import { FOCUSED_PANE_PLACEMENT, useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
-import type { WorkspaceTabPlacement } from "@/stores/workspace-layout-actions";
-import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { isWeb } from "@/constants/platform";
 import { usePublishWorkingDiffAttachment, useWorkingDiff } from "@/git/use-working-diff";
@@ -97,7 +94,7 @@ import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
 import { openForgeUrl } from "@/git/open-forge-url";
 import { openWorkspacePullRequest } from "@/workspace-tabs/open-supporting-view";
 import { useRetainedPanelActive } from "@/components/retained-panel";
-import type { PullRequestOpenLocation } from "@/hooks/use-settings";
+import { openWorkspaceTarget } from "@/workspace-tabs/open-beside";
 
 export type { GitActionId, GitAction, GitActions } from "@/git/policy";
 
@@ -1444,20 +1441,12 @@ function useDiffTabNavigation({
   workspaceId,
   cwd,
   isMobile,
-  pullRequestOpenLocation,
 }: {
   serverId: string;
   workspaceId?: string | null;
   cwd: string;
   isMobile: boolean;
-  pullRequestOpenLocation: PullRequestOpenLocation;
 }) {
-  const openTab = useWorkspaceLayoutStore((state) => state.openTab);
-  const openWorkspaceTab = useCallback(
-    (workspaceKey: string, target: WorkspaceTabTarget, placement?: WorkspaceTabPlacement) =>
-      openTab({ workspaceKey, target, intent: "reveal", placement }),
-    [openTab],
-  );
   const persistenceKey = useMemo(
     () => buildWorkspaceTabPersistenceKey({ serverId, workspaceId: workspaceId ?? cwd }),
     [cwd, serverId, workspaceId],
@@ -1466,24 +1455,23 @@ function useDiffTabNavigation({
     if (!persistenceKey || isMobile) {
       return;
     }
-    openWorkspaceTab(persistenceKey, { kind: "working_diff" }, FOCUSED_PANE_PLACEMENT);
-  }, [isMobile, openWorkspaceTab, persistenceKey]);
+    openWorkspaceTarget({ workspaceKey: persistenceKey, target: { kind: "working_diff" } });
+  }, [isMobile, persistenceKey]);
   const openCommit = useCallback(
     (sha: string) => {
       if (persistenceKey) {
-        openWorkspaceTab(persistenceKey, { kind: "commit_diff", sha }, FOCUSED_PANE_PLACEMENT);
+        openWorkspaceTarget({ workspaceKey: persistenceKey, target: { kind: "commit_diff", sha } });
       }
     },
-    [openWorkspaceTab, persistenceKey],
+    [persistenceKey],
   );
   const openPullRequest = useCallback(() => {
     if (!persistenceKey) return;
     openWorkspacePullRequest({
       isCompact: isMobile,
       workspaceKey: persistenceKey,
-      destination: pullRequestOpenLocation,
     });
-  }, [isMobile, persistenceKey, pullRequestOpenLocation]);
+  }, [isMobile, persistenceKey]);
   return {
     openDiff,
     openCommit,
@@ -1610,7 +1598,6 @@ export function ChangesSurface({
     workspaceId,
     cwd,
     isMobile,
-    pullRequestOpenLocation: appSettings.pullRequestOpenLocation,
   });
   const refreshSupported = useSessionStore(
     (s) => s.sessions[serverId]?.serverInfo?.features?.checkoutRefresh === true,

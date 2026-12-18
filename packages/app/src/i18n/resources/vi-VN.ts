@@ -841,9 +841,9 @@ export const viVN: TranslationResources = {
         editTerminalProfiles: "Sửa hồ sơ",
       },
       explorerSidebar: {
-        open: "Mở thanh bên Explorer",
-        close: "Đóng thanh bên Explorer",
-        toggle: "Bật/tắt thanh bên Explorer",
+        open: "Mở ngăn bên",
+        close: "Đóng ngăn bên",
+        toggle: "Bật/tắt ngăn bên",
         changes: "Thay đổi",
         files: "Tệp",
       },
@@ -3175,37 +3175,7 @@ export const viVN: TranslationResources = {
     layout: {
       openInSidePane: {
         title: "Mở vị trí",
-        destinations: {
-          main: "Panel chính",
-          side: "Ở bên cạnh",
-          explorer: "Thanh bên Explorer",
-        },
         sources: {
-          explorerFiles: {
-            label: "Nhấp vào tệp trong thanh bên Explorer",
-            description: "Mở các tệp được chọn trong thanh bên Explorer bên cạnh công việc của bạn",
-          },
-          diffs: {
-            label: "Nhấp vào một thay đổi trong thanh bên Explorer hoặc chat",
-            description:
-              "Mở diff từ Explorer và cuộc trò chuyện với agent bên cạnh công việc của bạn",
-          },
-          chatFiles: {
-            label: "Nhấp vào tệp trong chat với agent",
-            description: "Mở liên kết tệp và tệp từ tool call bên cạnh cuộc trò chuyện",
-          },
-          diffFiles: {
-            label: "Nhấp vào tệp trong diff",
-            description: "Mở các tệp nguồn được chọn từ diff bên cạnh diff đó",
-          },
-          subagents: {
-            label: "Nhấp vào subagent trong chat với agent",
-            description: "Mở subagent bên cạnh agent cha của nó",
-          },
-          pullRequests: {
-            label: "Nhấp vào PR trong thanh bên Explorer",
-            description: "Mở chi tiết PR bên cạnh Thay đổi",
-          },
           serviceUrls: {
             label: "Nhấp vào URL dịch vụ của script",
           },
@@ -3730,7 +3700,7 @@ export const viVN: TranslationResources = {
         toggleCommandCenter: "Bật/tắt trung tâm lệnh",
         showKeyboardShortcuts: "Hiển thị phím tắt",
         toggleLeftSidebar: "Bật/tắt thanh bên trái",
-        toggleRightSidebar: "Bật/tắt thanh bên Explorer",
+        toggleRightSidebar: "Bật/tắt ngăn bên",
         toggleBothSidebars: "Bật/tắt cả hai thanh bên",
         toggleSettings: "Bật/tắt Cài đặt",
         toggleFocusMode: "Bật/tắt chế độ tập trung",

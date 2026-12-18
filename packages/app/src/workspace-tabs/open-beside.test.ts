@@ -8,7 +8,6 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
   },
 }));
 
-import { DEFAULT_APP_SETTINGS } from "@/hooks/use-settings";
 import { setPanelInstanceAttributes } from "@/panels/panel-instance-attributes";
 import {
   collectAllPanes,
@@ -16,11 +15,7 @@ import {
   findPaneById,
   useWorkspaceLayoutStore,
 } from "@/stores/workspace-layout-store";
-import {
-  openPreferredWorkspacePreview,
-  openPreferredWorkspaceTarget,
-  openWorkspaceTargetBeside,
-} from "@/workspace-tabs/open-beside";
+import { openWorkspacePreview, openWorkspaceTarget } from "@/workspace-tabs/open-beside";
 
 const WORKSPACE_KEY = "server-1:workspace-1";
 
@@ -34,7 +29,7 @@ beforeEach(() => {
   });
 });
 
-describe("openPreferredWorkspacePreview", () => {
+describe("openWorkspacePreview", () => {
   it("opens a compact file preview in the sheet instead of replacing the active file tab", () => {
     const store = useWorkspaceLayoutStore.getState();
     const fileTabId = store.openTab({
@@ -44,15 +39,11 @@ describe("openPreferredWorkspacePreview", () => {
     });
     store.setLayoutMode("compact");
 
-    const tabId = openPreferredWorkspacePreview({
+    const tabId = openWorkspacePreview({
       workspaceKey: WORKSPACE_KEY,
       serverId: "server-1",
       workspaceId: "workspace-1",
-      explorerSidebarPaneId: "explorer",
-      lastMainPaneId: "main",
       target: { kind: "file", path: "src/preview.ts" },
-      source: "explorerFiles",
-      preferences: DEFAULT_APP_SETTINGS.openInSidePane,
     });
 
     const state = useWorkspaceLayoutStore.getState();
@@ -61,7 +52,7 @@ describe("openPreferredWorkspacePreview", () => {
       target: { kind: "file", path: "src/preview.ts" },
     });
     const root = state.layoutByWorkspace[WORKSPACE_KEY].root;
-    expect(findPaneById(root, "main")?.tabIds).toEqual([fileTabId]);
+    expect(findPaneById(root, "explorer")?.tabIds).toEqual([fileTabId]);
     expect(collectAllTabs(root).find((tab) => tab.tabId === fileTabId)?.target).toEqual({
       kind: "file",
       path: "src/open.ts",
@@ -84,15 +75,11 @@ describe("previews under a sheet with unsaved work", () => {
   });
 
   function previewFile(path: string): string | null {
-    return openPreferredWorkspacePreview({
+    return openWorkspacePreview({
       workspaceKey: WORKSPACE_KEY,
       serverId: "server-1",
       workspaceId: "workspace-1",
-      explorerSidebarPaneId: "explorer",
-      lastMainPaneId: "main",
       target: { kind: "file", path },
-      source: "explorerFiles",
-      preferences: DEFAULT_APP_SETTINGS.openInSidePane,
     });
   }
 
@@ -124,53 +111,55 @@ describe("previews under a sheet with unsaved work", () => {
       { kind: "file", path: "src/second.ts" },
     ]);
     const root = state.layoutByWorkspace[WORKSPACE_KEY].root;
-    expect(findPaneById(root, "main")?.tabIds).toHaveLength(1);
+    expect(findPaneById(root, "explorer")?.tabIds).toHaveLength(1);
   });
 });
 
-describe("opening beside", () => {
-  const sidePreference = { ...DEFAULT_APP_SETTINGS.openInSidePane, subagents: true };
-
-  function openSubagentWithSidePreference(): string | null {
-    useWorkspaceLayoutStore.getState().openTab({
-      workspaceKey: WORKSPACE_KEY,
-      target: { kind: "file", path: "src/open.ts" },
-      intent: "reveal",
-    });
-    return openPreferredWorkspaceTarget({
-      workspaceKey: WORKSPACE_KEY,
-      target: { kind: "file", path: "src/subagent.ts" },
-      source: "subagents",
-      preferences: sidePreference,
-    });
-  }
-
+describe("opening a target", () => {
   function paneIdHolding(tabId: string | null): string | undefined {
     const root = useWorkspaceLayoutStore.getState().layoutByWorkspace[WORKSPACE_KEY].root;
     return collectAllPanes(root).find((pane) => pane.tabIds.includes(tabId ?? ""))?.id;
   }
 
-  it("follows the side preference where the workspace renders split panes", () => {
-    useWorkspaceLayoutStore.getState().setLayoutMode("split-panes");
+  it.each(["split-panes", "single-pane"] as const)(
+    "puts a tool kind in the revealed Side panel in %s layouts",
+    (layoutMode) => {
+      useWorkspaceLayoutStore.getState().setLayoutMode(layoutMode);
 
-    const tabId = openSubagentWithSidePreference();
+      const tabId = openWorkspaceTarget({
+        workspaceKey: WORKSPACE_KEY,
+        target: { kind: "file", path: "src/open.ts" },
+      });
 
-    const sidePaneId = useWorkspaceLayoutStore.getState().sidePaneIdByWorkspace[WORKSPACE_KEY];
-    expect(sidePaneId).toEqual(expect.any(String));
-    expect(paneIdHolding(tabId)).toBe(sidePaneId);
-  });
+      expect(paneIdHolding(tabId)).toBe("explorer");
+      expect(
+        findPaneById(
+          useWorkspaceLayoutStore.getState().layoutByWorkspace[WORKSPACE_KEY].root,
+          "explorer",
+        )?.hidden,
+      ).not.toBe(true);
+    },
+  );
 
-  it("keeps a single-pane workspace in one pane despite the side preference", () => {
-    useWorkspaceLayoutStore.getState().setLayoutMode("single-pane");
-
-    const preferredTabId = openSubagentWithSidePreference();
-    const besideTabId = openWorkspaceTargetBeside({
+  it("opens a subagent in the pane of the agent it came from", () => {
+    const store = useWorkspaceLayoutStore.getState();
+    const parentTabId = store.openTab({
       workspaceKey: WORKSPACE_KEY,
-      target: { kind: "file", path: "src/beside.ts" },
+      target: { kind: "agent", agentId: "parent" },
+      intent: "reveal",
+    });
+    const splitPaneId = store.splitPaneEmpty(WORKSPACE_KEY, {
+      targetPaneId: "main",
+      position: "right",
+    });
+    expect(splitPaneId).toEqual(expect.any(String));
+
+    const tabId = openWorkspaceTarget({
+      workspaceKey: WORKSPACE_KEY,
+      target: { kind: "provider_subagent", parentAgentId: "parent", subagentId: "child" },
+      parentTabId,
     });
 
-    expect(useWorkspaceLayoutStore.getState().sidePaneIdByWorkspace[WORKSPACE_KEY]).toBeFalsy();
-    expect(paneIdHolding(preferredTabId)).toBe("main");
-    expect(paneIdHolding(besideTabId)).toBe("main");
+    expect(paneIdHolding(tabId)).toBe(paneIdHolding(parentTabId));
   });
 });

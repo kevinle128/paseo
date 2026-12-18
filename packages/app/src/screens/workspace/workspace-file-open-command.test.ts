@@ -35,16 +35,17 @@ describe("file search destination", () => {
     openFile("", key);
     expect(usePanelStore.getState().mobilePanel.target).toBe("file-explorer");
   });
-  it("reveals an existing main tab", () => {
+  it("shows the agent screen when the revealed tab is a main tab", () => {
     const store = useWorkspaceLayoutStore.getState();
     store.setLayoutMode("split-panes");
-    store.openTab({
+    const tabId = store.openTab({
       workspaceKey,
-      target: { kind: "file", path: "existing.ts" },
+      target: { kind: "agent", agentId: "agent-1" },
       intent: "reveal",
     });
     store.setLayoutMode("compact");
-    openFile("existing.ts");
+    usePanelStore.getState().showMobileFileExplorer();
+    revealWorkspaceTab(workspaceKey, tabId);
     expect(usePanelStore.getState().mobilePanel.target).toBe("agent");
   });
   it("reveals the existing Explorer tab from the left sidebar", () => {

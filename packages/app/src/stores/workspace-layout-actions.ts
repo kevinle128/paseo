@@ -79,6 +79,8 @@ interface InsertChildIntoGroupInput {
 interface DetachTabFromTreeInput {
   tabId: string;
   preserveEmptyPaneId?: string | null;
+  /** This pane stays in the tree when its last tab leaves, and stays empty. */
+  leaveEmptyPaneId?: string | null;
   replacementFocusedTabId?: string | null;
 }
 
@@ -832,6 +834,9 @@ function detachTabFromTree(
   });
 
   const nextRoot = replaceNodeAtPath(root, panePath, () => ({ kind: "pane", pane: nextPane }));
+  if (nextPane.tabs.length === 0 && nextPane.id === input.leaveEmptyPaneId) {
+    return { root: nextRoot, tab, sourcePaneId: paneNode.pane.id };
+  }
   if (nextPane.tabs.length > 0 || nextPane.id === input.preserveEmptyPaneId) {
     return {
       root:
@@ -1424,18 +1429,131 @@ export function restoreWorkspaceLayout(
   };
 }
 
-export function getFocusedBrowserId(layout: WorkspaceLayout | null | undefined): string | null {
+export interface PanelHostMigrationResult {
+  layout: WorkspaceLayout;
+  /** Terminals whose tabs were removed; their processes are still running on the daemon. */
+  removedTerminalIds: string[];
+}
+
+function collectTabsOnWrongHost(
+  root: SplitNodeInternal,
+  explorerSidebarPaneId: string | null,
+): Array<{ tab: WorkspaceTab; inExplorer: boolean }> {
+  return collectAllPanesIncludingHidden(root).flatMap((pane) => {
+    const inExplorer = pane.id === explorerSidebarPaneId;
+    return (pane as SplitPaneInternal).tabs
+      .filter(
+        (tab) =>
+          tab.target.kind !== "plugin" &&
+          !panelSupportsHost(tab.target.kind, inExplorer ? "explorer" : "main"),
+      )
+      .map((tab) => ({ tab, inExplorer }));
+  });
+}
+
+/**
+ * Puts every tab on the host its kind belongs to: agent kinds move from the Side panel to the
+ * focused Main pane, and every other kind is removed from the Main panel. Plugin tabs keep the
+ * place the user gave them. Running it again on its own output changes nothing.
+ */
+export function migrateTabsToPanelHosts(input: {
+  layout: WorkspaceLayout;
+  explorerSidebarPaneId: string | null;
+}): PanelHostMigrationResult {
+  const { explorerSidebarPaneId } = input;
+  let { root, focusedPaneId } = asInternalLayout(input.layout);
+  const mainPanes = () => collectAllPanes(root).filter((pane) => pane.id !== explorerSidebarPaneId);
+  const removedTerminalIds: string[] = [];
+  const detach = (tabId: string) => {
+    const currentPane = findPaneContainingTab(root, tabId);
+    if (!currentPane) return null;
+    const detached = detachTabFromTree(root, {
+      tabId,
+      preserveEmptyPaneId: isLastVisibleOrdinaryPane(
+        { root, focusedPaneId },
+        currentPane.id,
+        explorerSidebarPaneId,
+      )
+        ? currentPane.id
+        : null,
+      leaveEmptyPaneId: explorerSidebarPaneId,
+    });
+    root = detached.root;
+    return detached.tab;
+  };
+
+  const misplaced = collectTabsOnWrongHost(root, explorerSidebarPaneId);
+  // Tool tabs go first: removing them can delete a Main pane, so the destination for agent tabs
+  // is chosen from the panes that are left.
+  for (const { tab } of misplaced.filter((entry) => !entry.inExplorer)) {
+    const removed = detach(tab.tabId);
+    if (removed?.target.kind === "terminal") removedTerminalIds.push(removed.target.terminalId);
+  }
+  const destination = (mainPanes().find((pane) => pane.id === focusedPaneId) ?? mainPanes()[0])?.id;
+  // A layout is restored with a Main pane before this runs; without one the tab stays put.
+  for (const { tab } of misplaced.filter((entry) => entry.inExplorer)) {
+    if (!destination) break;
+    const detached = detach(tab.tabId);
+    if (!detached) continue;
+    root = insertTabIntoPane(root, {
+      paneId: destination,
+      tab: detached,
+      focusTabId: findPaneById(root, destination)?.focusedTabId ?? detached.tabId,
+    });
+  }
+  if (focusedPaneId !== null && !findPaneById(root, focusedPaneId)) {
+    focusedPaneId = mainPanes()[0]?.id ?? null;
+  }
+  // A saved layout can hold a second tab for the same terminal in the Side panel; keep that one alive.
+  const survivingTerminalIds = new Set(
+    collectAllTabs(root).flatMap((tab) =>
+      tab.target.kind === "terminal" ? [tab.target.terminalId] : [],
+    ),
+  );
+  return {
+    layout: withNormalizedParentTabMap({
+      root,
+      focusedPaneId,
+      parentTabIdByTabId: input.layout.parentTabIdByTabId,
+    }),
+    removedTerminalIds: [...new Set(removedTerminalIds)].filter(
+      (terminalId) => !survivingTerminalIds.has(terminalId),
+    ),
+  };
+}
+
+function browserIdOfFocusedTab(
+  layout: WorkspaceLayout,
+  paneId: string | null | undefined,
+  visible?: boolean,
+) {
+  const pane = findPaneById(layout.root, paneId);
+  if (!pane?.focusedTabId || !(visible ?? pane.hidden !== true)) {
+    return null;
+  }
+  const tab = collectAllTabs(layout.root).find((entry) => entry.tabId === pane.focusedTabId);
+  return tab?.target.kind === "browser" ? tab.target.browserId : null;
+}
+
+/**
+ * The browser the user is looking at: the focused Main pane's, else the visible Side panel's,
+ * because the Side panel never holds workspace focus. Pass `sidePanelVisible` when the screen
+ * shows or hides the Side panel on its own (focus mode, the compact overlay); without it the
+ * pane's saved hidden flag decides.
+ */
+export function getFocusedBrowserId(
+  layout: WorkspaceLayout | null | undefined,
+  explorerSidebarPaneId?: string | null,
+  sidePanelVisible?: boolean,
+): string | null {
   if (!layout) {
     return null;
   }
-  const focusedPane = findPaneById(layout.root, layout.focusedPaneId);
-  if (!focusedPane?.focusedTabId || focusedPane.hidden === true) {
-    return null;
-  }
-  const focusedTab = collectAllTabs(layout.root).find(
-    (tab) => tab.tabId === focusedPane.focusedTabId,
-  );
-  return focusedTab?.target.kind === "browser" ? focusedTab.target.browserId : null;
+  const mainBrowserId =
+    layout.focusedPaneId === explorerSidebarPaneId
+      ? null
+      : browserIdOfFocusedTab(layout, layout.focusedPaneId);
+  return mainBrowserId ?? browserIdOfFocusedTab(layout, explorerSidebarPaneId, sidePanelVisible);
 }
 
 export function createDefaultLayout(): WorkspaceLayout {
@@ -1445,14 +1563,9 @@ export function createDefaultLayout(): WorkspaceLayout {
   };
 }
 
+/** The Side panel starts empty: its tabs come from what the user opens. */
 function createDefaultExplorerSidebarTabs(): WorkspaceTab[] {
-  const createdAt = Date.now();
-  const targets = [{ kind: "files" }, { kind: "changes_tree" }] as const;
-  return targets.map((target) => ({
-    tabId: buildDeterministicWorkspaceTabId(target),
-    target,
-    createdAt,
-  }));
+  return [];
 }
 
 /** The desktop companion pane exists before it is first shown. */
@@ -1642,6 +1755,7 @@ export function openTabInLayoutFocused(input: OpenTabInLayoutInput): OpenTabInLa
       layout: revealExistingTab({
         layout: nextLayout,
         tabId: existingTab.tabId,
+        explorerSidebarPaneId: input.explorerSidebarPaneId,
         placement: input.placement,
         paneFocusHistory: input.paneFocusHistory,
       }),
@@ -1669,6 +1783,7 @@ export function revealTargetInLayout(input: CreateTabInLayoutInput): OpenTabInLa
       layout: revealExistingTab({
         layout: updateExistingTabTarget(input.layout, existingTab, input.target),
         tabId: existingTab.tabId,
+        explorerSidebarPaneId: input.explorerSidebarPaneId,
         placement: input.placement,
         paneFocusHistory: input.paneFocusHistory,
       }),
@@ -1687,12 +1802,20 @@ export function revealTargetInLayout(input: CreateTabInLayoutInput): OpenTabInLa
 function revealExistingTab(input: {
   layout: WorkspaceLayout;
   tabId: string;
+  explorerSidebarPaneId: string | null;
   placement: WorkspaceTabPlacement;
   paneFocusHistory?: PaneTabFocusHistory;
 }): WorkspaceLayout {
   if (input.placement.mode === "pane") {
     const currentPane = findPaneContainingTab(asInternalNode(input.layout.root), input.tabId);
-    if (currentPane?.id !== input.placement.paneId) {
+    const tab = collectAllTabs(input.layout.root).find((entry) => entry.tabId === input.tabId);
+    const hostFits =
+      tab &&
+      panelSupportsHost(
+        tab.target.kind,
+        input.placement.paneId === input.explorerSidebarPaneId ? "explorer" : "main",
+      );
+    if (hostFits && currentPane?.id !== input.placement.paneId) {
       const moved = moveTabToPaneInLayout({
         layout: input.layout,
         tabId: input.tabId,
@@ -1732,12 +1855,14 @@ export function closeTabInLayout(input: CloseTabInLayoutInput): WorkspaceLayout 
   if (!pane) {
     return null;
   }
-  const preserveEmptyPaneId =
-    pane.id === DEFAULT_PANE_ID ||
-    pane.id === input.explorerSidebarPaneId ||
-    isLastVisibleOrdinaryPane(input.layout, pane.id, input.explorerSidebarPaneId)
-      ? pane.id
-      : null;
+  // Only the last visible Main pane is kept, whichever pane that is; the Side panel stays empty.
+  const preserveEmptyPaneId = isLastVisibleOrdinaryPane(
+    input.layout,
+    pane.id,
+    input.explorerSidebarPaneId,
+  )
+    ? pane.id
+    : null;
 
   const closeSuccessorTabId = resolveTabDepartureSuccessor("close", {
     pane,
@@ -1749,6 +1874,7 @@ export function closeTabInLayout(input: CloseTabInLayoutInput): WorkspaceLayout 
   const nextRoot = detachTabFromTree(internalLayout.root, {
     tabId: input.tabId,
     preserveEmptyPaneId,
+    leaveEmptyPaneId: input.explorerSidebarPaneId,
   }).root;
   const parentTabIdByTabId = normalizeParentTabMap({
     raw: input.layout.parentTabIdByTabId,

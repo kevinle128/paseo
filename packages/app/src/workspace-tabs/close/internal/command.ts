@@ -16,6 +16,7 @@ import {
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
 import { buildDraftStoreKey } from "@/stores/draft-keys";
 import { hasUnsavedDraft, useDraftStore } from "@/stores/draft-store";
+import { selectIsCompactFileExplorerOpen, usePanelStore } from "@/stores/panel-store";
 import { useSessionStore } from "@/stores/session-store";
 import {
   canDismissPaneInLayout,
@@ -113,6 +114,15 @@ function isDraftModified(serverId: string, target: WorkspaceTabTarget | undefine
   return hasUnsavedDraft(useDraftStore.getState(), draftKey);
 }
 
+function isLastSidePanelTab(workspaceKey: string, tabId: string): boolean {
+  const state = useWorkspaceLayoutStore.getState();
+  const layout = state.layoutByWorkspace[workspaceKey];
+  const sidePanelId = selectExplorerSidebarPaneId(state, workspaceKey);
+  if (!layout || !sidePanelId) return false;
+  const tabIds = findPaneById(layout.root, sidePanelId)?.tabIds ?? [];
+  return tabIds.length === 1 && tabIds[0] === tabId;
+}
+
 /** Removes the tab and everything this client holds for it. Daemon resources are the caller's. */
 function removeTab(
   workspaceKey: string,
@@ -136,7 +146,12 @@ function removeTab(
     removeResidentBrowserWebview(browserId);
     void getDesktopHost()?.browser?.unregisterWorkspaceBrowser?.(browserId);
   }
+  const closesLastSidePanelTab = isLastSidePanelTab(workspaceKey, tabId);
   layout.closeTab(workspaceKey, tabId);
+  // The phone's Side panel is an overlay the panel store shows; an empty one returns to the agent.
+  if (closesLastSidePanelTab && selectIsCompactFileExplorerOpen(usePanelStore.getState())) {
+    usePanelStore.getState().showMobileAgent();
+  }
   if (target.kind === "draft") {
     const draftKey = buildDraftStoreKey({ serverId, agentId: "", draftId: target.draftId });
     const drafts = useDraftStore.getState();

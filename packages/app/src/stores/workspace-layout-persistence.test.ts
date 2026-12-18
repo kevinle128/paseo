@@ -1,11 +1,14 @@
 import { indexedDB, IDBKeyRange } from "fake-indexeddb";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { StateStorage } from "zustand/middleware";
 import {
   createWorkspaceLayoutStore,
   collectAllTabs,
+  findPaneById,
+  migrateTabsToPanelHosts,
   selectExplorerSidebarPaneId,
 } from "./workspace-layout-store";
+import { killOrphanedTerminals } from "@/workspace-tabs/orphaned-terminals";
 import { deriveWorkspacePaneState } from "../screens/workspace/workspace-pane-state";
 import { selectVisibleAgentIds } from "../screens/workspace/visible-agent-ids";
 
@@ -61,7 +64,7 @@ it("skips unchanged reconciliations and immediately saves real layout changes", 
 
 it("hydrates a saved preview collision and persists the repaired identities", async () => {
   const workspaceKey = "server:workspace";
-  const duplicateId = "file_a.ts";
+  const duplicateId = "agent_a";
   const values = new Map([
     [
       "workspace-layout-state",
@@ -77,15 +80,17 @@ it("hydrates a saved preview collision and persists the repaired identities", as
                   direction: "horizontal",
                   sizes: [0.5, 0.5],
                   children: [
-                    { id: "main", path: "b.ts" },
-                    { id: "right", path: "a.ts" },
-                  ].map(({ id, path }) => ({
+                    { id: "main", agentId: "b" },
+                    { id: "right", agentId: "a" },
+                  ].map(({ id, agentId }) => ({
                     kind: "pane",
                     pane: {
                       id,
                       tabIds: [duplicateId],
                       focusedTabId: duplicateId,
-                      tabs: [{ tabId: duplicateId, target: { kind: "file", path }, createdAt: 1 }],
+                      tabs: [
+                        { tabId: duplicateId, target: { kind: "agent", agentId }, createdAt: 1 },
+                      ],
                     },
                   })),
                 },
@@ -111,23 +116,23 @@ it("hydrates a saved preview collision and persists the repaired identities", as
   const layout = store.getState().layoutByWorkspace[workspaceKey];
   const tabs = collectAllTabs(layout.root);
 
-  expect(tabs.filter((tab) => tab.target.kind === "file").map((tab) => tab.tabId)).toEqual([
-    "file_b.ts",
-    "file_a.ts",
+  expect(tabs.filter((tab) => tab.target.kind === "agent").map((tab) => tab.tabId)).toEqual([
+    "agent_b",
+    "agent_a",
   ]);
   expect(
     deriveWorkspacePaneState({ layout, tabs, paneId: "main" }).activeTab?.descriptor.target,
   ).toEqual({
-    kind: "file",
-    path: "b.ts",
+    kind: "agent",
+    agentId: "b",
   });
   expect(
     deriveWorkspacePaneState({ layout, tabs, paneId: "right" }).activeTab?.descriptor.target,
   ).toEqual({
-    kind: "file",
-    path: "a.ts",
+    kind: "agent",
+    agentId: "a",
   });
-  store.getState().focusTab(workspaceKey, "file_b.ts");
+  store.getState().focusTab(workspaceKey, "agent_b");
   expect(store.getState().layoutByWorkspace[workspaceKey].focusedPaneId).toBe("main");
 
   const reloaded = createWorkspaceLayoutStore(undefined, storage);
@@ -153,7 +158,7 @@ it("keeps the saved layout when the shell publishes its layout mode before hydra
   await saved.persist.rehydrate();
   saved.getState().openTab({
     workspaceKey,
-    target: { kind: "file", path: "notes.md" },
+    target: { kind: "agent", agentId: "agent-notes" },
     intent: "reveal",
   });
 
@@ -391,4 +396,193 @@ it("hydrates legacy plugin tabs without params or identityKey and round-trips pa
       },
     ]),
   );
+});
+
+function savedLayoutStorage(layout: unknown, explorerPaneId = "explorer"): StateStorage {
+  const values = new Map([
+    [
+      "workspace-layout-state",
+      JSON.stringify({
+        version: 2,
+        state: {
+          layoutByWorkspace: { "host-a:workspace": layout },
+          explorerSidebarPaneIdByWorkspace: { "host-a:workspace": explorerPaneId },
+        },
+      }),
+    ],
+  ]);
+  return {
+    getItem: (name) => values.get(name) ?? null,
+    setItem: (name, value) => {
+      values.set(name, value);
+    },
+    removeItem: (name) => {
+      values.delete(name);
+    },
+  };
+}
+
+function savedPane(id: string, targets: Array<{ tabId: string; target: unknown }>, hidden = false) {
+  return {
+    kind: "pane",
+    pane: {
+      id,
+      tabIds: targets.map((tab) => tab.tabId),
+      focusedTabId: targets[0]?.tabId ?? null,
+      tabs: targets.map((tab) => ({ ...tab, createdAt: 1 })),
+      ...(hidden ? { hidden: true } : {}),
+    },
+  };
+}
+
+it("moves each tab to its own panel on load and queues removed terminals once", async () => {
+  const agentTab = { tabId: "agent_a", target: { kind: "agent", agentId: "a" } };
+  const pluginTab = {
+    tabId: "plugin_workspace_6_review_8_overview",
+    target: { kind: "plugin", pluginId: "review", panelId: "overview", context: "workspace" },
+  };
+  const storage = savedLayoutStorage({
+    root: {
+      kind: "group",
+      group: {
+        id: "split",
+        direction: "horizontal",
+        sizes: [0.78, 0.22],
+        children: [
+          savedPane("main", [
+            { tabId: "terminal_t1", target: { kind: "terminal", terminalId: "t1" } },
+            { tabId: "file_a.ts", target: { kind: "file", path: "a.ts" } },
+            pluginTab,
+          ]),
+          savedPane("explorer", [
+            { tabId: "files", target: { kind: "files" } },
+            { tabId: "changes_tree", target: { kind: "changes_tree" } },
+            agentTab,
+          ]),
+        ],
+      },
+    },
+    focusedPaneId: "main",
+  });
+
+  const store = createWorkspaceLayoutStore(undefined, storage);
+  await store.persist.rehydrate();
+  const layout = store.getState().layoutByWorkspace["host-a:workspace"];
+  const kindsIn = (paneId: string) =>
+    collectAllTabs(layout.root)
+      .filter((tab) => findPaneById(layout.root, paneId)?.tabIds.includes(tab.tabId))
+      .map((tab) => tab.target.kind);
+
+  expect(kindsIn("main")).toEqual(["plugin", "agent"]);
+  expect(kindsIn("explorer")).toEqual(["files", "changes_tree"]);
+
+  const killTerminal = vi.fn().mockResolvedValue({ success: true });
+  await killOrphanedTerminals("host-a", { killTerminal });
+  await killOrphanedTerminals("host-a", { killTerminal });
+  expect(killTerminal.mock.calls).toEqual([["t1"]]);
+
+  // Any later change saves the migrated layout; loading that saves nothing to kill.
+  store.getState().openTab({
+    workspaceKey: "host-a:workspace",
+    target: { kind: "agent", agentId: "b" },
+    intent: "reveal",
+  });
+  const reloaded = createWorkspaceLayoutStore(undefined, storage);
+  await reloaded.persist.rehydrate();
+  const again = reloaded.getState().layoutByWorkspace["host-a:workspace"];
+  expect(
+    collectAllTabs(again.root)
+      .map((tab) => tab.target.kind)
+      .sort(),
+  ).toEqual(["agent", "agent", "changes_tree", "files", "plugin"]);
+  await killOrphanedTerminals("host-a", { killTerminal });
+  expect(killTerminal).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a terminal alive when the Side panel still holds a tab for it", async () => {
+  const storage = savedLayoutStorage({
+    root: {
+      kind: "group",
+      group: {
+        id: "split",
+        direction: "horizontal",
+        sizes: [0.78, 0.22],
+        children: [
+          savedPane("main", [
+            { tabId: "agent_a", target: { kind: "agent", agentId: "a" } },
+            { tabId: "terminal_shared_main", target: { kind: "terminal", terminalId: "shared" } },
+          ]),
+          savedPane("explorer", [
+            { tabId: "terminal_shared", target: { kind: "terminal", terminalId: "shared" } },
+          ]),
+        ],
+      },
+    },
+    focusedPaneId: "main",
+  });
+
+  const store = createWorkspaceLayoutStore(undefined, storage);
+  await store.persist.rehydrate();
+  const layout = store.getState().layoutByWorkspace["host-a:workspace"];
+  expect(collectAllTabs(layout.root).filter((tab) => tab.target.kind === "terminal")).toHaveLength(
+    1,
+  );
+
+  const killTerminal = vi.fn().mockResolvedValue({ success: true });
+  await killOrphanedTerminals("host-a", { killTerminal });
+  expect(killTerminal).not.toHaveBeenCalled();
+});
+
+it("running the panel migration on its own output changes nothing", async () => {
+  const storage = savedLayoutStorage({
+    root: {
+      kind: "group",
+      group: {
+        id: "split",
+        direction: "horizontal",
+        sizes: [0.78, 0.22],
+        children: [
+          savedPane("main", [{ tabId: "file_a.ts", target: { kind: "file", path: "a.ts" } }]),
+          savedPane("explorer", [{ tabId: "agent_a", target: { kind: "agent", agentId: "a" } }]),
+        ],
+      },
+    },
+    focusedPaneId: "main",
+  });
+  const store = createWorkspaceLayoutStore(undefined, storage);
+  await store.persist.rehydrate();
+  const layout = store.getState().layoutByWorkspace["host-a:workspace"];
+
+  const result = migrateTabsToPanelHosts({ layout, explorerSidebarPaneId: "explorer" });
+
+  expect(result.layout).toEqual(layout);
+  expect(result.removedTerminalIds).toEqual([]);
+});
+
+it("moves an Explorer agent into a Main pane that survives when the focused pane held only tool tabs", async () => {
+  const storage = savedLayoutStorage({
+    root: {
+      kind: "group",
+      group: {
+        id: "split",
+        direction: "horizontal",
+        sizes: [0.4, 0.4, 0.2],
+        children: [
+          savedPane("main", [{ tabId: "file_a.ts", target: { kind: "file", path: "a.ts" } }]),
+          savedPane("second", [{ tabId: "agent_b", target: { kind: "agent", agentId: "b" } }]),
+          savedPane("explorer", [{ tabId: "agent_a", target: { kind: "agent", agentId: "a" } }]),
+        ],
+      },
+    },
+    focusedPaneId: "main",
+  });
+
+  const store = createWorkspaceLayoutStore(undefined, storage);
+  await store.persist.rehydrate();
+
+  const layout = store.getState().layoutByWorkspace["host-a:workspace"];
+  expect(findPaneById(layout.root, "main")).toBeNull();
+  expect(findPaneById(layout.root, "second")?.tabIds).toEqual(["agent_b", "agent_a"]);
+  expect(layout.focusedPaneId).toBe("second");
+  expect(findPaneById(layout.root, "explorer")?.tabIds).toEqual([]);
 });

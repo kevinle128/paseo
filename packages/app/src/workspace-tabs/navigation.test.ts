@@ -5,7 +5,7 @@ import {
 } from "@/stores/workspace-layout-store";
 import { usePanelStore } from "@/stores/panel-store";
 import { revealWorkspaceTab } from "./navigation";
-import { openWorkspaceTargetAtLocation } from "./open-beside";
+import { openWorkspaceTarget } from "./open-beside";
 
 const workspaceKey = "server:workspace";
 beforeEach(() => {
@@ -17,18 +17,17 @@ beforeEach(() => {
   });
   usePanelStore.getState().showMobileFileExplorer();
 });
-it("reveals an existing main file selected from compact Explorer", () => {
+it("reveals an existing Main panel tab selected from compact Explorer", () => {
   const store = useWorkspaceLayoutStore.getState();
   const tabId = store.openTab({
     workspaceKey,
-    target: { kind: "file", path: "existing.ts" },
+    target: { kind: "draft", draftId: "existing" },
     intent: "reveal",
   });
   store.setLayoutMode("compact");
-  const existing = openWorkspaceTargetAtLocation({
+  const existing = openWorkspaceTarget({
     workspaceKey,
-    target: { kind: "file", path: "existing.ts" },
-    location: "main",
+    target: { kind: "draft", draftId: "existing" },
   });
   expect(existing).toBe(tabId);
   expect(usePanelStore.getState().mobilePanel.target).toBe("agent");
@@ -58,10 +57,9 @@ it.each(["single-pane", "split-panes"] as const)(
 it("keeps Explorer beneath a new compact file sheet", () => {
   const store = useWorkspaceLayoutStore.getState();
   store.setLayoutMode("compact");
-  const tabId = openWorkspaceTargetAtLocation({
+  const tabId = openWorkspaceTarget({
     workspaceKey,
     target: { kind: "file", path: "new.ts" },
-    location: "main",
   });
   expect(usePanelStore.getState().mobilePanel.target).toBe("file-explorer");
   expect(useWorkspaceLayoutStore.getState().sheetsByWorkspace[workspaceKey]?.[0].tab.tabId).toBe(

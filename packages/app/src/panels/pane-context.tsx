@@ -3,7 +3,6 @@ import invariant from "tiny-invariant";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
 import type { WorkspaceFileOpenRequest } from "@/workspace/file-open";
-import type { OpenInSidePaneSource } from "@/workspace-tabs/open-beside";
 import type { PaneHost } from "@/panels/panel-manifest";
 
 export interface PaneContextValue {
@@ -15,8 +14,7 @@ export interface PaneContextValue {
   state?: JsonValue;
   panelRevision?: number;
   openTab: (target: WorkspaceTabTarget) => void;
-  openPreferredTarget: (target: WorkspaceTabTarget, source: OpenInSidePaneSource) => void;
-  openTargetToSide?: (target: WorkspaceTabTarget) => void;
+  openPreferredTarget: (target: WorkspaceTabTarget) => void;
   closeCurrentTab: () => void;
   retargetCurrentTab: (target: WorkspaceTabTarget) => void;
   setCurrentTabState: (state: JsonValue) => void;

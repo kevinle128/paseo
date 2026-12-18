@@ -263,7 +263,7 @@ describe("workspace subagents integration", () => {
     ).toEqual([child.id]);
   });
 
-  it("opens a subagent in Explorer when Explorer is preferred", () => {
+  it("opens a subagent next to its parent agent even when the Side panel is preferred", () => {
     const workspaceKey = buildWorkspaceTabPersistenceKey({
       serverId: SERVER_ID,
       workspaceId: WORKSPACE_ID,
@@ -296,14 +296,15 @@ describe("workspace subagents integration", () => {
     const state = useWorkspaceLayoutStore.getState();
     const layout = state.layoutByWorkspace[workspaceKey!];
     const explorerSidebarPaneId = state.explorerSidebarPaneIdByWorkspace[workspaceKey!];
+    const parentPane = findPaneContainingTab(layout.root, `agent_${parent.id}`);
 
     expect(explorerSidebarPaneId).toBeTruthy();
-    expect(findPaneContainingTab(layout.root, tabId!)?.id).toBe(explorerSidebarPaneId);
-    expect(findPaneById(layout.root, explorerSidebarPaneId!)?.hidden).toBeUndefined();
-    expect(layout.focusedPaneId).toBe("main");
+    expect(findPaneContainingTab(layout.root, tabId!)?.id).toBe(parentPane?.id);
+    expect(parentPane?.id).not.toBe(explorerSidebarPaneId);
+    expect(findPaneById(layout.root, explorerSidebarPaneId!)?.tabIds).toEqual([]);
   });
 
-  it("opens a provider subagent in Explorer when Explorer is preferred", () => {
+  it("opens a provider subagent next to its parent agent even when the Side panel is preferred", () => {
     const workspaceKey = buildWorkspaceTabPersistenceKey({
       serverId: SERVER_ID,
       workspaceId: WORKSPACE_ID,
@@ -311,12 +312,17 @@ describe("workspace subagents integration", () => {
     expect(workspaceKey).toBeTruthy();
 
     const store = useWorkspaceLayoutStore.getState();
+    const parentTabId = store.openTab({
+      workspaceKey: workspaceKey!,
+      target: { kind: "agent", agentId: "parent-agent" },
+      intent: "reveal",
+    });
     const paneId = store.showExplorerSidebar(workspaceKey!) as string;
     const tabId = store.openTab({
       workspaceKey: workspaceKey!,
       target: { kind: "provider_subagent", parentAgentId: "parent-agent", subagentId: "task-1" },
       intent: "reveal",
-      parentTabId: "agent_parent-agent",
+      parentTabId: parentTabId!,
       placement: { mode: "prefer", paneId },
     });
 
@@ -325,8 +331,9 @@ describe("workspace subagents integration", () => {
     const explorerSidebarPaneId = state.explorerSidebarPaneIdByWorkspace[workspaceKey!];
 
     expect(explorerSidebarPaneId).toBeTruthy();
-    expect(findPaneContainingTab(layout.root, tabId!)?.id).toBe(explorerSidebarPaneId);
-    expect(findPaneById(layout.root, explorerSidebarPaneId!)?.hidden).toBeUndefined();
-    expect(layout.focusedPaneId).toBe("main");
+    expect(findPaneContainingTab(layout.root, tabId!)?.id).toBe(
+      findPaneContainingTab(layout.root, parentTabId!)?.id,
+    );
+    expect(findPaneContainingTab(layout.root, tabId!)?.id).not.toBe(explorerSidebarPaneId);
   });
 });
