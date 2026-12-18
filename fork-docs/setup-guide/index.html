@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hướng dẫn cài Paseo + Claude Code + Agent-Memory + Plane (VTC)</title>
+<style>
+:root{--ink:#1d2433;--mut:#5b6478;--line:#dfe3ec;--bg:#f4f6fb;--card:#fff;--brand:#1f7a4d;--brand2:#e8f5ee;--warn:#b45309;--warnbg:#fff7e6;--ok:#166534;--okbg:#e9f8ef;--red:#e11d48;--blue:#2563eb}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+a{color:var(--blue)}
+code,.kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.kbd{background:#eef0f6;border:1px solid #cfd5e3;border-bottom-width:2px;border-radius:6px;padding:0 7px;font-size:.9em;white-space:nowrap}
+header.top{background:linear-gradient(135deg,#14532d,#1f7a4d);color:#fff;padding:44px 20px 36px}
+.wrap{max-width:960px;margin:0 auto;padding:0 18px}
+header.top h1{margin:0 0 8px;font-size:2rem;line-height:1.25}
+header.top p{margin:0;opacity:.92;max-width:700px}
+nav.bar{position:sticky;top:0;z-index:50;background:#fff;border-bottom:1px solid var(--line);box-shadow:0 2px 8px rgba(20,30,60,.05)}
+nav.bar .wrap{display:flex;gap:14px;align-items:center;justify-content:space-between;padding-top:8px;padding-bottom:8px;flex-wrap:wrap}
+.ostab{display:inline-flex;border:2px solid var(--brand);border-radius:999px;overflow:hidden}
+.ostab button{font:inherit;font-weight:700;border:0;background:#fff;color:var(--brand);padding:6px 18px;cursor:pointer}
+.ostab button[aria-pressed=true]{background:var(--brand);color:#fff}
+.dots{display:flex;gap:6px;flex-wrap:wrap}
+.dots a{width:34px;height:34px;border-radius:50%;background:#e9edf5;color:var(--ink);display:grid;place-items:center;font-weight:700;text-decoration:none;font-size:.95rem}
+.dots a:hover{background:var(--brand);color:#fff}
+.oslabel{font-size:.85rem;color:var(--mut)}
+section.step{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:26px 26px 18px;margin:26px 0;box-shadow:0 1px 3px rgba(20,30,60,.04)}
+section.step>h2{display:flex;gap:14px;align-items:center;margin:0 0 6px;font-size:1.5rem;line-height:1.3}
+.num{flex:none;width:46px;height:46px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:800;font-size:1.3rem}
+.lead{color:var(--mut);margin:0 0 14px}
+h3{margin:26px 0 8px;font-size:1.15rem;color:var(--brand)}
+h3 .tag{font-size:.75rem;background:#e9edf5;color:var(--mut);border-radius:999px;padding:2px 10px;margin-left:8px;vertical-align:middle}
+ol.s{list-style:none;counter-reset:c;padding:0;margin:10px 0}
+ol.s>li{counter-increment:c;position:relative;padding:6px 0 6px 46px;margin:6px 0}
+ol.s>li::before{content:counter(c);position:absolute;left:0;top:7px;width:32px;height:32px;border-radius:50%;background:var(--brand2);color:var(--brand);font-weight:800;display:grid;place-items:center;border:2px solid var(--brand)}
+ol.s b{background:#fffbe0;padding:0 4px;border-radius:4px}
+.box{border-radius:12px;padding:12px 16px;margin:14px 0;border:1px solid}
+.box>:first-child{margin-top:0}.box>:last-child{margin-bottom:0}
+.note{background:var(--warnbg);border-color:#f4cf85}
+.note::before{content:"Lưu ý";display:block;font-weight:800;color:var(--warn)}
+.check{background:var(--okbg);border-color:#9dd8b3}
+.check::before{content:"Kiểm tra";display:block;font-weight:800;color:var(--ok)}
+.plain::before{display:none!important}
+.info{background:#eef4ff;border-color:#bcd0f7}
+.info::before{content:"Ghi nhớ";display:block;font-weight:800;color:var(--blue)}
+.cmd{display:flex;align-items:stretch;margin:10px 0;border-radius:10px;overflow:hidden;background:#111827;color:#e5e7eb}
+.cmd code{flex:1;padding:12px 14px;font-size:.95rem;overflow-x:auto;white-space:pre;display:block}
+.cmd button{flex:none;border:0;background:#2563eb;color:#fff;font:inherit;font-weight:700;padding:0 18px;cursor:pointer;font-size:.95rem}
+.cmd button.done{background:#16a34a}
+.dl{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+.dl a{display:inline-block;background:var(--brand);color:#fff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:12px}
+.dl a.alt{background:#fff;color:var(--brand);border:2px solid var(--brand)}
+.dl small{display:block;font-weight:400;opacity:.9;font-size:.78rem}
+/* shots */
+figure.shot{margin:16px 0;border:1px solid var(--line);border-radius:12px;background:#fafbfe;padding:10px;max-width:100%}
+figure.shot figcaption{font-size:.88rem;color:var(--mut);margin-top:8px;display:flex;gap:8px;align-items:flex-start}
+.lbl{flex:none;font-size:.72rem;font-weight:800;border-radius:6px;padding:2px 8px;text-transform:uppercase;letter-spacing:.03em}
+.lbl.real{background:#dcfce7;color:#166534}.lbl.draw{background:#ffe9c7;color:#9a4d00}
+.frame{position:relative;line-height:0;border-radius:8px;overflow:hidden;border:1px solid #d5dae6}
+.frame img{width:100%;height:auto;display:block}
+.hl{position:absolute;border:3px solid var(--red);border-radius:8px;box-shadow:0 0 0 3px rgba(255,255,255,.7);pointer-events:none}
+.frame.bad{line-height:1.5;background:#fff4f4;border-color:#f0b4b4;padding:18px 16px;color:#7a1f1f;font:14px/1.5 -apple-system,"Segoe UI",sans-serif}
+.frame.bad img,.frame.bad .hl,.frame.bad .bd{display:none!important}
+.frame .miss{display:none}.frame.bad .miss{display:block}
+.hl.g{border-color:#16a34a}
+.bd{position:absolute;transform:translate(-50%,-50%);width:28px;height:28px;border-radius:50%;background:var(--red);color:#fff;font:800 15px/28px sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.bd.g{background:#16a34a}
+.mock{position:relative;line-height:1.4;font:14px/1.4 -apple-system,"Segoe UI",sans-serif;color:#222;margin:0 auto;max-width:640px}
+/* mock bits */
+.mwin{background:#f2f2f4;border:1px solid #c9c9cf;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.2);overflow:hidden}
+.mwin .tb{height:32px;background:#e3e3e8;display:flex;align-items:center;gap:7px;padding:0 12px;font-size:13px;color:#555;position:relative}
+.mwin .tb i{width:12px;height:12px;border-radius:50%;display:inline-block}
+.mwin .tb em{position:absolute;left:0;right:0;text-align:center;font-style:normal;pointer-events:none}
+.dmg{display:flex;justify-content:space-around;align-items:center;padding:34px 20px 26px;background:linear-gradient(#fff,#eef0f6)}
+.dmg .ic{text-align:center;font-size:13px}
+.dmg .ic div{width:84px;height:84px;border-radius:20px;margin:0 auto 6px;display:grid;place-items:center;font-size:36px;color:#fff}
+.dmg .arrow{font-size:46px;color:#e11d48;font-weight:800}
+.term{background:#1e1e1e;border-radius:10px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.term .tb{height:28px;background:#3a3a3c;display:flex;align-items:center;gap:7px;padding:0 10px;color:#ddd;font-size:12px;position:relative}
+.term .tb i{width:11px;height:11px;border-radius:50%;display:inline-block}
+.term .tb em{position:absolute;left:0;right:0;text-align:center;font-style:normal}
+.term pre{margin:0;padding:12px 14px;color:#e6e6e6;font:13px/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}
+.term .g{color:#7ee787}.term .y{color:#f2cc60}
+.ps{background:#012456}.ps .tb{background:#f0f0f0;color:#222}.ps pre{color:#eee}
+.ps .tb{justify-content:space-between}
+.blue{background:#0f4fa8;color:#fff;border-radius:6px;padding:28px 30px;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.blue h4{margin:0 0 10px;font-size:22px;font-weight:600}
+.blue p{margin:0 0 14px;font-size:14px}
+.blue .btns{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
+.blue button{font:inherit;padding:7px 18px;border:1px solid #fff;background:transparent;color:#fff}
+.blue .lnk{text-decoration:underline;cursor:default;font-size:14px}
+.wiz{background:#f0f0f0;border:1px solid #888;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.wiz .tb{background:#fff;height:30px;display:flex;align-items:center;padding:0 10px;font-size:13px;border-bottom:1px solid #ccc}
+.wiz .bd2{background:#fff;padding:18px 20px;min-height:120px;font-size:13px}
+.wiz .ft{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px}
+.wiz .ft span{border:1px solid #999;background:#e6e6e6;padding:4px 18px;font-size:13px;min-width:80px;text-align:center}
+.hlb{outline:3px solid var(--red);outline-offset:2px;border-radius:4px}
+.mdlg{background:#ececee;border-radius:14px;padding:20px;max-width:380px;margin:0 auto;box-shadow:0 8px 24px rgba(0,0,0,.25);text-align:left}
+.mdlg .row{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+.mdlg .row span{padding:5px 18px;border-radius:7px;background:#fff;border:1px solid #bbb;font-size:13px}
+.mdlg .row span.pri{background:#0a64d8;color:#fff;border-color:#0a64d8}
+.menu{width:260px;background:#f5f5f7;border:1px solid #c9c9cf;border-radius:10px;padding:6px;box-shadow:0 8px 20px rgba(0,0,0,.2);font-size:13px}
+.menu div{padding:5px 12px;border-radius:5px}
+.card{background:#fafafa;border:1px solid #e1e1e6;border-radius:14px;padding:18px 20px;max-width:560px;margin:0 auto;font-size:15px}
+.card h5{margin:0 0 6px;font-size:20px}
+.card p{margin:4px 0 12px;color:#666}
+.card .pbtn{display:inline-block;background:#1f7a4d;color:#fff;border-radius:999px;padding:9px 22px;font-weight:600}
+.card .row2{display:flex;justify-content:space-between;border-top:1px solid #eee;padding:9px 0;color:#222}
+.card .row2 span:first-child{color:#777}
+.card .gbtn{display:inline-block;background:#e8e8ec;border-radius:999px;padding:7px 18px;margin-right:8px}
+.side{display:grid;gap:16px;grid-template-columns:1fr 1fr}
+@media (max-width:720px){.side{grid-template-columns:1fr}body{font-size:17px}header.top h1{font-size:1.55rem}section.step{padding:18px 14px 10px}}
+/* OS visibility */
+html[data-os=mac] .win{display:none!important}
+html[data-os=win] .mac{display:none!important}
+.os-tag{display:none;font-size:.72rem;font-weight:800;border-radius:6px;padding:1px 8px;margin-right:6px}
+.toc{columns:2;column-gap:30px;padding-left:22px;margin:8px 0}
+.toc li{margin:4px 0}
+.fine{font-size:.9rem;color:var(--mut)}
+details{border:1px solid var(--line);border-radius:12px;padding:10px 16px;margin:10px 0;background:#fff}
+details summary{font-weight:700;cursor:pointer}
+@media print{
+ nav.bar{display:none}
+ html[data-os] .win,html[data-os] .mac{display:block!important}
+ html[data-os] li.win,html[data-os] li.mac{display:list-item!important}
+ .os-tag{display:inline-block}
+ .mac>.os-tag{background:#e5e7eb}.win>.os-tag{background:#dbeafe}
+ section.step{break-inside:avoid-page;box-shadow:none}
+ figure.shot{break-inside:avoid}
+ body{background:#fff;font-size:15px}
+ header.top{background:#14532d;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .cmd button{display:none}
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+.envdlg{background:#f0f0f0;border:1px solid #888;box-shadow:0 8px 24px rgba(0,0,0,.25);font-size:13px;color:#111}
+.envdlg .tb{background:#fff;height:30px;display:flex;align-items:center;padding:0 10px;border-bottom:1px solid #ccc}
+.envdlg .in{padding:12px 14px}
+.envdlg .lb{margin:2px 0 4px}
+.envdlg .lst{background:#fff;border:1px solid #999;min-height:70px}
+.envdlg .lst div{padding:3px 8px;display:flex;gap:30px}
+.envdlg .lst .sel{background:#0078d4;color:#fff}
+.envdlg .side{display:flex;gap:10px}.envdlg .side .lst{flex:1}
+.envdlg .btnc{display:flex;flex-direction:column;gap:6px;width:92px}
+.envdlg .btnc span{border:1px solid #999;background:#e6e6e6;padding:3px 0;text-align:center}
+.envdlg .ft{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px}
+.envdlg .ft span{border:1px solid #999;background:#e6e6e6;padding:3px 18px;min-width:70px;text-align:center}
+.mock .dim{color:#9aa0aa}
+.wsrch{background:#f3f3f3;border:1px solid #bbb;border-radius:10px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.25);font-size:13px;color:#111}
+.wsrch .sbx{margin:14px;background:#fff;border:1px solid #999;border-bottom:2px solid #0067c0;border-radius:6px;padding:7px 10px}
+.wsrch .res{margin:0 14px 12px;background:#fff;border-radius:6px;padding:6px}
+.wsrch .res div{padding:7px 10px;border-radius:5px}
+.wsrch .res .top{background:#dbeafe}
+.wsrch .tk{background:#e6e8ee;border-top:1px solid #c9ccd6;padding:7px 14px;display:flex;gap:14px;align-items:center}
+/* steps 8-10 and version check */
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}
+.cmp>div{border-radius:12px;padding:12px 16px;border:2px solid}
+.cmp .good{background:var(--okbg);border-color:#9dd8b3}
+.cmp .badv{background:#fff1f2;border-color:#f3b4be}
+.cmp b.ver{font:700 1.2rem ui-monospace,Menlo,Consolas,monospace}
+@media(max-width:720px){.cmp{grid-template-columns:1fr}}
+.abt{background:#ececee;border-radius:14px;padding:18px 22px;text-align:center;width:250px;max-width:100%;margin:0 auto;box-shadow:0 8px 24px rgba(0,0,0,.2);font-size:13px;color:#222}
+.abt .ic{width:64px;height:64px;border-radius:16px;margin:0 auto 8px;display:grid;place-items:center;font-size:30px;color:#fff;background:linear-gradient(135deg,#1f7a4d,#14532d)}
+.wapps{background:#f3f3f3;border:1px solid #c9c9cf;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.2);font-size:13px;color:#111;overflow:hidden}
+.wapps .hd{padding:12px 16px;font-weight:700;font-size:15px;background:#fff;border-bottom:1px solid #ddd}
+.wapps .it{display:flex;align-items:center;gap:12px;padding:10px 16px;background:#fff;border-bottom:1px solid #eee;position:relative}
+.wapps .it .ic{width:34px;height:34px;border-radius:8px;background:linear-gradient(135deg,#1f7a4d,#14532d);color:#fff;display:grid;place-items:center;font-weight:700}
+.wapps .it .dots3{margin-left:auto;font-size:20px;letter-spacing:2px}
+.wapps .pop{position:absolute;right:14px;top:44px;background:#fff;border:1px solid #c9c9cf;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.2);padding:4px;width:150px;z-index:2}
+.wapps .pop div{padding:6px 10px;border-radius:5px}
+.fnd{background:#f6f6f8;border:1px solid #c9c9cf;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.2);font-size:13px;color:#222;overflow:hidden;position:relative}
+.fnd .body{display:flex;min-height:150px}
+.fnd .sb{width:130px;background:#e9e9ee;padding:10px;font-size:12.5px}
+.fnd .sb div{padding:3px 6px;border-radius:5px}
+.fnd .ls{flex:1;padding:14px;position:relative}
+.fnd .menu{position:absolute;left:150px;top:62px;z-index:2}
+.pw{background:#fff;border:1px solid #d5dae6;border-radius:10px;padding:20px 24px;max-width:480px;margin:0 auto;font:14px/1.45 -apple-system,"Segoe UI",sans-serif;color:#1d2433;box-shadow:0 4px 16px rgba(0,0,0,.08)}
+.pw h4{margin:0 0 4px;font-size:19px}
+.pw p{margin:0 0 12px;color:#5b6478}
+.pw label{display:block;font-weight:600;font-size:13px}
+.pw .fld{border:1px solid #c7ccd8;border-radius:8px;padding:9px 12px;margin:4px 0 12px;background:#fff;color:#1d2433}
+.pw .fld.ph{color:#9aa0aa}
+.pw .btn{display:block;text-align:center;border-radius:8px;padding:9px 18px;background:#0b5cad;color:#fff;font-weight:600;margin:8px 0}
+.pw .btn.sec{background:#fff;color:#222;border:1px solid #c7ccd8}
+.pw .btn.gh{background:transparent;color:#5b6478}
+.pw .btn.dis{background:#e9ebf0;color:#9aa0aa}
+.pw .row{display:flex;align-items:center;gap:10px;border:1px solid #e3e6ee;border-radius:10px;padding:10px 12px;margin:8px 0;background:#fafbfd}
+.pw .row .lg{width:32px;height:32px;border-radius:8px;background:#0b5cad;color:#fff;display:grid;place-items:center;font-weight:700;flex:none}
+.pw .row .nm{flex:1}.pw .row .nm small{display:block;color:#7a8296}
+.pw .row .btn{margin:0;padding:6px 14px;display:inline-block}
+.pw .badge{font-size:12px;border-radius:999px;padding:2px 10px;display:inline-block}
+.pw .warn{background:#fff3d6;color:#8a5a00}.pw .ok{background:#dcfce7;color:#166534}
+.pw .err{color:#c01048;font-size:12.5px;margin:-8px 0 10px}
+.pw .code{font:700 22px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em;background:#f1f3f8;border-radius:8px;padding:8px 12px;text-align:center;margin:4px 0 6px}
+.pw .acts{display:flex;gap:10px;justify-content:flex-end}.pw .acts .btn{margin:0;display:inline-block}
+.pcard{background:#fafafa;border:1px solid #e1e1e6;border-radius:12px;max-width:560px;margin:0 auto;font:14px/1.4 -apple-system,"Segoe UI",sans-serif;color:#222}
+.pcard .r{display:flex;justify-content:space-between;gap:14px;align-items:center;padding:12px 16px;border-top:1px solid #eee}
+.pcard .r:first-child{border-top:0}.pcard .r small{display:block;color:#777}
+.pcard .pill{border:1px solid #d5d5db;border-radius:999px;padding:5px 16px;background:#fff;white-space:nowrap}
+.pcard .pill.pri{background:#1f7a4d;color:#fff;border-color:#1f7a4d}
+.tbl{border-collapse:collapse;margin:10px 0;width:100%;font-size:.95rem}
+.tbl th,.tbl td{border:1px solid var(--line);padding:6px 10px;text-align:left}
+.tbl th{background:#f1f4fa}
+</style>
+</head>
+<body>
+
+<header class="top">
+ <div class="wrap">
+  <h1>Hướng dẫn cài Paseo, Claude Code, Agent-Memory và Plane</h1>
+  <p>Làm từng bước theo thứ tự, từ trên xuống dưới. Bạn không cần biết lập trình. Mỗi bước có hình để so sánh.</p>
+ </div>
+</header>
+
+<nav class="bar" aria-label="Điều hướng">
+ <div class="wrap">
+  <div class="ostab" role="group" aria-label="Chọn hệ điều hành">
+   <button type="button" data-os="mac" aria-pressed="true">macOS</button>
+   <button type="button" data-os="win" aria-pressed="false">Windows</button>
+  </div>
+  <div class="dots" aria-label="Nhảy tới bước">
+   <a href="#b0" title="Bắt đầu">0</a><a href="#b1" title="Cài Paseo">1</a><a href="#b2" title="Cài Git">2</a><a href="#b3" title="Cài Claude Code">3</a><a href="#b4" title="Cài plugin">4</a><a href="#b5" title="Đăng nhập">5</a><a href="#b6" title="Tắt provider">6</a><a href="#b7" title="Xong">7</a><a href="#b8" title="Kiểm tra công cụ AI">8</a><a href="#b9" title="Plane: tài khoản">9</a><a href="#b10" title="Plane plugin">10</a><a href="#loi" title="Gặp lỗi?">?</a>
+  </div>
+ </div>
+</nav>
+
+<main class="wrap">
+
+<!-- ============ 0 ============ -->
+<section class="step" id="b0">
+ <h2><span class="num">0</span> Trước khi bắt đầu</h2>
+ <p class="lead">Đọc 1 phút để biết mình sẽ làm gì.</p>
+ <div class="side">
+  <div class="box info plain" style="margin:0">
+   <b>Cuối hướng dẫn bạn có:</b>
+   <ul style="margin:6px 0 0;padding-left:20px">
+    <li>Paseo chạy trên máy bạn</li>
+    <li>Claude Code đã cài</li>
+    <li>Plugin Agent-Memory đã nối với tài khoản VTC của bạn</li>
+    <li>Chỉ Claude Code được bật trong Paseo</li>
+    <li>Tài khoản Plane và plugin Plane (bước 8 đến 10, phần thêm)</li>
+   </ul>
+  </div>
+  <div class="box check plain" style="margin:0">
+   <b>Cần chuẩn bị:</b>
+   <ul style="margin:6px 0 0;padding-left:20px">
+    <li>Tài khoản mail VTC (đăng nhập được)</li>
+    <li>Kết nối internet</li>
+    <li>Thời gian: khoảng <b>25 đến 35 phút</b></li>
+   </ul>
+  </div>
+ </div>
+ <p><b>Chọn hệ điều hành của bạn ở thanh trên cùng</b> (nút <b>macOS</b> hoặc <b>Windows</b>). Trang chỉ hiện phần dành cho hệ điều hành đó.</p>
+
+ <h3>Mục lục</h3>
+ <ol class="toc" start="1" style="list-style:none;padding-left:0">
+  <li><a href="#b1">Bước 1. Cài Paseo</a></li>
+  <li><a href="#b2">Bước 2. Cài Git (cần cho plugin)</a></li>
+  <li><a href="#b3">Bước 3. Cài Claude Code</a></li>
+  <li><a href="#b4">Bước 4. Cài plugin Agent-Memory</a></li>
+  <li><a href="#b5">Bước 5. Đăng nhập bằng mail VTC</a></li>
+  <li><a href="#b6">Bước 6. Tắt các provider khác</a></li>
+  <li><a href="#b7">Bước 7. Xong: tạo agent đầu tiên</a></li>
+  <li><a href="#b8">Bước 8. Kiểm tra máy đã cài những công cụ AI nào</a></li>
+  <li><a href="#b9">Bước 9. Plane: đăng ký, đăng nhập, xin vào nhóm</a></li>
+  <li><a href="#b10">Bước 10. Plane plugin trong Paseo: cài và đăng nhập</a></li>
+  <li><a href="#loi">Gặp lỗi?</a></li>
+ </ol>
+
+ <div class="mac">
+  <h3>Máy Mac của bạn dùng chip nào?</h3>
+  <p>Bản Paseo này chỉ chạy trên Mac dùng chip Apple (<b>M1, M2, M3, M4</b>). Mac đời cũ dùng chip Intel <b>không</b> chạy được.</p>
+  <ol class="s">
+   <li>Bấm biểu tượng quả táo ở góc trên bên trái màn hình.</li>
+   <li>Bấm <b>About This Mac</b> (Giới thiệu về máy Mac này).</li>
+   <li>Nhìn dòng <b>Chip</b>. Phải là <b>Apple M1</b>, <b>M2</b>, <b>M3</b> hoặc <b>M4</b>.</li>
+  </ol>
+  <figure class="shot"><div class="mock">
+   <div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;justify-content:center">
+    <div class="menu"><div><b></b>&#63743; (menu quả táo)</div><div class="hlb" style="background:#0a64d8;color:#fff;outline-color:#e11d48">About This Mac</div><div>System Settings…</div><div>App Store…</div></div>
+    <div class="mwin" style="width:300px"><div class="tb"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+     <div style="padding:16px;font-size:13px"><b style="font-size:16px">MacBook Pro</b><div style="margin-top:8px;display:grid;grid-template-columns:70px 1fr;gap:3px"><span style="color:#777">Chip</span><span class="hlb" style="outline-color:#16a34a">Apple M3</span><span style="color:#777">Memory</span><span>16 GB</span></div></div></div>
+   </div></div>
+   <figcaption><span class="lbl draw">Hình minh họa</span><span>Dòng <b>Chip</b> phải ghi Apple M. Nếu ghi <b>Processor</b> và có chữ Intel thì máy bạn không dùng được bản này, hãy báo admin.</span></figcaption></figure>
+ </div>
+
+ <div class="win">
+  <h3>Windows của bạn là bản nào?</h3>
+  <p>Cần <b>Windows 10 hoặc Windows 11, bản 64-bit</b>. Hầu hết máy hiện nay đều là 64-bit.</p>
+  <ol class="s">
+   <li>Bấm nút <b>Start</b>, gõ <b>About your PC</b>, bấm Enter.</li>
+   <li>Tìm dòng <b>System type</b>. Phải có chữ <b>64-bit operating system</b>.</li>
+  </ol>
+  <h3 id="open-ps">Cách mở PowerShell</h3>
+  <p>Các bước sau dùng PowerShell. Đây là cửa sổ để dán lệnh. Bạn không cần quyền Administrator.</p>
+  <ol class="s">
+   <li>Bấm vào ô <b>Search</b> (hình kính lúp) trên thanh taskbar, hoặc bấm phím <b>Windows</b> trên bàn phím.</li>
+   <li>Gõ <b>powershell</b>.</li>
+   <li>Bấm <b>Windows PowerShell</b> trong kết quả. Chọn dòng thường, <b>không</b> chọn “ISE” và <b>không</b> chọn “Run as administrator”.</li>
+   <li>Một cửa sổ xanh hoặc đen mở ra, có dòng như <code>PS C:\Users\tên-bạn&gt;</code>. Đây là chỗ dán lệnh: bấm vào cửa sổ, dán bằng <span class="kbd">Ctrl</span> + <span class="kbd">V</span> (hoặc bấm chuột phải), rồi bấm <span class="kbd">Enter</span>.</li>
+  </ol>
+  <figure class="shot"><div class="mock wsrch"><div class="sbx hlb" style="outline-offset:-2px">&#128269; powershell</div><div class="res"><div class="top hlb" style="outline-color:#16a34a"><b>Windows PowerShell</b> <span style="color:#666">App</span></div><div>Windows PowerShell ISE</div></div><div class="tk"><span class="hlb">&#128269; Search</span><span>&#9707;</span><span>&#128193;</span></div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Ô tìm kiếm của Windows 11. Gõ <b>powershell</b>, rồi bấm dòng <b>Windows PowerShell</b> (không phải ISE).</span></figcaption></figure>
+  <figure class="shot"><div class="mock term ps"><div class="tb"><span>Windows PowerShell</span><span>&mdash; &#9744; &#10005;</span></div>
+<pre>PS C:\Users\ban&gt; █</pre></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Cửa sổ PowerShell đã mở. Dán lệnh vào chỗ có dấu nhấp nháy rồi bấm <b>Enter</b>.</span></figcaption></figure>
+ </div>
+</section>
+
+<!-- ============ 1 ============ -->
+<section class="step" id="b1">
+ <h2><span class="num">1</span> Cài Paseo</h2>
+ <p class="lead">Phiên bản hiện tại: <b>{{VERSION}}</b>. Đây là bản Paseo riêng của VTC (fork), không phải bản trên trang paseo.sh.</p>
+
+ <div class="mac">
+  <h3><span class="os-tag">macOS</span> Tải và cài trên Mac</h3>
+  <div class="dl">
+   <a href="https://github.com/kevinle128/paseo/releases/download/{{TAG}}/Paseo-{{VERSION}}-arm64.dmg">Tải Paseo cho Mac<small>Paseo-{{VERSION}}-arm64.dmg</small></a>
+   <a class="alt" href="https://github.com/kevinle128/paseo/releases/latest">Trang bản phát hành mới nhất<small>nếu bản trên đã cũ</small></a>
+  </div>
+  <ol class="s">
+   <li>Bấm nút <b>Tải Paseo cho Mac</b> ở trên. Trình duyệt sẽ tải một file đuôi <b>.dmg</b> (khoảng vài trăm MB).</li>
+   <li>Mở thư mục <b>Downloads</b> (Tải xuống), bấm đúp file <b>Paseo-{{VERSION}}-arm64.dmg</b>.</li>
+   <li>Một cửa sổ hiện ra. <b>Kéo biểu tượng Paseo</b> thả lên <b>Applications</b>.</li>
+   <li>Đợi sao chép xong. Mở <b>Launchpad</b> (hoặc thư mục <b>Applications</b>) và bấm đúp <b>Paseo</b>.</li>
+   <li>Mac có thể hỏi “Paseo is an app downloaded from the Internet. Are you sure you want to open it?”. Bấm <b>Open</b>.</li>
+  </ol>
+  <figure class="shot"><div class="mock mwin">
+   <div class="tb"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><em>Paseo</em></div>
+   <div class="dmg">
+    <div class="ic"><div style="background:linear-gradient(135deg,#1f7a4d,#14532d)">P</div>Paseo</div>
+    <div class="arrow">&rarr;</div>
+    <div class="ic hlb" style="padding:8px"><div style="background:#3b82f6;font-size:30px">&#128193;</div>Applications</div>
+   </div>
+   <div style="padding:8px 14px;background:#fffbe0;font-size:13px;text-align:center">Kéo <b>Paseo</b> thả lên <b>Applications</b></div>
+  </div><figcaption><span class="lbl draw">Hình minh họa</span><span>Cửa sổ sau khi mở file .dmg.</span></figcaption></figure>
+  <figure class="shot"><div class="mock"><div class="mdlg">
+   <b style="font-size:15px">“Paseo” is an app downloaded from the Internet. Are you sure you want to open it?</b>
+   <div class="row"><span>Cancel</span><span class="pri hlb">Open</span></div></div></div>
+   <figcaption><span class="lbl draw">Hình minh họa</span><span>Hộp hỏi lần mở đầu tiên. Bấm <b>Open</b>. Đây là hộp hỏi bình thường của macOS, app đã được Apple xác nhận.</span></figcaption></figure>
+  <div class="check">Paseo mở ra và bạn thấy màn hình chính có chữ <b>Add a project</b>. Xem hình ở bước 4.</div>
+ </div>
+
+ <div class="win">
+  <h3><span class="os-tag">Windows</span> Tải file và cài đặt</h3>
+  <div class="dl">
+   <a href="https://github.com/kevinle128/paseo/releases/download/{{TAG}}/Paseo-Setup-{{VERSION}}.exe">Tải Paseo cho Windows<small>Paseo-Setup-{{VERSION}}.exe</small></a>
+   <a class="alt" href="https://github.com/kevinle128/paseo/releases/latest">Trang bản phát hành mới nhất<small>nếu bản trên đã cũ</small></a>
+  </div>
+  <p class="fine">File khoảng 400 MB vì chứa bản cho mọi loại máy Windows.</p>
+  <ol class="s">
+   <li>Bấm nút <b>Tải Paseo cho Windows</b> ở trên. Trình duyệt tải file đuôi <b>.exe</b>.</li>
+   <li>Mở thư mục <b>Downloads</b>, bấm đúp file <b>Paseo-Setup-{{VERSION}}.exe</b>.</li>
+   <li>Nếu hiện khung xanh <b>Windows protected your PC</b>: làm theo phần “Nếu hiện SmartScreen” bên dưới.</li>
+   <li>Ở cửa sổ cài đặt, bấm <b>Next</b> ở từng màn hình, giữ nguyên lựa chọn mặc định, rồi bấm <b>Install</b> và <b>Finish</b>.</li>
+   <li>Mở Paseo từ menu <b>Start</b> (gõ <b>Paseo</b>) nếu nó chưa tự mở.</li>
+  </ol>
+  <div class="box note">File cài đặt Windows của VTC <b>chưa được ký số</b>, nên Windows hiện cảnh báo SmartScreen. Đây là bình thường với file này. Chỉ làm khi bạn tải từ đúng link ở trên.</div>
+  <h3>Nếu hiện SmartScreen</h3>
+  <ol class="s">
+   <li>Bấm chữ <b>More info</b> (nằm dưới đoạn chữ, chưa có nút nào khác).</li>
+   <li>Một nút mới hiện ra. Bấm <b>Run anyway</b>.</li>
+  </ol>
+  <figure class="shot"><div class="mock"><div class="blue">
+   <h4>Windows protected your PC</h4>
+   <p>Microsoft Defender SmartScreen prevented an unrecognized app from starting. Running this app might put your PC at risk.</p>
+   <span class="lnk hlb" style="padding:2px 6px;display:inline-block">More info</span>
+   <div class="btns"><button class="hlb" style="background:#fff;color:#0f4fa8;font-weight:700">Run anyway</button><button>Don’t run</button></div>
+  </div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Lúc đầu chỉ có <b>More info</b> và nút <b>Don’t run</b>. Sau khi bấm <b>More info</b>, nút <b>Run anyway</b> mới hiện. Nếu Windows của bạn là tiếng Việt, các nút nằm đúng vị trí này.</span></figcaption></figure>
+  <figure class="shot"><div class="mock wiz">
+   <div class="tb">Paseo Setup</div>
+   <div class="bd2"><b>Chọn cách cài đặt</b><div style="margin-top:8px">Giữ lựa chọn mặc định.</div></div>
+   <div class="ft"><span>&lt; Back</span><span class="hlb" style="outline-color:#16a34a">Next &gt;</span><span>Cancel</span></div>
+  </div><figcaption><span class="lbl draw">Hình minh họa</span><span>Cửa sổ cài đặt. Cứ bấm <b>Next</b>, sau đó <b>Install</b>, cuối cùng <b>Finish</b>. Chữ chính xác trên từng màn hình có thể hơi khác hình.</span></figcaption></figure>
+  <div class="check">Paseo mở ra và bạn thấy màn hình chính có chữ <b>Add a project</b>.</div>
+ </div>
+
+ <h3 id="b1-ver">Kiểm tra phiên bản Paseo</h3>
+ <p>Hãy chắc chắn bạn cài <b>đúng bản Paseo của VTC</b>, không phải bản gốc tải ở trang paseo.sh (gọi là “upstream”). Hai bản trông giống nhau. Điểm khác dễ thấy nhất là số phiên bản: bản VTC có thêm chữ <b>-mf</b>.</p>
+ <div class="cmp">
+  <div class="good"><b>Đúng (bản VTC)</b><br><b class="ver">{{VERSION}}</b><br><span class="fine">Có chữ <b>-mf</b> sau số phiên bản. Chấp nhận mọi số sau chữ mf (mf.4, mf.9, …).</span></div>
+  <div class="badv"><b>Sai (bản upstream)</b><br><b class="ver">0.20.2</b><br><span class="fine">Không có chữ <b>-mf</b>. Bản này thiếu nguồn plugin <b>Fork</b> nên không cài được Agent-Memory.</span></div>
+ </div>
+
+ <div class="mac">
+  <h4 style="margin:14px 0 4px"><span class="os-tag">macOS</span> Xem phiên bản trên Mac</h4>
+  <ol class="s">
+   <li>Mở Paseo. Nhìn thanh menu ở <b>đỉnh màn hình</b> và bấm chữ <b>Paseo</b> (nằm cạnh quả táo).</li>
+   <li>Bấm <b>About Paseo</b>.</li>
+   <li>Đọc dòng <b>Version</b> trong hộp nhỏ hiện ra. Phải có chữ <b>-mf</b>.</li>
+  </ol>
+  <figure class="shot"><div class="mock"><div class="side">
+   <div class="abt hlb" style="outline-color:#16a34a"><div class="ic">P</div><b>Paseo</b><br>Version <b>{{VERSION}}</b> ({{VERSION}})<br><span style="color:#166534;font-weight:700">Đúng</span></div>
+   <div class="abt hlb"><div class="ic">P</div><b>Paseo</b><br>Version <b>0.20.2</b> (0.20.2)<br><span style="color:#b91c1c;font-weight:700">Sai (upstream)</span></div>
+  </div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Hộp <b>About Paseo</b> của macOS. Bên trái là bản VTC (đúng), bên phải là bản upstream (sai).</span></figcaption></figure>
+ </div>
+
+ <div class="win">
+  <h4 style="margin:14px 0 4px"><span class="os-tag">Windows</span> Xem phiên bản trên Windows</h4>
+  <ol class="s">
+   <li>Bấm nút <b>Start</b>, bấm <b>Settings</b> (bánh răng).</li>
+   <li>Bấm <b>Apps</b>, rồi <b>Installed apps</b> (Windows 10: <b>Apps &amp; features</b>).</li>
+   <li>Gõ <b>Paseo</b> vào ô tìm. Nhìn số phiên bản ở dòng <b>Paseo</b>. Phải có chữ <b>-mf</b>.</li>
+  </ol>
+  <figure class="shot"><div class="mock wapps"><div class="hd">Installed apps</div>
+   <div class="it"><div class="ic">P</div><div><b>Paseo</b><br><span class="hlb" style="outline-color:#16a34a">{{VERSION}}</span> <span class="dim">&nbsp;|&nbsp; 15/12/2026</span></div></div>
+   <div class="it"><div class="ic" style="background:#b91c1c">P</div><div><b>Paseo</b> <span class="dim">(ví dụ bản sai)</span><br><span class="hlb">0.20.2</span> <span class="dim">&nbsp;|&nbsp; 15/12/2026</span></div></div>
+  </div><figcaption><span class="lbl draw">Hình minh họa</span><span>Danh sách ứng dụng của Windows. Dòng trên là bản VTC (đúng), dòng dưới là ví dụ bản upstream (sai). Một máy chỉ có một dòng Paseo.</span></figcaption></figure>
+ </div>
+
+ <h4 style="margin:14px 0 4px">Cách khác: xem ngay trong Paseo</h4>
+ <ol class="s">
+  <li>Vào <b>Settings</b> (bánh răng, góc dưới trái), bấm <b>Plugins</b>, bấm tab <b>Browse</b>.</li>
+  <li>Bấm nút nguồn (đang ghi <b>Paseo</b>). Nếu trong danh sách có <b>Fork</b> (số 1) thì đây là bản VTC. Bản upstream không có dòng này.</li>
+ </ol>
+ <figure class="shot"><div class="frame"><img src="images/s4-source.png" alt="Danh sách nguồn có Fork" width="1040" height="300"><i class="hl g" style="left:29.42%;top:58.0%;width:40.19%;height:20.0%"></i><b class="bd g" style="left:71.21%;top:68.0%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Có dòng <b>Fork</b> (1) là bản VTC.</span></figcaption></figure>
+ <div class="box note">Đừng xem số ở <b>Settings &rarr; About</b> trong Paseo. Màn hình đó chỉ ghi <b>v0.20.2</b> ngay cả ở bản VTC (đúng), nên không phân biệt được hai bản.</div>
+ <figure class="shot"><div class="frame"><img src="images/paseo-about.png" alt="Settings About ghi v0.20.2" width="1408" height="461"><i class="hl" style="left:88.5%;top:46.5%;width:9.5%;height:11%"></i><b class="bd" style="left:86.8%;top:52%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span><b>Settings &rarr; About</b> chỉ ghi <b>v0.20.2</b> (1). Không dùng số này để kiểm tra.</span></figcaption></figure>
+ <div class="box info">Bản VTC tự tìm bản mới trên trang phát hành của VTC (<code>github.com/kevinle128/paseo</code>) và không chuyển sang bản upstream. Vì vậy cập nhật trong Paseo là an toàn. Cài nhầm bản upstream thường do tải file ở trang paseo.sh.</div>
+
+ <h3 id="b1-reinstall">Nếu là bản sai: gỡ Paseo rồi cài lại</h3>
+ <div class="box check">Gỡ Paseo <b>không làm mất</b> cài đặt, plugin và đăng nhập của bạn. Dữ liệu nằm ngoài ứng dụng, trong thư mục <code>.paseo</code> ở thư mục cá nhân của bạn (<span class="mac">macOS: <code>~/.paseo</code></span><span class="win">Windows: <code>C:\Users\tên-bạn\.paseo</code></span>). Cài lại bản đúng, bạn dùng tiếp như cũ.</div>
+
+ <div class="mac">
+  <ol class="s">
+   <li><b>Thoát Paseo:</b> bấm <b>Paseo</b> trên thanh menu, rồi <b>Quit Paseo</b> (hoặc bấm <span class="kbd">Cmd</span> + <span class="kbd">Q</span>).</li>
+   <li>Mở <b>Finder</b> (biểu tượng mặt cười ở Dock). Bấm <b>Applications</b> ở cột bên trái.</li>
+   <li>Tìm dòng <b>Paseo</b>. Bấm chuột phải vào nó (hoặc giữ <span class="kbd">Control</span> và bấm), chọn <b>Move to Trash</b>. Nếu Mac hỏi mật khẩu máy, hãy nhập.</li>
+   <li>Không bắt buộc: bấm chuột phải biểu tượng <b>Trash</b> ở Dock, chọn <b>Empty Trash</b>.</li>
+   <li>Quay lại <a href="#b1">bước 1</a>, tải và cài đúng bản VTC. Sau đó kiểm tra phiên bản lại: phải có chữ <b>-mf</b>.</li>
+  </ol>
+  <figure class="shot"><div class="mock fnd"><div class="tb" style="height:30px;background:#e3e3e8;display:flex;align-items:center;gap:7px;padding:0 12px;font-size:13px;color:#555"><i style="background:#ff5f57;width:12px;height:12px;border-radius:50%;display:inline-block"></i><i style="background:#febc2e;width:12px;height:12px;border-radius:50%;display:inline-block"></i><i style="background:#28c840;width:12px;height:12px;border-radius:50%;display:inline-block"></i>&nbsp; Applications</div>
+   <div class="body"><div class="sb"><div>Recents</div><div class="hlb" style="background:#d4d8e4">Applications</div><div>Downloads</div></div>
+    <div class="ls"><div>&#128193; Calendar</div><div class="hlb" style="margin:6px 0;padding:2px 6px;display:inline-block;background:#cfe0ff">P &nbsp;<b>Paseo</b></div><div>&#128193; Safari</div>
+     <div class="menu" style="left:150px;top:46px"><div style="padding:5px 12px">Open</div><div class="hlb" style="padding:5px 12px;background:#0a64d8;color:#fff;outline-color:#e11d48">Move to Trash</div><div style="padding:5px 12px">Get Info</div></div></div></div>
+  </div><figcaption><span class="lbl draw">Hình minh họa</span><span>Finder, mục <b>Applications</b>: bấm chuột phải vào <b>Paseo</b> rồi chọn <b>Move to Trash</b>.</span></figcaption></figure>
+ </div>
+
+ <div class="win">
+  <ol class="s">
+   <li><b>Thoát Paseo:</b> bấm dấu <b>X</b> ở góc trên bên phải cửa sổ Paseo. Đóng cửa sổ cuối cùng là Paseo thoát hẳn.</li>
+   <li>Bấm <b>Start</b>, <b>Settings</b>, <b>Apps</b>, <b>Installed apps</b> (Windows 10: <b>Apps &amp; features</b>).</li>
+   <li>Gõ <b>Paseo</b> vào ô tìm. Ở dòng <b>Paseo</b>, bấm nút <b>&hellip;</b> (ba chấm), chọn <b>Uninstall</b>. (Windows 10: bấm vào dòng <b>Paseo</b>, rồi bấm <b>Uninstall</b>.)</li>
+   <li>Hộp xác nhận hiện ra: bấm <b>Uninstall</b> lần nữa. Nếu hiện cửa sổ gỡ cài đặt của Paseo, bấm nút tiếp tục (<b>Uninstall</b> hoặc <b>Next</b>) cho đến khi xong. <b>Không</b> chọn ô nào hỏi xóa dữ liệu (nếu có).</li>
+   <li>Quay lại <a href="#b1">bước 1</a>, tải và cài đúng bản VTC. Sau đó kiểm tra phiên bản lại: phải có chữ <b>-mf</b>.</li>
+  </ol>
+  <figure class="shot"><div class="mock wapps"><div class="hd">Installed apps</div>
+   <div class="it"><div class="ic">P</div><div><b>Paseo</b><br><span class="dim">0.20.2 &nbsp;|&nbsp; 15/12/2026</span></div><span class="dots3 hlb">&hellip;</span>
+    <div class="pop"><div>Advanced options</div><div class="hlb" style="background:#e5f0ff">Uninstall</div></div></div>
+   <div style="height:70px;background:#fff"></div>
+  </div><figcaption><span class="lbl draw">Hình minh họa</span><span><b>Installed apps</b>: bấm <b>&hellip;</b> ở dòng <b>Paseo</b>, rồi chọn <b>Uninstall</b>. Windows 10 có giao diện hơi khác nhưng cùng nút <b>Uninstall</b>.</span></figcaption></figure>
+ </div>
+</section>
+
+<!-- ============ 2 ============ -->
+<section class="step" id="b2">
+ <h2><span class="num">2</span> Cài Git (công cụ nhỏ cần cho plugin)</h2>
+ <p class="lead">Khi cài plugin ở bước 4, Paseo tải plugin về bằng công cụ tên <b>Git</b>. Máy phải có Git thì mới cài được.</p>
+
+ <div class="mac">
+  <h3><span class="os-tag">macOS</span> Kiểm tra Git trên Mac</h3>
+  <p>Hầu hết Mac chưa có sẵn Git. Cách kiểm tra và cài đơn giản như sau.</p>
+  <ol class="s">
+   <li>Bấm <span class="kbd">Cmd</span> + <span class="kbd">Space</span>, gõ <b>Terminal</b>, bấm <span class="kbd">Enter</span>. Cửa sổ chữ trắng/đen mở ra.</li>
+   <li>Dán dòng lệnh dưới đây (bấm nút <b>Sao chép</b>, rồi dán bằng <span class="kbd">Cmd</span> + <span class="kbd">V</span>), bấm <span class="kbd">Enter</span>:
+    <div class="cmd"><code>git --version</code><button type="button" data-copy>Sao chép</button></div></li>
+   <li><b>Nếu hiện một dòng như</b> <code>git version 2.xx</code>: Git đã có. Sang bước 3.</li>
+   <li><b>Nếu hiện hộp hỏi cài “command line developer tools”</b>: bấm <b>Install</b>, bấm <b>Agree</b>, đợi vài phút đến khi báo xong. (Hộp này hiện tự động khi chưa có Git.)</li>
+   <li>Lệnh để hộp cài hiện ra (chỉ cần khi bước 2 không hiện gì):
+    <div class="cmd"><code>xcode-select --install</code><button type="button" data-copy>Sao chép</button></div></li>
+   <li>Sau khi cài xong, gõ lại <code>git --version</code> để chắc chắn đã có số phiên bản.</li>
+  </ol>
+  <figure class="shot"><div class="mock"><div class="mdlg">
+   <b style="font-size:14px">The “git” command requires the command line developer tools. Would you like to install the tools now?</b>
+   <div class="row"><span>Not Now</span><span class="pri hlb">Install</span></div></div></div>
+   <figcaption><span class="lbl draw">Hình minh họa</span><span>Hộp hiện ra nếu Mac chưa có Git. Bấm <b>Install</b>. Nếu bạn gõ <code>xcode-select --install</code> mà báo “already installed” thì máy đã có sẵn, không cần làm gì thêm.</span></figcaption></figure>
+  <div class="check">Lệnh <code>git --version</code> in ra dòng bắt đầu bằng <code>git version</code>.</div>
+ </div>
+
+ <div class="win">
+  <h3><span class="os-tag">Windows</span> Cài Git for Windows bằng PowerShell</h3>
+  <ol class="s">
+   <li>Mở PowerShell. Xem <a href="#open-ps">Cách mở PowerShell</a>.</li>
+   <li>Bấm <b>Sao chép</b>, dán vào PowerShell, bấm <span class="kbd">Enter</span>:
+    <div class="cmd"><code>winget install --id Git.Git -e --source winget</code><button type="button" data-copy>Sao chép</button></div></li>
+   <li>Nếu PowerShell hỏi và chờ bạn trả lời, gõ <b>Y</b> rồi bấm <span class="kbd">Enter</span>. Nếu Windows hỏi “Do you want to allow this app to make changes?”, bấm <b>Yes</b>.</li>
+   <li><b>Đợi</b> đến khi thấy dòng <b>Successfully installed</b> và dấu nhắc <code>PS C:\&gt;</code> quay lại.</li>
+   <li>Đóng PowerShell, rồi mở một cửa sổ PowerShell mới để dùng tiếp.</li>
+  </ol>
+  <figure class="shot"><div class="mock term ps"><div class="tb"><span>Windows PowerShell</span><span>&mdash; &#9744; &#10005;</span></div>
+<pre>PS C:\Users\ban&gt; <span class="hlb">winget install --id Git.Git -e --source winget</span>
+Found Git [Git.Git] Version 2.x.x
+Starting package install...
+Successfully installed
+PS C:\Users\ban&gt; █</pre></div><figcaption><span class="lbl draw">Hình minh họa</span><span>PowerShell sau khi cài Git xong. Dòng cuối của lệnh là <b>Successfully installed</b>. Các dòng ở giữa có thể khác hình.</span></figcaption></figure>
+  <div class="box note">Nếu PowerShell báo <code>winget</code> is not recognized, dùng cách bằng chuột ngay bên dưới.</div>
+  <details><summary>Nếu lệnh không chạy được, làm bằng chuột</summary>
+  <div class="dl"><a href="https://git-scm.com/downloads/win">Mở trang tải Git for Windows<small>git-scm.com/downloads/win</small></a></div>
+  <ol class="s">
+   <li>Bấm nút ở trên. Ở trang mở ra, chọn bản <b>Git for Windows/x64 Setup</b> (liên kết “Click here to download” cũng được). File đuôi <b>.exe</b> sẽ được tải.</li>
+   <li>Bấm đúp file vừa tải. Nếu Windows hỏi “Do you want to allow this app to make changes?”, bấm <b>Yes</b>.</li>
+   <li>Ở <b>mọi</b> màn hình, bấm <b>Next</b>. Không đổi lựa chọn nào.</li>
+   <li>Bấm <b>Install</b>, đợi chạy xong, bấm <b>Finish</b>.</li>
+  </ol>
+  <figure class="shot"><div class="mock wiz">
+   <div class="tb">Git 2.x Setup</div>
+   <div class="bd2"><b>Information</b><div style="margin-top:8px">Please read the following important information before continuing.</div></div>
+   <div class="ft"><span class="hlb" style="outline-color:#16a34a">Next &gt;</span><span>Cancel</span></div>
+  </div><figcaption><span class="lbl draw">Hình minh họa</span><span>Bấm <b>Next</b> ở mọi màn hình. Màn cuối bấm <b>Install</b>, rồi <b>Finish</b>.</span></figcaption></figure>
+  </details>
+  <div class="box info">Git còn giúp bước 3 và bước 5 hoạt động. Plugin dùng chương trình <b>bash</b> đi kèm Git for Windows để cài móc nối cho Claude Code. Không có Git thì plugin báo lỗi “bash could not be started”.</div>
+  <div class="box check">Khi xong, <b>không</b> có gì mở ra để dùng. Chỉ cần cài xong là được.</div>
+ </div>
+</section>
+
+<!-- ============ 3 ============ -->
+<section class="step" id="b3">
+ <h2><span class="num">3</span> Cài Claude Code</h2>
+ <p class="lead">Claude Code là “bộ não” mà Paseo sẽ dùng. Hãy cài <b>trước</b> bước 5.</p>
+ <div class="box note"><b>Phải cài Claude Code trước khi đăng nhập ở bước 5.</b> Khi bạn đăng nhập, plugin chỉ thiết lập những công cụ đã có sẵn trên máy lúc đó. Nếu cài sau, plugin sẽ không thiết lập cho Claude Code.</div>
+
+ <div class="mac">
+  <h3 id="open-terminal"><span class="os-tag">macOS</span> Cài bằng Terminal</h3>
+  <ol class="s">
+   <li>Bấm <span class="kbd">Cmd</span> + <span class="kbd">Space</span>, gõ <b>Terminal</b>, bấm <span class="kbd">Enter</span>.</li>
+   <li>Bấm nút <b>Sao chép</b> bên dưới, rồi bấm vào cửa sổ Terminal và dán bằng <span class="kbd">Cmd</span> + <span class="kbd">V</span>:
+    <div class="cmd"><code>curl -fsSL https://claude.ai/install.sh | bash</code><button type="button" data-copy>Sao chép</button></div></li>
+   <li>Bấm <span class="kbd">Enter</span>.</li>
+   <li><b>Đợi.</b> Màn hình có thể đứng yên 1 đến 3 phút và không hiện thanh tiến trình. Đây là bình thường. Đợi đến khi có dòng mới và dấu nhắc lệnh quay lại.</li>
+   <li><b>Đóng</b> cửa sổ Terminal (<span class="kbd">Cmd</span> + <span class="kbd">Q</span>), rồi <b>mở lại</b> Terminal.</li>
+   <li>Gõ lệnh sau và bấm <span class="kbd">Enter</span>:
+    <div class="cmd"><code>claude --version</code><button type="button" data-copy>Sao chép</button></div></li>
+  </ol>
+  <figure class="shot"><div class="mock term"><div class="tb"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><em>Terminal</em></div>
+<pre><span class="g">~ %</span> <span class="hlb">curl -fsSL https://claude.ai/install.sh | bash</span>
+<span class="g">~ %</span> <span class="hlb">claude --version</span>
+2.x.x (Claude Code)
+<span class="g">~ %</span> █</pre></div>
+  <figcaption><span class="lbl draw">Hình minh họa</span><span>Terminal sau khi cài xong. Dòng cuối của lệnh <code>claude --version</code> in ra một số phiên bản.</span></figcaption></figure>
+ </div>
+
+ <div class="win">
+  <h3><span class="os-tag">Windows</span> Cài bằng PowerShell</h3>
+  <ol class="s">
+   <li>Mở PowerShell. Xem <a href="#open-ps">Cách mở PowerShell</a>.</li>
+   <li>Bấm nút <b>Sao chép</b> bên dưới, rồi bấm vào cửa sổ PowerShell và dán (<span class="kbd">Ctrl</span> + <span class="kbd">V</span> hoặc bấm chuột phải):
+    <div class="cmd"><code>irm https://claude.ai/install.ps1 | iex</code><button type="button" data-copy>Sao chép</button></div></li>
+   <li>Bấm <span class="kbd">Enter</span> và <b>đợi</b> đến khi dấu nhắc lệnh <code>PS C:\&gt;</code> quay lại.</li>
+   <li><b>Đóng</b> cửa sổ PowerShell rồi <b>mở một cửa sổ PowerShell mới</b>.</li>
+   <li>Gõ lệnh sau và bấm <span class="kbd">Enter</span>:
+    <div class="cmd"><code>claude --version</code><button type="button" data-copy>Sao chép</button></div></li>
+  </ol>
+  <figure class="shot"><div class="mock term ps"><div class="tb"><span>Windows PowerShell</span><span>&mdash; &#9744; &#10005;</span></div>
+<pre>PS C:\Users\ban&gt; <span class="hlb">irm https://claude.ai/install.ps1 | iex</span>
+PS C:\Users\ban&gt; <span class="hlb">claude --version</span>
+2.x.x (Claude Code)
+PS C:\Users\ban&gt; █</pre></div><figcaption><span class="lbl draw">Hình minh họa</span><span>PowerShell sau khi cài xong.</span></figcaption></figure>
+
+  <h3 id="b3-path">3.x Nếu báo “claude is not recognized”: thêm Claude Code vào PATH</h3>
+  <p>Lỗi này nghĩa là Windows chưa biết Claude Code nằm ở đâu. Chỉ cần dán <b>một khối lệnh</b>. Bạn không cần quyền Administrator. Nếu <code>claude --version</code> chạy được rồi, bỏ qua cả mục này.</p>
+  <figure class="shot"><div class="mock term ps"><div class="tb"><span>Windows PowerShell</span><span>&mdash; &#9744; &#10005;</span></div>
+<pre>PS C:\Users\ban&gt; <span class="hlb">claude --version</span>
+<span style="color:#ff6b6b">claude : The term 'claude' is not recognized as the name of a cmdlet, function, script file, or operable program.</span>
+PS C:\Users\ban&gt; █</pre></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Lỗi “not recognized” trong PowerShell. Nếu là Command Prompt, lỗi ghi <code>'claude' is not recognized as an internal or external command</code>.</span></figcaption></figure>
+  <ol class="s">
+   <li>Mở PowerShell. Xem <a href="#open-ps">Cách mở PowerShell</a>.</li>
+   <li>Bấm <b>Sao chép</b>, dán <b>cả khối</b> vào PowerShell, bấm <span class="kbd">Enter</span>:
+    <div class="cmd"><code>$bin = "$env:USERPROFILE\.local\bin"; $p = [Environment]::GetEnvironmentVariable('PATH','User'); if (($p -split ';') -notcontains $bin) { [Environment]::SetEnvironmentVariable('PATH', ($p.TrimEnd(';') + ';' + $bin), 'User') }; $env:Path += ";$bin"; claude --version</code><button type="button" data-copy>Sao chép</button></div></li>
+   <li>PowerShell in ra số phiên bản, ví dụ <code>2.x.x (Claude Code)</code>. Khối lệnh này thêm thư mục <code>%USERPROFILE%\.local\bin</code> vào PATH (không thêm hai lần) và dùng được ngay trong cửa sổ này.</li>
+   <li>Từ giờ, mỗi cửa sổ PowerShell <b>mới</b> cũng gõ được <code>claude</code>.</li>
+  </ol>
+  <figure class="shot"><div class="mock term ps"><div class="tb"><span>Windows PowerShell</span><span>&mdash; &#9744; &#10005;</span></div>
+<pre style="white-space:pre-wrap;word-break:break-all">PS C:\Users\ban&gt; <span class="hlb">$bin = "$env:USERPROFILE\.local\bin"; $p = [Environment]::GetEnvironmentVariable('PATH','User'); if (($p -split ';') -notcontains $bin) { [Environment]::SetEnvironmentVariable('PATH', ($p.TrimEnd(';') + ';' + $bin), 'User') }; $env:Path += ";$bin"; claude --version</span>
+2.x.x (Claude Code)
+PS C:\Users\ban&gt; █</pre></div><figcaption><span class="lbl draw">Hình minh họa</span><span>PowerShell sau khi dán khối lệnh. Dòng cuối là số phiên bản.</span></figcaption></figure>
+  <div class="box note">Sau khi sửa PATH, <b>tắt hẳn Paseo rồi mở lại</b>: bấm chuột phải vào biểu tượng Paseo ở khay hệ thống (góc phải thanh taskbar), chọn <b>Quit</b> (hoặc đóng cửa sổ Paseo). Nếu không, Settings → Providers có thể vẫn ghi Claude là <b>Not installed</b>. Nếu bạn dùng terminal bên trong một trình soạn thảo (editor), cũng hãy mở lại editor.</div>
+  <div class="box check">Kiểm tra file có trên máy: <code>Test-Path "$env:USERPROFILE\.local\bin\claude.exe"</code> phải ra <b>True</b>. Nếu ra <b>False</b>, cài chưa xong: chạy lại lệnh cài ở trên rồi dán lại khối lệnh PATH.
+   <div class="cmd"><code>Test-Path &quot;$env:USERPROFILE\.local\bin\claude.exe&quot;</code><button type="button" data-copy>Sao chép</button></div></div>
+  <details><summary>Nếu khối lệnh không chạy được, thêm PATH bằng chuột</summary>
+  <ol class="s">
+   <li>Bấm <b>Start</b>, gõ <b>environment</b>, rồi bấm <b>Edit environment variables for your account</b>. Windows tiếng Việt: <b>Chỉnh sửa biến môi trường cho tài khoản của bạn</b>.</li>
+   <li>Ở hộp phía trên, <b>User variables</b>, bấm dòng <b>Path</b>, rồi bấm <b>Edit...</b></li>
+  </ol>
+  <figure class="shot"><div class="mock envdlg"><div class="tb">Environment Variables</div><div class="in"><div class="lb">User variables for ban</div><div class="side"><div class="lst"><div><span>Variable</span><span>Value</span></div><div><span>OneDrive</span><span class="dim">C:\Users\ban\OneDrive</span></div><div class="sel hlb"><span>Path</span><span>C:\Users\ban\AppData\Local\Microsoft\WindowsApps;...</span></div><div><span>TEMP</span><span class="dim">C:\Users\ban\AppData\Local\Temp</span></div></div><div class="btnc"><span>New...</span><span class="hlb">Edit...</span><span>Delete</span></div></div><div class="lb" style="margin-top:12px">System variables</div><div class="lst" style="min-height:34px"><div><span>ComSpec</span><span class="dim">C:\WINDOWS\system32\cmd.exe</span></div></div></div><div class="ft"><span>OK</span><span>Cancel</span></div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Hộp <b>Environment Variables</b>. Bấm <b>Path</b> trong <b>User variables</b> (không phải System variables), rồi bấm <b>Edit...</b>.</span></figcaption></figure>
+  <ol class="s" start="3">
+   <li>Trong hộp <b>Edit environment variable</b>, bấm <b>New</b>.</li>
+   <li>Dán dòng sau vào ô mới (bấm <b>Sao chép</b> rồi <span class="kbd">Ctrl</span> + <span class="kbd">V</span>):
+    <div class="cmd"><code>%USERPROFILE%\.local\bin</code><button type="button" data-copy>Sao chép</button></div></li>
+   <li>Bấm <b>OK</b>, rồi bấm <b>OK</b> lần nữa ở hộp <b>Environment Variables</b>.</li>
+   <li><b>Mở một cửa sổ PowerShell mới</b> (xem <a href="#open-ps">Cách mở PowerShell</a>) và gõ <code>claude --version</code>.</li>
+  </ol>
+  <figure class="shot"><div class="mock envdlg"><div class="tb">Edit environment variable</div><div class="in"><div class="side"><div class="lst" style="min-height:120px"><div class="dim">C:\Users\ban\AppData\Local\Microsoft\WindowsApps</div><div class="sel hlb">%USERPROFILE%\.local\bin</div><div>&nbsp;</div></div><div class="btnc"><span class="hlb">New</span><span>Edit</span><span>Browse...</span><span>Delete</span></div></div></div><div class="ft"><span class="hlb">OK</span><span>Cancel</span></div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Hộp <b>Edit environment variable</b>. Bấm <b>New</b>, dán dòng <code>%USERPROFILE%\.local\bin</code>, rồi bấm <b>OK</b>.</span></figcaption></figure>
+  </details>
+ </div>
+
+ <div class="box check">Lệnh <code>claude --version</code> in ra một số phiên bản, ví dụ <code>2.1.x (Claude Code)</code>. Nếu báo “command not found” hoặc “not recognized”, xem mục <a href="#loi">Gặp lỗi?</a>.</div>
+ <div class="box info"><b>Bạn KHÔNG cần đăng nhập Claude Code bằng tài khoản claude.ai.</b> Đừng gõ <code>claude</code> để đăng nhập. Ở bước 5, đăng nhập Agent-Memory sẽ tự cấu hình Claude Code cho bạn (plugin ghi địa chỉ máy chủ và khóa vào file cài đặt của Claude Code).</div>
+</section>
+
+<!-- ============ 4 ============ -->
+<section class="step" id="b4">
+ <h2><span class="num">4</span> Cài plugin Agent-Memory trong Paseo</h2>
+ <p class="lead">Plugin này giúp bạn đăng nhập bằng mail VTC. Hình dưới là máy mới cài, chưa có plugin nào.</p>
+ <h3>4.1 Mở Cài đặt (Settings)</h3>
+ <div class="box info">Lần đầu mở, Paseo có thể hiện hộp <b>Welcome to Paseo</b>. Bấm <b>Skip setup</b> (nút số 1) để bỏ qua.</div>
+<figure class="shot"><div class="frame"><img src="images/s0-welcome.png" alt="Hộp Welcome to Paseo" width="1800" height="1320"><i class="hl" style="left:25.56%;top:90.91%;width:12.64%;height:6.36%"></i><b class="bd" style="left:39.800000000000004%;top:94.09%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Hộp chào lần đầu. Bấm <b>Skip setup</b> (1).</span></figcaption></figure>
+
+ <ol class="s"><li>Ở góc <b>dưới cùng bên trái</b> của Paseo, bấm biểu tượng <b>bánh răng</b> (số 1).</li></ol>
+<figure class="shot"><div class="frame"><img src="images/s4-gear.png" alt="Góc dưới trái có biểu tượng bánh răng" width="1120" height="520"><i class="hl" style="left:48.39%;top:84.62%;width:8.93%;height:15.38%"></i><b class="bd" style="left:58.92%;top:92.31%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Góc dưới bên trái của cửa sổ Paseo. Bánh răng nằm ngoài cùng bên phải của hàng biểu tượng (1).</span></figcaption></figure>
+
+ <h3>4.2 Vào mục Plugins và mở Browse</h3>
+ <ol class="s">
+  <li>Trong danh sách bên trái, nhóm <b>Host</b>, bấm <b>Plugins</b> (số 1).</li>
+  <li>Bên phải, tab <b>Installed · 0</b> trống. Bấm tab <b>Browse</b>.</li>
+  <li>Cạnh tab <b>Browse</b> có nút nguồn đang ghi <b>Paseo</b> (số 2).</li>
+ </ol>
+<figure class="shot"><div class="frame"><img src="images/s4-plugins-nav.png" alt="Trang Plugins, mục Plugins bên trái và nút nguồn Paseo" width="1520" height="1240"><i class="hl" style="left:1.05%;top:86.61%;width:39.47%;height:6.45%"></i><b class="bd" style="left:42.12%;top:89.835%">1</b><i class="hl" style="left:71.84%;top:5.16%;width:13.16%;height:5.48%"></i><b class="bd" style="left:86.6%;top:7.9%">2</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Trang <b>Plugins</b> (1) với nút nguồn <b>Paseo</b> (2). Hình đã cắt bớt để chữ dễ đọc.</span></figcaption></figure>
+
+ <h3>4.3 Chọn nguồn Fork</h3>
+ <ol class="s">
+  <li>Bấm nút nguồn đang ghi <b>Paseo</b> (số 1).</li>
+  <li>Trong danh sách xổ xuống, bấm <b>Fork</b> (số 2). <b>Bắt buộc</b>, vì plugin Agent-Memory chỉ có ở nguồn <b>Fork</b>.</li>
+ </ol>
+<figure class="shot"><div class="frame"><img src="images/s4-source.png" alt="Danh sách xổ xuống nguồn: Paseo và Fork" width="1040" height="300"><i class="hl" style="left:28.08%;top:11.33%;width:19.23%;height:22.67%"></i><b class="bd" style="left:48.910000000000004%;top:22.665%">1</b><i class="hl" style="left:29.42%;top:58.0%;width:40.19%;height:20.0%"></i><b class="bd" style="left:71.21%;top:68.0%">2</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Danh sách xổ xuống có hai lựa chọn <b>Paseo</b> (đang chọn) và <b>Fork</b>.</span></figcaption></figure>
+
+ <h3>4.4 Bấm Install</h3>
+ <ol class="s">
+  <li>Nút nguồn giờ ghi <b>Fork</b>. Tìm dòng <b>Agent-Memory</b> (“Connect Paseo to Agent-Memory with your VTC mail account.”).</li>
+  <li>Bấm nút <b>Install</b> bên phải dòng đó (số 2).</li>
+  <li>Hộp <b>Install Agent-Memory?</b> hiện ra. Bấm <b>Install</b> trong hộp.</li>
+  <li>Dòng Agent-Memory chuyển sang <b>Installing…</b>. Đợi vài chục giây.</li>
+  <li>Hộp <b>Allow plugin in this app?</b> hiện ra. Bấm <b>Allow</b>.</li>
+ </ol>
+<figure class="shot"><div class="frame"><img src="images/s4-install.png" alt="Dòng Agent-Memory với nút Install" width="2160" height="500"><i class="hl" style="left:17.22%;top:6.8%;width:9.26%;height:13.6%"></i><b class="bd" style="left:28.08%;top:13.6%">1</b><i class="hl" style="left:86.11%;top:73.6%;width:7.04%;height:13.2%"></i><b class="bd" style="left:84.51%;top:80.19999999999999%">2</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Nút nguồn <b>Fork</b> (1) và nút <b>Install</b> của dòng Agent-Memory (2).</span></figcaption></figure>
+<figure class="shot"><div class="frame"><img src="images/s4-confirm.png" alt="Hộp Install Agent-Memory?" width="1120" height="920"><i class="hl" style="left:75.36%;top:85.65%;width:13.04%;height:6.96%"></i><b class="bd" style="left:90.0%;top:89.13000000000001%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Hộp xác nhận. Bấm <b>Install</b> (1).</span></figcaption></figure>
+<figure class="shot"><div class="frame"><img src="images/s4-progress.png" alt="Dòng Agent-Memory đang Installing" width="2160" height="500"><i class="hl" style="left:80.37%;top:73.2%;width:12.96%;height:14.4%"></i><b class="bd" style="left:78.77000000000001%;top:80.4%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Dòng Agent-Memory ghi <b>Installing…</b> (1). Đợi, đừng bấm gì.</span></figcaption></figure>
+<figure class="shot"><div class="frame"><img src="images/s4-allow.png" alt="Hộp Allow plugin in this app? của Agent-Memory" width="1120" height="800"><i class="hl" style="left:50.71%;top:81.75%;width:41.25%;height:8.0%"></i><b class="bd" style="left:93.56%;top:85.75%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Hộp hỏi quyền cho <b>Agent-Memory</b>. Bấm <b>Allow</b> (1).</span></figcaption></figure>
+
+ <h3>4.5 Kiểm tra</h3>
+<figure class="shot"><div class="frame"><img src="images/s4-installed.png" alt="Tab Installed 1 với Agent-Memory và công tắc xanh" width="2160" height="340"><i class="hl g" style="left:0.74%;top:11.76%;width:7.87%;height:16.47%"></i><b class="bd g" style="left:10.209999999999999%;top:19.994999999999997%">1</b><i class="hl g" style="left:89.54%;top:72.94%;width:3.89%;height:23.53%"></i><b class="bd g" style="left:87.94000000000001%;top:84.705%">2</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Tab <b>Installed · 1</b> (1) có <b>Agent-Memory</b> với công tắc xanh (2).</span></figcaption></figure>
+
+ <div class="box check">Agent-Memory có trong tab <b>Installed</b> và công tắc bên phải màu xanh (bật).</div>
+ <div class="box note">Nếu cài lỗi, xem mục <a href="#loi">Gặp lỗi?</a>. Nguyên nhân hay gặp: chưa cài Git (bước 2) hoặc mất mạng.</div>
+</section>
+
+<!-- ============ 5 ============ -->
+<section class="step" id="b5">
+ <h2><span class="num">5</span> Đăng nhập bằng mail VTC</h2>
+ <p class="lead">Bạn không cần nhập khóa hay mật khẩu vào Paseo.</p>
+ <div class="box note">Đảm bảo bạn đã làm xong <a href="#b3">bước 3</a> (cài Claude Code) trước khi đăng nhập.</div>
+ <div id="network-note" class="box note">Máy cần <b>vào được mạng VTC (Tailscale)</b> thì trang đăng nhập mới mở được. Chưa có thì hỏi admin.</div>
+ <ol class="s">
+  <li>Vào <b>Settings</b> &rarr; <b>Plugins</b> &rarr; tab <b>Installed</b>, bấm vào dòng <b>Agent-Memory</b>.</li>
+  <li>Trang <b>Agent-Memory</b> mở ra ở tab <b>Settings</b>. Bạn thấy khung <b>Connect to Agent-Memory</b>.</li>
+  <li>Bấm nút <b>Log in with VTC mail</b> (số 1).</li>
+ </ol>
+<figure class="shot"><div class="frame"><img src="images/s5-login.png" alt="Khung Connect to Agent-Memory với nút Log in with VTC mail" width="1520" height="920"><i class="hl" style="left:10.0%;top:66.3%;width:22.5%;height:11.09%"></i><b class="bd" style="left:34.1%;top:71.845%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Khung đăng nhập chưa đăng nhập. Bấm <b>Log in with VTC mail</b> (1).</span></figcaption></figure>
+
+ <p>Trình duyệt sẽ mở trang đăng nhập VTC. Đăng nhập bằng mail VTC như thường lệ, rồi quay lại Paseo.</p>
+</section>
+
+<!-- ============ 6 ============ -->
+<section class="step" id="b6">
+ <h2><span class="num">6</span> Bật đúng provider của CLI bạn đã cài</h2>
+ <p class="lead">“Provider” là các công cụ AI mà Paseo có thể dùng (Claude, Codex, Antigravity…). Mặc định tắt hết, chỉ bật provider của CLI bạn đã cài. Trong hướng dẫn này bạn chỉ cài Claude Code, hiện là <b>Claude</b> trong danh sách.</p>
+ <ol class="s">
+  <li>Mở <b>Settings</b> (bánh răng, góc dưới trái). Trong nhóm <b>Host</b>, bấm <b>Providers</b> (số 1).</li>
+  <li><b>Tắt hết:</b> với mỗi dòng có công tắc xanh (ví dụ <b>Codex</b>, <b>Pi</b>, <b>Antigravity</b>), bấm công tắc cho nó chuyển <b>xám</b>. Dòng sẽ ghi <b>Disabled</b>.</li>
+  <li><b>Bật lại Claude:</b> dòng <b>Claude</b> phải có công tắc <b>xanh</b>. Nếu đang xám, bấm để bật.</li>
+  <li>Dòng chỉ ghi <b>Not installed</b> và không có công tắc: bỏ qua.</li>
+ </ol>
+<figure class="shot"><div class="frame"><img src="images/s6-nav.png" alt="Mục Providers bên trái" width="660" height="300"><i class="hl" style="left:2.42%;top:32.0%;width:90.91%;height:25.33%"></i><b class="bd" style="left:2%;top:44.665%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Mục <b>Providers</b> trong nhóm <b>Host</b> (1).</span></figcaption></figure>
+<figure class="shot"><div class="frame"><img src="images/s6-before.png" alt="Danh sách Providers lúc mặc định" width="1360" height="1120"><i class="hl g" style="left:92.06%;top:9.82%;width:6.47%;height:7.5%"></i><b class="bd g" style="left:90.46000000000001%;top:13.57%">1</b><i class="hl" style="left:92.06%;top:22.14%;width:6.47%;height:7.5%"></i><b class="bd" style="left:90.46000000000001%;top:25.89%">2</b><i class="hl" style="left:92.06%;top:59.11%;width:6.47%;height:7.5%"></i><b class="bd" style="left:90.46000000000001%;top:62.86%">3</b><i class="hl" style="left:92.06%;top:83.75%;width:6.47%;height:7.5%"></i><b class="bd" style="left:90.46000000000001%;top:87.5%">4</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Lúc mặc định: <b>Claude</b> bật (1), nhưng <b>Codex</b> (2), <b>Pi</b> (3) và <b>Antigravity</b> (4) cũng đang bật, cần tắt.</span></figcaption></figure>
+<figure class="shot"><div class="frame"><img src="images/s6-after.png" alt="Danh sách Providers sau khi tắt" width="1360" height="1120"><i class="hl g" style="left:92.06%;top:9.82%;width:6.47%;height:7.5%"></i><b class="bd g" style="left:90.46000000000001%;top:13.57%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Sau khi tắt: chỉ <b>Claude</b> còn công tắc xanh (1). Các dòng khác ghi <b>Disabled</b>.</span></figcaption></figure>
+
+ <div class="box info">Sau này bạn cài thêm CLI khác (ví dụ Codex), hãy quay lại đây và bật provider của CLI đó. Không chắc máy đã cài công cụ nào? Làm <a href="#b8">bước 8</a>.</div>
+ <div class="box check">Chỉ provider của CLI bạn đã cài có công tắc xanh. Các dòng còn lại ghi <b>Disabled</b> hoặc <b>Not installed</b>.</div>
+</section>
+
+<!-- ============ 7 ============ -->
+<section class="step" id="b7">
+ <h2><span class="num">7</span> Xong rồi: tạo agent đầu tiên</h2>
+ <p class="lead">Thử nhanh xem mọi thứ chạy chưa.</p>
+ <ol class="s">
+  <li>Quay về màn hình chính (bấm <b>Back</b> ở góc trên trái của Settings).</li>
+  <li>Bấm <b>Add a project</b> (số 1, “Open a folder on your machine”). Chọn một thư mục bất kỳ.</li>
+  <li>Chọn provider <b>Claude</b>, gõ một câu (ví dụ: <b>Xin chào</b>), gửi.</li>
+  <li>Claude Code trả lời trong vài giây thì bạn đã xong.</li>
+ </ol>
+<figure class="shot"><div class="frame"><img src="images/s7-add.png" alt="Màn hình chính với thẻ Add a project" width="1400" height="720"><i class="hl" style="left:12.86%;top:14.17%;width:32.57%;height:40.83%"></i><b class="bd" style="left:47.03%;top:34.585%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Thẻ <b>Add a project</b> (1) trên màn hình chính.</span></figcaption></figure>
+
+ <div class="box check">Bạn nhận được câu trả lời từ Claude Code. Chúc mừng, bạn đã cài xong phần chính! Các bước 8 đến 10 (Plane) là phần thêm.</div>
+</section>
+
+<!-- ============ 8 ============ -->
+<section class="step" id="b8">
+ <h2><span class="num">8</span> Kiểm tra máy đã cài những công cụ AI nào</h2>
+ <p class="lead">Phần thêm, giúp bạn biết nên bật provider nào ở <a href="#b6">bước 6</a>.</p>
+ <div class="box info"><b>Harness</b> là một chương trình AI viết code chạy trên máy bạn, ví dụ <b>Claude Code</b>, <b>Codex</b>, <b>Antigravity</b>, <b>OpenCode</b>, <b>Copilot</b>, <b>Pi</b>. Paseo không tự có “bộ não” AI: nó điều khiển các chương trình này. Máy chưa cài chương trình nào thì Paseo chưa có gì để chạy.</div>
+
+ <h3>8.1 Cách 1: xem ngay trong Paseo</h3>
+ <ol class="s">
+  <li>Mở <b>Settings</b> (bánh răng, góc dưới trái). Trong nhóm <b>Host</b>, bấm <b>Providers</b>.</li>
+  <li>Nhìn dòng chữ nhỏ dưới tên mỗi công cụ:
+   <ul style="margin:4px 0">
+    <li><b>Có số phiên bản</b> (ví dụ <b>2.1.341</b>): công cụ <b>đã cài</b>. Chữ <b>Update available</b> chỉ là có bản mới, không phải lỗi.</li>
+    <li><b>Not installed</b>: <b>chưa cài</b>. Dòng này không có công tắc.</li>
+    <li><b>Authentication required</b> (chữ đỏ): đã cài nhưng chưa đăng nhập vào công cụ đó.</li>
+   </ul></li>
+ </ol>
+ <figure class="shot"><div class="frame"><img src="images/s6-before.png" alt="Danh sách Providers có số phiên bản và Not installed" width="1360" height="1120"><i class="hl g" style="left:8.5%;top:13.8%;width:22%;height:3.6%"></i><b class="bd g" style="left:33.5%;top:15.6%">1</b><i class="hl g" style="left:8.5%;top:26.1%;width:22%;height:3.6%"></i><b class="bd g" style="left:33.5%;top:27.9%">1</b><i class="hl g" style="left:8.5%;top:63.2%;width:22%;height:3.6%"></i><b class="bd g" style="left:33.5%;top:65%">1</b><i class="hl" style="left:8.5%;top:38.6%;width:16%;height:3.6%"></i><b class="bd" style="left:27.5%;top:40.4%">2</b><i class="hl" style="left:8.5%;top:50.9%;width:16%;height:3.6%"></i><b class="bd" style="left:27.5%;top:52.7%">2</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>(1) Có số phiên bản: <b>Claude</b>, <b>Codex</b>, <b>Pi</b> đã cài. (2) <b>Not installed</b>: <b>Copilot</b>, <b>OpenCode</b> chưa cài.</span></figcaption></figure>
+
+ <h3>8.2 Cách 2: kiểm tra bằng lệnh</h3>
+ <p>Cách này hỏi thẳng máy tính. Lệnh chỉ <b>đọc</b>, không cài hay đổi gì. Nó in tên từng công cụ và số phiên bản, hoặc báo chưa cài.</p>
+
+ <div class="mac">
+  <ol class="s">
+   <li>Mở <b>Terminal</b> (xem <a href="#open-terminal">bước 3, mục Cài bằng Terminal</a>, dòng đầu).</li>
+   <li>Bấm nút <b>Sao chép</b>, bấm vào cửa sổ Terminal, dán bằng <span class="kbd">Cmd</span> + <span class="kbd">V</span>:
+    <div class="cmd"><code>for t in claude codex agy opencode copilot pi; do if command -v $t &gt;/dev/null; then v=$($t --version 2&gt;/dev/null | head -1); printf "%-10s %s\n" $t "${v:-đã cài}"; else printf "%-10s chưa cài\n" $t; fi; done</code><button type="button" data-copy>Sao chép</button></div></li>
+   <li>Bấm <span class="kbd">Enter</span>. Đợi vài giây.</li>
+  </ol>
+  <figure class="shot"><div class="mock term"><div class="tb"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><em>Terminal</em></div>
+<pre><span class="g">~ %</span> for t in claude codex agy opencode copilot pi; do ... done
+<span class="g">claude    </span> 2.1.348 (Claude Code)
+<span class="g">codex     </span> codex-cli 0.178.0
+<span class="g">agy       </span> 1.6.0
+<span class="g">opencode  </span> đã cài
+<span class="y">copilot   </span> <span class="y">chưa cài</span>
+<span class="g">pi        </span> 0.80.1
+<span class="g">~ %</span> █</pre></div>
+  <figcaption><span class="lbl draw">Hình minh họa</span><span>Kết quả mẫu. Dòng có số phiên bản (hoặc “đã cài”) là đã cài. Dòng <b>chưa cài</b> là chưa có. Máy bạn sẽ khác.</span></figcaption></figure>
+ </div>
+
+ <div class="win">
+  <ol class="s">
+   <li>Mở <b>PowerShell</b> (xem <a href="#open-ps">Cách mở PowerShell</a> ở bước 0).</li>
+   <li>Bấm nút <b>Sao chép</b>, bấm vào cửa sổ PowerShell, dán bằng <span class="kbd">Ctrl</span> + <span class="kbd">V</span>:
+    <div class="cmd"><code>foreach ($t in 'claude','codex','agy','opencode','copilot','pi') { $c = Get-Command $t -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { $v = (&amp; $c.Source --version 2&gt;$null | Select-Object -First 1); if (-not $v) { $v = 'da cai' }; '{0,-10} {1}' -f $t, $v } else { '{0,-10} chua cai' -f $t } }</code><button type="button" data-copy>Sao chép</button></div></li>
+   <li>Bấm <span class="kbd">Enter</span> (nếu PowerShell chưa chạy, bấm <span class="kbd">Enter</span> thêm một lần). Đợi vài giây.</li>
+  </ol>
+  <figure class="shot"><div class="mock term ps"><div class="tb"><span>Windows PowerShell</span><span>&mdash; &#9744; &#10005;</span></div>
+<pre>PS C:\Users\ban&gt; foreach ($t in 'claude', ... ) { ... }
+claude     2.1.348 (Claude Code)
+codex      codex-cli 0.178.0
+agy        1.6.0
+opencode   da cai
+copilot    chua cai
+pi         0.80.1
+PS C:\Users\ban&gt; █</pre></div>
+  <figcaption><span class="lbl draw">Hình minh họa</span><span>Kết quả mẫu. Dòng có số phiên bản (hoặc “da cai”) là đã cài. Dòng <b>chua cai</b> là chưa có. Ở Windows, lệnh viết “da cai/chua cai” không dấu để PowerShell không hiện sai chữ.</span></figcaption></figure>
+ </div>
+
+ <h3>8.3 Đối chiếu với Paseo và bật provider</h3>
+ <table class="tbl"><tr><th>Lệnh in ra</th><th>Dòng trong Paseo (Settings &rarr; Providers)</th></tr>
+  <tr><td><code>claude</code></td><td>Claude</td></tr><tr><td><code>codex</code></td><td>Codex</td></tr><tr><td><code>agy</code></td><td>Antigravity</td></tr><tr><td><code>opencode</code></td><td>OpenCode</td></tr><tr><td><code>copilot</code></td><td>Copilot</td></tr><tr><td><code>pi</code></td><td>Pi</td></tr></table>
+ <ol class="s">
+  <li>Quay lại <b>Settings</b> &rarr; <b>Providers</b> (<a href="#b6">bước 6</a>).</li>
+  <li>Công cụ <b>có số phiên bản</b> (hoặc “đã cài”): để công tắc <b>xanh</b> nếu bạn muốn dùng.</li>
+  <li>Công cụ <b>chưa cài</b>: bỏ qua. Dòng <b>Not installed</b> không có công tắc nên không cần tắt.</li>
+ </ol>
+ <figure class="shot"><div class="frame"><img src="images/s6-after.png" alt="Chỉ Claude có công tắc xanh" width="1360" height="1120"><i class="hl g" style="left:92.06%;top:9.82%;width:6.47%;height:7.5%"></i><b class="bd g" style="left:90.46%;top:13.57%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Ví dụ: chỉ <b>Claude</b> được bật (1). Các dòng khác ghi <b>Disabled</b>.</span></figcaption></figure>
+ <div class="box note">Bản hướng dẫn này chỉ cài Claude Code. Muốn dùng công cụ khác, hãy cài nó trước (theo cách riêng của công cụ đó), rồi mở lại bước 8 để kiểm tra và bật provider tương ứng.</div>
+ <div class="box check">Bạn biết công cụ nào đã cài, và chỉ bật provider của công cụ có số phiên bản.</div>
+</section>
+
+<!-- ============ 9 ============ -->
+<section class="step" id="b9">
+ <h2><span class="num">9</span> Plane: đăng ký, đăng nhập, xin vào nhóm</h2>
+ <p class="lead">Plane là nơi team quản lý công việc (task). Bạn cần một tài khoản Plane và được admin cho vào nhóm làm việc.</p>
+ <div class="box info plain"><b>Địa chỉ Plane của VTC:</b> <span id="plane-url">https://vtc.taildae6a9.ts.net:8131</span><br>Mở địa chỉ này bằng trình duyệt (Chrome, Safari, Edge).</div>
+ <div id="plane-network-note" class="box note">Hiện tại Plane chỉ mở được khi máy bạn <b>đã vào mạng VTC (Tailscale)</b>. Chưa vào mạng thì trang không tải. Hỏi admin nếu chưa có Tailscale.</div>
+
+ <h3>9.1 Mở trang Plane</h3>
+ <ol class="s">
+  <li>Mở trình duyệt, dán địa chỉ Plane ở trên vào thanh địa chỉ, bấm <span class="kbd">Enter</span>.</li>
+  <li>Bạn thấy trang đăng nhập có dòng <b>Welcome back to Plane.</b> Có hai cách vào, chọn <b>một</b> trong hai ở mục 9.2.</li>
+ </ol>
+ <figure class="shot"><div class="frame"><img src="images/plane-login.png" alt="Trang đăng nhập Plane" width="700" height="560"><i class="hl" style="left:11.43%;top:24.11%;width:77.14%;height:8.57%"></i><b class="bd" style="left:93%;top:28.4%">1</b><i class="hl g" style="left:11.43%;top:56.79%;width:77.14%;height:9.64%"></i><b class="bd g" style="left:93%;top:61.6%">2</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Trang đăng nhập của Plane VTC. (1) <b>Sign in with VTC</b>: đăng nhập bằng mail VTC. (2) Ô <b>Email</b>: đăng nhập bằng email.</span></figcaption></figure>
+ <figure class="shot"><div class="frame"><img src="images/plane-login-top.png" alt="Góc trên phải có chữ Sign up" width="520" height="70"><i class="hl" style="left:75%;top:20%;width:17%;height:58%"></i><b class="bd" style="left:95.5%;top:50%">3</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Góc trên bên phải của cùng trang: (3) <b>Sign up</b> để tạo tài khoản mới bằng email.</span></figcaption></figure>
+
+ <h3>9.2 Chọn cách đăng ký hoặc đăng nhập</h3>
+ <h4 style="margin:12px 0 4px">Cách 1: Mail VTC (khuyên dùng nếu bạn có)</h4>
+ <ol class="s">
+  <li>Ở trang đăng nhập, bấm nút <b>Sign in with VTC</b> (số 1 ở hình trên). Lần đầu, Plane tự tạo tài khoản cho bạn.</li>
+  <li>Đăng nhập bằng mail VTC như thường lệ. Xong, Plane đưa bạn sang màn hình tạo hồ sơ (mục 9.3).</li>
+ </ol>
+ <h4 style="margin:12px 0 4px">Cách 2: Email và mật khẩu</h4>
+ <ol class="s">
+  <li>Ở góc trên bên phải bấm <b>Sign up</b> (số 3, hình ngay trên). Trang <b>Create your Plane account.</b> mở ra.</li>
+  <li>Gõ email của bạn vào ô <b>Email</b>, bấm <b>Continue</b> (nút xám cho đến khi bạn gõ email).</li>
+  <li>Gõ mật khẩu vào ô <b>Set a password</b> và gõ lại vào ô <b>Confirm password</b>. Mật khẩu cần đủ mạnh, nếu không Plane báo <b>Try setting-up a strong password to proceed</b>.</li>
+  <li>Bấm <b>Create account</b>.</li>
+ </ol>
+ <figure class="shot"><div class="frame"><img src="images/plane-signup.png" alt="Trang tạo tài khoản Plane" width="700" height="560"><i class="hl g" style="left:11.43%;top:56.79%;width:77.14%;height:9.64%"></i><b class="bd g" style="left:93%;top:61.6%">1</b><i class="hl" style="left:11.43%;top:70.71%;width:77.14%;height:8.57%"></i><b class="bd" style="left:93%;top:75%">2</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Trang <b>Create your Plane account.</b> Gõ email vào ô <b>Email</b> (1), rồi bấm <b>Continue</b> (2). Hình chưa điền gì nên nút còn xám. Plane VTC không gửi mã qua email, bạn tự đặt mật khẩu.</span></figcaption></figure>
+ <figure class="shot"><div class="mock pw"><h4>Sign up</h4><p>Sign up using an email-password combination.</p>
+  <label>Email</label><div class="fld">ten.cua.ban@example.com</div>
+  <label>Set a password</label><div class="fld hlb">&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</div>
+  <label>Confirm password</label><div class="fld hlb">&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</div>
+  <div class="btn hlb" style="outline-color:#16a34a">Create account</div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Bước đặt mật khẩu sau khi bấm <b>Continue</b>. Ghi nhớ mật khẩu này: sau này đăng nhập Plane bằng email và mật khẩu đó.</span></figcaption></figure>
+ <div class="box note">Nếu bạn dùng mail VTC thì <b>không</b> cần cách 2. Đừng tạo cả hai tài khoản.</div>
+
+ <h3>9.3 Tạo hồ sơ: điền ô Name</h3>
+ <p>Plane hiện màn hình <b>Create your profile.</b> (“This is how you will appear in Plane.”).</p>
+ <ol class="s">
+  <li><b>Đăng nhập bằng mail VTC:</b> gõ tên của bạn vào ô <b>Name</b> như bình thường.</li>
+  <li><b>Đăng ký bằng Email:</b> ô <b>Name</b> phải là <b>tên đăng nhập Agent-Memory của bạn, gõ đúng từng chữ</b>. Plane dùng tên này để biết các agent của bạn là của bạn.</li>
+  <li>Bấm <b>Continue</b>.</li>
+ </ol>
+ <figure class="shot"><div class="mock pw"><h4>Create your profile.</h4><p>This is how you will appear in Plane.</p>
+  <label>Name <span style="color:#c01048">*</span></label><div class="fld hlb">ten-dang-nhap-agent-memory</div>
+  <div class="btn hlb" style="outline-color:#16a34a">Continue</div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Màn hình tạo hồ sơ. Người dùng Email gõ tên đăng nhập Agent-Memory vào ô <b>Name</b>.</span></figcaption></figure>
+ <div class="box note">Mỗi tên chỉ được một người dùng email dùng. Nếu có người khác đã dùng tên đó, Plane báo <b>This name is already taken.</b> dưới ô <b>Name</b> và <b>không cho đi tiếp</b>. Kiểm tra lại bạn gõ đúng tên Agent-Memory chưa. Vẫn báo: nhắn admin. Người dùng mail VTC không bị giới hạn này.</div>
+ <figure class="shot"><div class="mock pw"><label>Name <span style="color:#c01048">*</span></label><div class="fld" style="border-color:#e11d48">ten-dang-nhap-agent-memory</div><div class="err hlb" style="display:inline-block;margin:0">This name is already taken.</div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Thông báo khi tên đã có người dùng.</span></figcaption></figure>
+
+ <h3>9.4 Xin vào nhóm (workspace) và chờ admin duyệt</h3>
+ <p>Ngay sau hồ sơ, Plane hiện danh sách nhóm làm việc (workspace) để xin vào. Màn hình tên <b>Join a workspace</b>.</p>
+ <ol class="s">
+  <li>Tìm workspace của team bạn trong danh sách. Bấm nút <b>Request to join</b> ở dòng đó.</li>
+  <li>Hộp <b>Request to join</b> mở ra. Có thể gõ lời nhắn vào ô <b>Message (optional)</b> (ví dụ: tên bạn và nhóm của bạn). Admin sẽ thấy lời nhắn này.</li>
+  <li>Bấm <b>Send request</b>. Plane báo <b>Request sent. A workspace admin will review it.</b></li>
+  <li><b>Đợi admin duyệt.</b> Dòng workspace chuyển sang nhãn vàng <b>Pending</b>. Bạn chưa làm gì thêm được, nhắn admin báo bạn vừa xin.</li>
+  <li>Khi admin bấm <b>Approve</b>, dòng đó chuyển sang nhãn xanh <b>Joined</b>. Bấm vào dòng để vào workspace. Nếu bị từ chối, dòng ghi <b>Rejected</b> và có nút <b>Request again</b>.</li>
+ </ol>
+ <figure class="shot"><div class="mock pw"><h4>Join a workspace</h4><p>Request access to a workspace on this instance. A workspace admin approves your request.</p>
+  <div class="row"><div class="lg">T</div><div class="nm"><b>Workspace của team</b><small>12 members</small></div><span class="btn sec hlb">Request to join</span></div>
+  <div class="btn gh">Create new workspace</div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Danh sách workspace. Bấm <b>Request to join</b> ở dòng của team bạn. <b>Đừng</b> bấm <b>Create new workspace</b>: bạn cần vào workspace có sẵn của team.</span></figcaption></figure>
+ <figure class="shot"><div class="mock pw"><h4>Request to join</h4>
+  <div class="row"><div class="lg">T</div><div class="nm"><b>Workspace của team</b><small>12 members</small></div></div>
+  <label>Message (optional)</label><div class="fld ph" style="min-height:54px">Mình là ... thuộc nhóm ...</div><p style="font-size:12.5px;margin-top:-6px">Workspace admins see this message with your request.</p>
+  <div class="acts"><span class="btn sec">Cancel</span><span class="btn hlb">Send request</span></div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Hộp xin vào. Gõ lời nhắn (không bắt buộc) rồi bấm <b>Send request</b>.</span></figcaption></figure>
+ <figure class="shot"><div class="mock pw"><div class="row"><div class="lg">T</div><div class="nm"><b>Workspace của team</b><small>12 members</small></div><span class="badge warn hlb">&#9719; Pending</span></div>
+  <div class="row"><div class="lg">T</div><div class="nm"><b>Workspace của team</b><small>12 members</small></div><span class="badge ok hlb" style="outline-color:#16a34a">&#10003; Joined</span> &rsaquo;</div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Trên: đang chờ admin (<b>Pending</b>). Dưới: admin đã duyệt (<b>Joined</b>), bấm vào dòng để vào workspace.</span></figcaption></figure>
+ <div class="box info">Lỡ tắt màn hình này: mở lại địa chỉ Plane và đăng nhập, Plane thường tiếp tục từ chỗ bạn dừng. Nếu bạn đã vào một workspace khác, bấm tên workspace ở góc trên bên trái và chọn <b>Join workspace</b> để mở lại danh sách xin vào.</div>
+
+ <h3>9.5 Vào project (nếu cần)</h3>
+ <ol class="s">
+  <li>Trong workspace, bấm <b>Projects</b> ở cột bên trái.</li>
+  <li>Ở thẻ project của nhóm bạn, bấm nút <b>Join</b>. Hộp <b>Join Project?</b> hiện ra.</li>
+  <li>Bấm <b>Join Project</b>. Plane mở project ngay.</li>
+ </ol>
+ <figure class="shot"><div class="mock pcard"><div class="r"><div><b>Tên project của team</b><small>Project lead: ...</small></div><span class="pill hlb">Join</span></div><div class="r" style="background:#fff;border-radius:0 0 12px 12px"><div><b>Join Project?</b></div><div style="display:flex;gap:8px"><span class="pill">Cancel</span><span class="pill pri hlb">Join Project</span></div></div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Nút <b>Join</b> trên thẻ project, rồi hộp xác nhận <b>Join Project?</b> với nút <b>Join Project</b>. Không thấy nút <b>Join</b> hoặc bị từ chối: nhắn admin.</span></figcaption></figure>
+ <div class="box check">Bạn thấy workspace của team (nhãn <b>Joined</b>) và mở được project.</div>
+</section>
+
+<!-- ============ 10 ============ -->
+<section class="step" id="b10">
+ <h2><span class="num">10</span> Plane plugin trong Paseo: cài và đăng nhập</h2>
+ <p class="lead">Plugin này cho agent trong Paseo dùng Plane. Làm <a href="#b9">bước 9</a> xong (có tài khoản Plane) rồi mới làm bước này.</p>
+ <div class="box note">Về mạng, xem <a href="#plane-network-note">ghi chú ở bước 9</a>.</div>
+
+ <h3>10.1 Cài plugin Plane</h3>
+ <p>Cài giống plugin Agent-Memory ở <a href="#b4">bước 4</a>.</p>
+ <ol class="s">
+  <li>Vào <b>Settings</b> &rarr; <b>Plugins</b>, bấm tab <b>Browse</b>.</li>
+  <li>Bấm nút nguồn, chọn <b>Fork</b> (số 1). <b>Bắt buộc</b> là <b>Fork</b>.</li>
+  <li>Tìm dòng <b>Plane</b> (“Link Paseo panes to Plane tasks.”). Bấm <b>Install</b> (số 2).</li>
+ </ol>
+ <figure class="shot"><div class="frame"><img src="images/plane-browse.png" alt="Danh sách nguồn Fork có Plane" width="1875" height="998"><i class="hl" style="left:20.8%;top:3.8%;width:9%;height:6.2%"></i><b class="bd" style="left:32.3%;top:6.9%">1</b><i class="hl" style="left:87.4%;top:70.5%;width:7.7%;height:6.4%"></i><b class="bd" style="left:85.2%;top:73.7%">2</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Nguồn <b>Fork</b> (1) và nút <b>Install</b> của dòng <b>Plane</b> (2).</span></figcaption></figure>
+ <ol class="s" start="4" style="counter-reset:c 3">
+  <li>Hộp <b>Install Plane?</b> hiện ra. Bấm <b>Install</b> trong hộp (số 1). Đợi vài chục giây.</li>
+  <li>Hộp <b>Allow plugin in this app?</b> hiện ra. Bấm <b>Allow</b> (số 1).</li>
+ </ol>
+ <figure class="shot"><div class="frame"><img src="images/plane-confirm.png" alt="Hộp Install Plane?" width="1024" height="909"><i class="hl" style="left:77.8%;top:86.8%;width:14.3%;height:7%"></i><b class="bd" style="left:75.5%;top:90.3%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Hộp xác nhận. Bấm <b>Install</b> (1). Tên máy tính đã được che.</span></figcaption></figure>
+ <figure class="shot"><div class="frame"><img src="images/plane-allow.png" alt="Hộp Allow plugin in this app? của Plane" width="1075" height="775"><i class="hl" style="left:50.7%;top:82.6%;width:43%;height:8.4%"></i><b class="bd" style="left:96%;top:86.8%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Hộp hỏi quyền cho <b>Plane</b>. Bấm <b>Allow</b> (1). Tên máy tính đã được che.</span></figcaption></figure>
+ <div class="box check">Tab <b>Installed</b> có thêm dòng <b>Plane</b> với công tắc xanh.</div>
+
+ <h3>10.2 Nhập địa chỉ Plane</h3>
+ <ol class="s">
+  <li>Vào <b>Settings</b> &rarr; <b>Plugins</b> &rarr; tab <b>Installed</b>, bấm vào dòng <b>Plane</b>.</li>
+  <li>Trang <b>Plane</b> mở ở tab <b>Settings</b>. Ô <b>Plane URL</b> (“The Plane server this plugin talks to”) đang <b>trống</b> (số 1) và nút <b>Sign in with VTC</b> còn xám.</li>
+  <li>Bấm nút <b>Sao chép</b> dưới đây, bấm vào ô <b>Plane URL</b>, dán bằng <span class="kbd mac">Cmd</span><span class="kbd win">Ctrl</span> + <span class="kbd">V</span>:
+   <div class="cmd"><code data-plane-url></code><button type="button" data-copy>Sao chép</button></div></li>
+  <li>Đợi một chút: Paseo tự lưu và nút <b>Sign in with VTC</b> chuyển sang màu đậm (số 2).</li>
+ </ol>
+ <figure class="shot"><div class="frame"><img src="images/plane-settings-empty.png" alt="Trang Plane plugin, ô Plane URL trống" width="1280" height="880"><i class="hl" style="left:67%;top:49.3%;width:28.1%;height:7.3%"></i><b class="bd" style="left:65%;top:53%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Lúc mới cài: ô <b>Plane URL</b> trống (1), nút <b>Sign in with VTC</b> xám.</span></figcaption></figure>
+ <figure class="shot"><div class="frame"><img src="images/plane-settings-filled.png" alt="Đã nhập Plane URL, nút Sign in with VTC sáng" width="1280" height="880"><i class="hl g" style="left:67%;top:49.3%;width:28.1%;height:7.3%"></i><b class="bd g" style="left:65%;top:53%">1</b><i class="hl" style="left:73%;top:66.8%;width:22%;height:7.3%"></i><b class="bd" style="left:71%;top:70.4%">2</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Đã dán địa chỉ (1) (ô hẹp nên chỉ thấy phần cuối). Nút <b>Sign in with VTC</b> (2) đã sáng, chưa bấm.</span></figcaption></figure>
+ <div class="box note">Địa chỉ phải bắt đầu bằng <code>https://</code>. Nếu Paseo báo <b>Enter an https:// address, or http://localhost for local tests</b>, kiểm tra lại bạn dán đúng, không thêm dấu cách hay đường dẫn phía sau.</div>
+
+ <h3>10.3 Đăng nhập</h3>
+ <p>Nút ghi <b>Sign in with VTC</b>, nhưng bạn đăng nhập Plane bằng <b>cách bạn đã dùng ở bước 9</b>: mail VTC <b>hoặc</b> email và mật khẩu.</p>
+ <ol class="s">
+  <li>Bấm <b>Sign in with VTC</b>. Trình duyệt mở một trang của Plane.</li>
+  <li>Trong Paseo, dòng <b>Account</b> ghi <b>Waiting for sign-in in the browser…</b>, kèm một <b>mã</b> (hai nhóm chữ, ví dụ <b>ABCD-EFGH</b>) và dòng <b>Check that the Plane page shows the same code</b>.</li>
+  <li>Nếu trình duyệt chưa đăng nhập Plane, trang đăng nhập hiện ra. Đăng nhập: bấm <b>Sign in with VTC</b> (mail VTC) hoặc gõ email và mật khẩu (nếu bạn đăng ký bằng email). Xong Plane tự quay lại trang kết nối.</li>
+  <li>Trang <b>Connect Paseo to Plane</b> (“Paseo is asking to use your Plane account.”) hiện mã ở ô <b>Code</b>. <b>So mã</b> này với mã trong Paseo: phải <b>giống nhau</b>. Khác nhau thì bấm <b>Cancel</b>.</li>
+  <li>Mã giống: bấm <b>Connect</b>. Trang báo <b>Paseo is connected</b> (“You can close this tab.”). Đóng tab.</li>
+  <li>Quay lại Paseo. <b>Account</b> ghi <b>Signed in as</b> kèm tên của bạn. Dòng <b>Plane MCP</b> ghi <b>Connected</b>.</li>
+ </ol>
+ <figure class="shot"><div class="mock pcard"><div class="r"><div><b>Account</b><small>Waiting for sign-in in the browser…<br><b style="letter-spacing:.1em">ABCD-EFGH</b><br>Check that the Plane page shows the same code</small></div><span class="pill hlb">Cancel</span></div><div class="r"><div><b>Plane MCP</b><small>Agents get Plane tools with the same sign-in.</small></div><span style="color:#777">&#9679; Not signed in</span></div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Paseo đang chờ bạn đồng ý trong trình duyệt. Mã ở đây phải giống mã trên trang Plane.</span></figcaption></figure>
+ <figure class="shot"><div class="mock pw"><h4>Connect Paseo to Plane</h4><p>Paseo is asking to use your Plane account.</p>
+  <label>Code</label><div class="code hlb">ABCD-EFGH</div><p style="font-size:12.5px">Check that this is the same code shown in Paseo.</p>
+  <div class="acts"><span class="btn sec">Cancel</span><span class="btn hlb" style="outline-color:#16a34a">Connect</span></div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Trang của Plane trong trình duyệt. So mã, rồi bấm <b>Connect</b>. Mã trong hình chỉ là ví dụ.</span></figcaption></figure>
+ <figure class="shot"><div class="mock pcard"><div class="r"><div><b>Account</b><small>Signed in as <i>tên của bạn</i> · workspace <i>tên workspace</i></small></div><span class="pill">Sign out</span></div><div class="r"><div><b>Plane MCP</b><small>Agents get Plane tools with the same sign-in.</small></div><span style="color:#166534;font-weight:700">&#9679; Connected</span></div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Đăng nhập xong. Muốn thoát tài khoản, bấm <b>Sign out</b>.</span></figcaption></figure>
+ <div class="box check"><b>Plane MCP</b> ghi <b>Connected</b> (không còn <b>Not signed in</b>).</div>
+ <div class="box note">Chưa làm xong bước 9 (chưa có tài khoản Plane) thì trang kết nối không đăng nhập được. Mã hết hạn sau 10 phút: Paseo báo <b>The code expired. Sign in again.</b> Bấm <b>Sign in with VTC</b> lại. Bấm <b>Cancel</b> ở trang Plane thì Paseo báo <b>Sign-in was canceled on the Plane page.</b></div>
+
+ <h3>10.4 Bạn có gì sau khi đăng nhập</h3>
+ <p>Agent <b>Claude Code</b> (và Codex) mới mở trong Paseo có thêm <b>công cụ Plane</b>: agent đọc, tạo và cập nhật task Plane thay bạn, dùng đúng tài khoản bạn vừa đăng nhập. Trong khung gõ tin nhắn, bấm <b>+</b>, rồi <b>Attach Plane task</b> để gắn một task Plane vào cuộc trò chuyện: agent biết task đó nói gì. Chỉ agent <b>mở mới</b> sau khi đăng nhập mới có công cụ Plane.</p>
+ <ol class="s">
+  <li>Mở một agent mới, ở khung gõ tin nhắn bấm <b>+</b>.</li>
+  <li>Bấm <b>Attach Plane task</b>, chọn một task trong danh sách (các task đang mở của project chứa thư mục code này).</li>
+ </ol>
+ <figure class="shot"><div class="mock"><div class="menu" style="width:260px"><div class="dim">&hellip;</div><div class="hlb" style="background:#0a64d8;color:#fff;outline-color:#e11d48">Attach Plane task</div></div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Menu <b>+</b> ở khung gõ tin nhắn. Các mục khác trong menu có thể khác hình.</span></figcaption></figure>
+ <div class="box info">Không thấy task nào: thư mục code chưa nằm trong project Plane nào. Nhờ admin Plane thêm repository vào project.</div>
+</section>
+
+<!-- ============ Lỗi ============ -->
+<section class="step" id="loi">
+ <h2><span class="num">?</span> Gặp lỗi?</h2>
+ <details><summary>Không thấy <b>Fork</b> trong Plugins, hoặc plugin báo lỗi</summary>
+  <ul>
+   <li>Có thể bạn cài nhầm bản Paseo gốc (upstream). Kiểm tra phiên bản theo mục <a href="#b1-ver">Kiểm tra phiên bản Paseo</a> ở bước 1: phải có chữ <b>-mf</b>.</li>
+   <li>Sai bản thì làm theo mục <a href="#b1-reinstall">gỡ Paseo rồi cài lại</a>. Dữ liệu và plugin của bạn không mất.</li>
+  </ul>
+ </details>
+ <details open><summary>Cài plugin Agent-Memory bị lỗi (bước 4)</summary>
+  <ul>
+   <li>Kiểm tra máy có mạng không, rồi bấm <b>Install</b> lại.</li>
+   <li><span class="mac">Mac: mở Terminal, gõ <code>git --version</code>. Nếu hiện hộp cài công cụ, bấm <b>Install</b> (bước 2).</span><span class="win">Windows: kiểm tra đã cài Git for Windows (bước 2) chưa. Cài xong, <b>đóng hẳn Paseo rồi mở lại</b>, thử lại.</span></li>
+   <li>Kiểm tra nút nguồn đang là <b>Fork</b> (bước 4.3), không phải <b>Paseo</b>.</li>
+   <li>Vẫn lỗi: chụp màn hình thông báo lỗi và gửi admin.</li>
+  </ul>
+ </details>
+ <details><summary>Trang đăng nhập VTC không mở (bước 5)</summary>
+  <ul>
+   <li>Trong khung đăng nhập, bấm <b>Open the login page again</b>.</li>
+   <li>Hoặc bấm <b>Copy link</b>, mở trình duyệt, dán link vào thanh địa chỉ.</li>
+   <li>Liên kết hết hạn sau một lúc. Nếu quá lâu, bấm <b>Cancel</b> rồi bấm <b>Log in with VTC mail</b> lại.</li>
+   <li>Trang không tải được: hỏi admin xem máy bạn đã vào mạng VTC (Tailscale) chưa.</li>
+  </ul>
+ </details>
+ <details><summary>Plane: không đăng nhập hoặc không kết nối được (bước 9, 10)</summary>
+  <ul>
+   <li>Trang Plane không tải: xem <a href="#plane-network-note">ghi chú mạng ở bước 9</a>.</li>
+   <li>Paseo báo <b>Plane is not reachable. Try again.</b>: xem <a href="#plane-network-note">ghi chú mạng ở bước 9</a>, hoặc địa chỉ ở ô <b>Plane URL</b> sai.</li>
+   <li>Paseo báo <b>The code expired. Sign in again.</b>: mã hết hạn sau 10 phút. Bấm <b>Sign in with VTC</b> lại.</li>
+   <li>Plane báo <b>This name is already taken.</b>: tên ở ô <b>Name</b> đã có người dùng. Kiểm tra lại tên đăng nhập Agent-Memory, vẫn lỗi thì nhắn admin.</li>
+   <li>Dòng workspace cứ ghi <b>Pending</b>: admin chưa duyệt. Nhắn admin.</li>
+  </ul>
+ </details>
+ <details><summary>Màn hình ghi “Waiting for an admin”</summary>
+  <p>Bạn chưa được thêm vào team. Nhắn admin để được thêm; màn hình tự cập nhật.</p>
+ </details>
+ <details><summary>Gõ <code>claude --version</code> báo “command not found” hoặc “not recognized”</summary>
+  <ul>
+   <li><span class="mac">Mac: đóng hẳn Terminal (<span class="kbd">Cmd</span> + <span class="kbd">Q</span>) rồi mở lại.</span><span class="win">Windows: đóng hẳn PowerShell rồi mở cửa sổ <b>mới</b>.</span></li>
+   <li class="win">Windows, báo “'claude' is not recognized”: làm theo mục <a href="#b3-path">3.x thêm Claude Code vào PATH</a> ở bước 3.</li>
+   <li>Vẫn lỗi: <b>khởi động lại máy tính</b>, rồi thử lại.</li>
+   <li>Vẫn lỗi: làm lại bước 3 (chạy lại lệnh cài), đợi tới khi xong rồi mở cửa sổ mới.</li>
+  </ul>
+ </details>
+  <details><summary><span class="win">Windows: báo “bash could not be started”</span><span class="mac">Mac: hộp Allow plugin cứ hiện lại</span></summary>
+  <p class="win">Chưa cài Git for Windows hoặc cài chưa xong. Làm bước 2, rồi bấm <b>Install hook</b> ở dòng Claude Code.</p>
+  <p class="mac">Bấm <b>Allow</b> mỗi lần. Hộp hiện cho từng plugin đã cài.</p>
+ </details>
+ <p class="fine">Cần giúp thêm? Gửi admin ảnh chụp màn hình lỗi và nói máy bạn là macOS hay Windows.</p>
+</section>
+
+</main>
+
+<footer class="wrap fine" style="padding-bottom:40px">
+ Hướng dẫn cho Paseo bản fork VTC {{VERSION}}. Hình có nhãn “Ảnh chụp thật” là ảnh thật của Paseo (đã che thông tin cá nhân). Hình có nhãn “Hình minh họa” là hình vẽ lại.
+</footer>
+
+<script>
+(function(){
+ var html=document.documentElement;
+ function setOS(os){
+  html.setAttribute('data-os',os);
+  document.querySelectorAll('.ostab button').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.os===os?'true':'false')});
+  try{localStorage.setItem('paseo-guide-os',os)}catch(e){}
+ }
+ var saved=null;try{saved=localStorage.getItem('paseo-guide-os')}catch(e){}
+ var guess=/win/i.test(navigator.platform||navigator.userAgent)?'win':'mac';
+ setOS(saved||guess);
+ document.querySelectorAll('.ostab button').forEach(function(b){b.addEventListener('click',function(){setOS(b.dataset.os)})});
+ var pu=document.getElementById('plane-url');
+ document.querySelectorAll('[data-plane-url]').forEach(function(n){n.textContent=pu?pu.textContent:''});
+ document.querySelectorAll('.frame img').forEach(function(img){
+  var fr=img.parentNode;
+  var m=document.createElement('span');m.className='miss';
+  m.innerHTML='<b>Không tải được hình</b> <code></code><br>Hãy giải nén <b>cả thư mục</b> hướng dẫn (file index.html và thư mục images nằm cạnh nhau), đừng mở index.html từ bên trong file zip.';
+  m.querySelector('code').textContent=img.getAttribute('src');
+  fr.appendChild(m);
+  function check(){if(img.complete&&img.naturalWidth===0)fr.classList.add('bad')}
+  img.addEventListener('error',function(){fr.classList.add('bad')});
+  img.addEventListener('load',function(){if(img.naturalWidth>0)fr.classList.remove('bad')});
+  check();
+ });
+ document.querySelectorAll('button[data-copy]').forEach(function(b){
+  b.addEventListener('click',function(){
+   var t=b.parentNode.querySelector('code').textContent;
+   function ok(){b.textContent='Đã chép';b.classList.add('done');setTimeout(function(){b.textContent='Sao chép';b.classList.remove('done')},1800)}
+   function fb(){var a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();try{document.execCommand('copy');ok()}catch(e){}document.body.removeChild(a)}
+   if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(ok,fb)}else{fb()}
+  });
+ });
+})();
+</script>
+</body>
+</html>
