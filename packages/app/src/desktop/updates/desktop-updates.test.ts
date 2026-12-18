@@ -37,6 +37,15 @@ describe("desktop-updates helpers", () => {
     expect(formatVersionWithPrefix(null)).toBe("\u2014");
   });
 
+  it("prefers the desktop shell version over the bundle version for display", async () => {
+    const { pickDisplayAppVersion } = await loadModuleForPlatform("web");
+
+    expect(pickDisplayAppVersion("0.20.2-mf.9", "0.20.2")).toBe("0.20.2-mf.9");
+    expect(pickDisplayAppVersion(null, "0.20.2")).toBe("0.20.2");
+    expect(pickDisplayAppVersion("  ", "0.20.2")).toBe("0.20.2");
+    expect(pickDisplayAppVersion(undefined, null)).toBeNull();
+  });
+
   it("parses valid local daemon version result", async () => {
     const { parseLocalDaemonVersionResult } = await loadModuleForPlatform("web");
 
