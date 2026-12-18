@@ -1754,7 +1754,7 @@ class PluginAgentSession implements AgentSession {
   }
 
   async interrupt(): Promise<void> {
-    for (const pendingStart of [...this.pendingStarts]) pendingStart.cancel();
+    for (const pendingStart of this.pendingStarts) pendingStart.cancel();
     await this.bridge.interrupt();
   }
 

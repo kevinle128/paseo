@@ -1,5 +1,5 @@
 # Fork build overlay. Extends the upstream config so upstream merges stay clean.
-extends: ./electron-builder.yml
+extends: ./electron-builder.fork-base.yml
 extraMetadata:
   # Read by src/features/fork-update-config.ts to pick the updater behavior.
   paseoFork:
@@ -23,5 +23,3 @@ publish:
 mac:
   # The build runner has no Xcode actool; the base .icon document needs Xcode 26.
   icon: assets/icon.icns
-win:
-  verifyUpdateCodeSignature: false

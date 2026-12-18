@@ -32,6 +32,8 @@ import {
   shell,
   webContents,
 } from "electron";
+import { getBundledCliShimPath, getCliTargetPath } from "./integrations/cli-install/paths.js";
+import { migrateWindowsTrampoline } from "./integrations/cli-install/windows-trampoline.js";
 import { registerDaemonManager } from "./daemon/daemon-manager.js";
 import { createDesktopAttachmentManager } from "./features/attachments.js";
 import { parsePassthroughCliArgsFromArgv, runPassthroughCli } from "./daemon/cli/passthrough.js";
@@ -1186,6 +1188,15 @@ async function bootstrap(): Promise<void> {
   }
 
   await app.whenReady();
+  if (
+    process.platform === "win32" &&
+    app.isPackaged &&
+    /[-.]mf\.|-canary\./.test(app.getVersion())
+  ) {
+    void migrateWindowsTrampoline(getCliTargetPath(), getBundledCliShimPath()).catch((error) => {
+      log.warn("[integrations] Failed to migrate the Windows CLI", error);
+    });
+  }
   installAppSessionPermissions(session.defaultSession, {
     trustedOrigin: APP_TRUSTED_ORIGIN,
     externalProtocolPolicy,

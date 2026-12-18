@@ -10522,8 +10522,7 @@ async function swapSession(
   const tokenFile = path.join(directory, "token");
   await writeFile(tokenFile, "not-a-real-token");
   // A held sign-in check waits for release(), so a test can act while it runs.
-  let signInHold: { enter: () => void; released: Promise<void>; settle: () => void } | null =
-    null;
+  let signInHold: { enter: () => void; released: Promise<void>; settle: () => void } | null = null;
   const holdSignIn = () => {
     let enter!: () => void;
     let release!: () => void;

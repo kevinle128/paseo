@@ -86,6 +86,9 @@ function precedes(a: Element, b: Element): boolean {
   return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 }
 
+const tabSwitcher = <button type="button" data-testid="tabs" />;
+const explorerAction = <button type="button" data-testid="explorer" />;
+
 describe("grid cell header", () => {
   it("puts the maximize button left of the Explorer toggle, which stays the last control", () => {
     renderInCell(<Actions withExplorer />);
@@ -139,9 +142,9 @@ describe("grid cell header", () => {
         isLoading={false}
         title="Workspace"
         subtitle="Project"
-        explorerAction={<button type="button" data-testid="explorer" />}
+        explorerAction={explorerAction}
         inDesktopTitlebar={false}
-        tabSwitcher={<button type="button" data-testid="tabs" />}
+        tabSwitcher={tabSwitcher}
         headerVariant="compact"
       >
         <button type="button" data-testid="overflow" />

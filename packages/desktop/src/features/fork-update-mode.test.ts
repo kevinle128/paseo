@@ -1,3 +1,5 @@
+import { doMergeConfigs } from "app-builder-lib/out/util/config/config.js";
+import type { Configuration } from "electron-builder";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { load } from "js-yaml";
@@ -72,6 +74,32 @@ describe("fork build files", () => {
     publish: Array<Record<string, unknown>>;
     extraMetadata: { paseoFork: unknown };
   };
+
+  it("keeps Windows releases and canaries separate from the WinGet package", () => {
+    const workflow = load(
+      readFileSync(
+        new URL("../../../../.github/workflows/fork-desktop-build.yml", import.meta.url),
+        "utf8",
+      ),
+    ) as { env: { CANARY_BUILDER_CONFIG: string } };
+    const canary = load(workflow.env.CANARY_BUILDER_CONFIG) as Configuration;
+    const readConfig = (name: string) =>
+      load(readFileSync(new URL("../../" + name, import.meta.url), "utf8")) as Configuration;
+    const resolve = (builder: Configuration): Configuration[] => [
+      ...(typeof builder.extends === "string" ? resolve(readConfig(builder.extends)) : []),
+      builder,
+    ];
+    const stable = doMergeConfigs(resolve(readConfig("electron-builder.fork.yml")));
+    const preview = doMergeConfigs(resolve(canary));
+    expect(preview.publish).toEqual(canary.publish);
+    expect(stable.publish).toEqual(forkBuildConfig.publish);
+    for (const builder of [stable, preview]) {
+      expect(builder.win?.appId).toBe("com.kevinle128.paseo.desktop");
+      expect(builder.nsis?.guid).toBe("d8ad60b1-aa81-405f-9122-a971a336df18");
+      expect(builder.nsis?.shortcutName).toBe("Paseo MF");
+      expect(builder.nsis?.include).toBe("scripts/fork-installer.nsh");
+    }
+  });
 
   it("bakes an updater feed that points at the fork's GitHub releases only", () => {
     expect(forkBuildConfig.publish).toEqual([

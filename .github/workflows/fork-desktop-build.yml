@@ -125,7 +125,7 @@ env:
   # Same as electron-builder.fork.yml except the generic canary feed and no
   # notify-only macOS mode, so a signed canary updates itself on macOS.
   CANARY_BUILDER_CONFIG: |
-    extends: ./electron-builder.yml
+    extends: ./electron-builder.fork-base.yml
     extraMetadata:
       paseoFork:
         downloadBaseUrl: https://gamestudio.mobigame.vn/paseo-desktop-canary
@@ -138,8 +138,6 @@ env:
       icon: assets/icon.icns
       identity: "-"
       notarize: false
-    win:
-      verifyUpdateCodeSignature: false
 
 jobs:
   setup:
@@ -681,7 +679,8 @@ jobs:
           PASEO_DESKTOP_SMOKE_ARTIFACT_DIR: ${{ runner.temp }}/desktop-smoke
         run: |
           set -euo pipefail
-          npm run build:desktop -- --config "${DESKTOP_BUILDER_CONFIG:-electron-builder.fork.yml}" --publish never --win --x64
+          npm run build:desktop -- --config "${DESKTOP_BUILDER_CONFIG:-electron-builder.fork.yml}" --publish never --win --x64 \
+            --config.extraMetadata.name=paseo-mf --config.extraMetadata.productName=Paseo
 
       # The packaged app reads this file to find its updates. A wrong owner here
       # ships a build that updates from another project.
@@ -696,6 +695,7 @@ jobs:
           fi
           while IFS= read -r file; do
             cat "$file"
+            grep -Fxq "updaterCacheDirName: paseo-mf-updater" "$file" || exit 1
             # The signing overlay renames the config on macOS, so ask the input.
             if [[ "${{ inputs.channel }}" == canary ]]; then
               expected_lines=("provider: generic" "url: ${CANARY_FEED_URL}")
@@ -721,6 +721,20 @@ jobs:
           path: ${{ runner.temp }}/desktop-smoke
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Verify installed Windows identity
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:DESKTOP_PACKAGE_PATH "release\Paseo-Setup-$env:DESKTOP_VERSION-x64.exe"
+          $result = Start-Process $setup -ArgumentList '/S', '/currentuser' -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Installer failed with $($result.ExitCode)" }
+          $keys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+          $fork = Get-ItemProperty "$keys\d8ad60b1-aa81-405f-9122-a971a336df18"
+          if ($fork.DisplayName -ne "Paseo MF $env:DESKTOP_VERSION" -or
+              $fork.DisplayIcon -ne "$env:LOCALAPPDATA\Programs\Paseo MF\Paseo.exe,0" -or
+              (Test-Path "$keys\ca8eee31-e786-591a-8405-a3710823b93a")) {
+            throw "Unexpected Windows registration for Paseo MF"
+          }
 
       - name: Upload installers
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

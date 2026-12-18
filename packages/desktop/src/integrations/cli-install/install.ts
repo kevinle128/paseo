@@ -1,3 +1,4 @@
+import { buildCmdTrampoline } from "./windows-trampoline.js";
 import { promises as fs } from "node:fs";
 import { app } from "electron";
 import log from "electron-log/main";
@@ -26,22 +27,6 @@ function resolveInstallSourcePath(shimPath: string): string {
     shimPath,
     appImagePath: process.env.APPIMAGE,
   });
-}
-
-// A thin .cmd trampoline that delegates to the bundled shim. Only the app install path is baked
-// in — internal details (asar layout, entrypoint scripts) live in the bundled shim and update with
-// the app.
-function buildCmdTrampoline(shimPath: string): string {
-  return [
-    "@echo off",
-    `set "BUNDLED_CLI=${shimPath}"`,
-    `if not exist "%BUNDLED_CLI%" (`,
-    `  echo Paseo CLI not found at %BUNDLED_CLI% — is Paseo installed? 1>&2`,
-    `  exit /b 1`,
-    `)`,
-    `call "%BUNDLED_CLI%" %*`,
-    `exit /b %errorlevel%`,
-  ].join("\r\n");
 }
 
 export async function installCli(): Promise<InstallStatus> {

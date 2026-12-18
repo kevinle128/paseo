@@ -17,6 +17,7 @@ const { autoUpdaterMock, electronMock } = vi.hoisted(() => ({
     quitAndInstall: vi.fn(),
   },
   electronMock: {
+    BrowserWindow: { getAllWindows: () => [] },
     app: {
       getAppPath: vi.fn(() => ""),
       getPath: vi.fn(),
