@@ -872,6 +872,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
+      actions: write
       contents: write
       packages: read
     outputs:
@@ -1011,6 +1012,13 @@ jobs:
             echo "::error::/releases/latest returns ${latest}, expected ${RELEASE_TAG}"
             exit 1
           fi
+
+      # A release made with the workflow token starts no other workflow, so the
+      # setup guide page (download links) is started by hand.
+      - name: Update the setup guide page
+        continue-on-error: true
+        shell: bash
+        run: gh workflow run fork-setup-guide.yml --repo "$GITHUB_REPOSITORY" --ref main
 
       # Best effort. The release is already published here, so nothing in the
       # changelog may fail the job: the script falls back to the raw English

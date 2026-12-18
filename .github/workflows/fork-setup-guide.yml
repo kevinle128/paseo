@@ -1,0 +1,99 @@
+name: Fork Setup Guide
+
+# Publishes the Vietnamese setup guide in fork-docs/setup-guide to GitHub Pages.
+# The page holds {{TAG}} and {{VERSION}} placeholders. They are filled from the
+# newest published fork desktop release, so the download links follow each
+# release without a manual edit. A release made with the workflow token starts
+# no other workflow, so fork-desktop-build.yml also starts this one by hand.
+
+on:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths:
+      - "fork-docs/setup-guide/**"
+      - ".github/workflows/fork-setup-guide.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.repository == 'kevinle128/paseo' &&
+      (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'mf-desktop-v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # Not /releases/latest: it may point at a release that is not a fork build.
+      - name: Find the newest fork desktop release
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false and (.tag_name | startswith("mf-desktop-v"))) | [.created_at, .tag_name] | @tsv' \
+            | sort -r | head -n 1 | cut -f2)"
+          if [[ -z "$tag" ]]; then
+            echo "::error::No published mf-desktop-v* release found."
+            exit 1
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#mf-desktop-v}" >> "$GITHUB_OUTPUT"
+
+      - name: Render the guide
+        shell: bash
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p site
+          cp -R fork-docs/setup-guide/. site/
+          sed -i -e "s/{{TAG}}/${TAG}/g" -e "s/{{VERSION}}/${VERSION}/g" site/index.html
+          if grep -q '{{' site/index.html; then
+            echo "::error::Unfilled placeholder left in index.html."
+            grep -n '{{' site/index.html
+            exit 1
+          fi
+
+      # A page that links to a missing file must never go live.
+      - name: Check the download assets exist
+        shell: bash
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          for name in "Paseo-Setup-${VERSION}.exe" "Paseo-${VERSION}-arm64.dmg"; do
+            if ! grep -qxF "$name" <<<"$assets"; then
+              echo "::error::Release ${TAG} has no asset ${name}."
+              exit 1
+            fi
+          done
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
