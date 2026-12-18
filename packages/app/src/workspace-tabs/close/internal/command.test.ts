@@ -2,7 +2,9 @@ import { buildDraftStoreKey } from "@/stores/draft-keys";
 import { useDraftStore } from "@/stores/draft-store";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { QueryClient } from "@tanstack/react-query";
+import type { NavigationContainerRefWithCurrent } from "expo-router/react-navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerWorkspaceRouteNavigationRef } from "@/navigation/workspace-route-navigation";
 import { setPanelInstanceAttributes } from "@/panels/panel-instance-attributes";
 import { buildTerminalsQueryKey } from "@/screens/workspace/terminals/state";
 import { selectIsCompactFileExplorerOpen, usePanelStore } from "@/stores/panel-store";
@@ -196,6 +198,42 @@ describe("closing a tab with no guard", () => {
 });
 
 describe("closing the last Side panel tab on a phone", () => {
+  let leaveScreen = () => {};
+
+  /** The app's navigation, showing one workspace of the host. */
+  function showWorkspace(workspaceId: string): void {
+    const route = {
+      name: "workspace/[workspaceId]/index",
+      params: { serverId: SERVER_ID, workspaceId },
+    };
+    leaveScreen();
+    leaveScreen = registerWorkspaceRouteNavigationRef({
+      current: { isReady: () => true, getCurrentRoute: () => route },
+      addListener: () => () => {},
+    } as unknown as NavigationContainerRefWithCurrent<ReactNavigation.RootParamList>);
+  }
+
+  beforeEach(() => showWorkspace(WORKSPACE_ID));
+  afterEach(() => {
+    leaveScreen();
+    leaveScreen = () => {};
+    usePanelStore.getState().showMobileAgent();
+  });
+
+  it("keeps the overlay of the workspace on screen when another workspace closes its last tab", async () => {
+    const { closeTab } = setup();
+    open({ kind: "agent", agentId: "agent-1" });
+    const fileTabId = open({ kind: "file", path: "src/a.ts" });
+    useWorkspaceLayoutStore.getState().setLayoutMode("compact");
+    usePanelStore.getState().showMobileFileExplorer();
+    showWorkspace("workspace-other");
+
+    await expect(closeTab(WORKSPACE_KEY, fileTabId)).resolves.toBe(true);
+
+    expect(openTabIds()).not.toContain(fileTabId);
+    expect(usePanelStore.getState().mobilePanel.target).toBe("file-explorer");
+  });
+
   it("dismisses the Side panel overlay and returns to the agent", async () => {
     const { closeTab } = setup();
     open({ kind: "agent", agentId: "agent-1" });

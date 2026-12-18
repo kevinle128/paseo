@@ -7,6 +7,7 @@ import { removeResidentBrowserWebview } from "@/desktop/browser/resident-webview
 import { useBrowserStore } from "@/desktop/browser/store";
 import { archiveAgent } from "@/hooks/use-archive-agent";
 import { i18n } from "@/i18n/i18next";
+import { getFocusedWorkspaceSelection } from "@/navigation/workspace-route-navigation";
 import { getWorkspacePanelAttributes } from "@/panels/panel-instance-attributes";
 import {
   buildHostTerminalsQueryKey,
@@ -123,6 +124,19 @@ function isLastSidePanelTab(workspaceKey: string, tabId: string): boolean {
   return tabIds.length === 1 && tabIds[0] === tabId;
 }
 
+/** The phone's Side panel overlay belongs to the workspace on screen, not to every workspace. */
+function ownsCompactOverlay(workspaceKey: string): boolean {
+  if (useWorkspaceLayoutStore.getState().layoutMode !== "compact") return false;
+  const shown = getFocusedWorkspaceSelection();
+  const identity = parseWorkspaceTabPersistenceKey(workspaceKey);
+  return (
+    shown !== null &&
+    identity !== null &&
+    shown.serverId === identity.serverId &&
+    shown.workspaceId === identity.workspaceId
+  );
+}
+
 /** Removes the tab and everything this client holds for it. Daemon resources are the caller's. */
 function removeTab(
   workspaceKey: string,
@@ -149,7 +163,11 @@ function removeTab(
   const closesLastSidePanelTab = isLastSidePanelTab(workspaceKey, tabId);
   layout.closeTab(workspaceKey, tabId);
   // The phone's Side panel is an overlay the panel store shows; an empty one returns to the agent.
-  if (closesLastSidePanelTab && selectIsCompactFileExplorerOpen(usePanelStore.getState())) {
+  if (
+    closesLastSidePanelTab &&
+    ownsCompactOverlay(workspaceKey) &&
+    selectIsCompactFileExplorerOpen(usePanelStore.getState())
+  ) {
     usePanelStore.getState().showMobileAgent();
   }
   if (target.kind === "draft") {
