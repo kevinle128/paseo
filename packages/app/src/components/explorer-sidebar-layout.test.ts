@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   beginExplorerSidebarResize,
   finishExplorerSidebarResize,
+  isExplorerRowNarrow,
   reconcileExplorerSidebarResize,
   resolveExplorerSidebarDockSizes,
   resolveExplorerSidebarFrameWidth,
   resolveExplorerSidebarWidth,
+  stepNarrowSidePanel,
   type ExplorerSidebarResize,
+  type NarrowSidePanelState,
 } from "@/components/explorer-sidebar-layout";
 
 describe("Explorer sidebar layout", () => {
@@ -252,5 +255,45 @@ describe("Explorer sidebar layout", () => {
         resolveExplorerSidebarFrameWidth({ ...allocation, resize: finalized, resizeWidth: 480 }),
       ).toBe(480);
     });
+  });
+});
+
+describe("narrow row Side panel", () => {
+  const wide: NarrowSidePanelState = { narrow: false, restoreOpen: false };
+
+  it("measures a row as narrow below Side panel minimum plus Main minimum", () => {
+    expect(isExplorerRowNarrow(0)).toBe(false);
+    expect(isExplorerRowNarrow(599)).toBe(true);
+    expect(isExplorerRowNarrow(600)).toBe(false);
+  });
+
+  it("closes an open dock when the row narrows and reopens it when the row widens", () => {
+    const narrowed = stepNarrowSidePanel(wide, { narrow: true, paneOpen: true });
+    expect(narrowed).toEqual({ state: { narrow: true, restoreOpen: true }, action: "hide" });
+
+    // The pane closing because of the hide must not forget the saved state.
+    const closed = stepNarrowSidePanel(narrowed.state, { narrow: true, paneOpen: false });
+    expect(closed).toEqual({ state: { narrow: true, restoreOpen: true }, action: null });
+
+    expect(stepNarrowSidePanel(closed.state, { narrow: false, paneOpen: false })).toEqual({
+      state: wide,
+      action: "show",
+    });
+  });
+
+  it("leaves a closed dock closed through narrowing and widening", () => {
+    const narrowed = stepNarrowSidePanel(wide, { narrow: true, paneOpen: false });
+    expect(narrowed.action).toBeNull();
+    expect(
+      stepNarrowSidePanel(narrowed.state, { narrow: false, paneOpen: false }).action,
+    ).toBeNull();
+  });
+
+  it("keeps the overlay the user opened when the row widens", () => {
+    const narrowed = stepNarrowSidePanel(wide, { narrow: true, paneOpen: true });
+    const closed = stepNarrowSidePanel(narrowed.state, { narrow: true, paneOpen: false });
+    const opened = stepNarrowSidePanel(closed.state, { narrow: true, paneOpen: true });
+    expect(opened.action).toBeNull();
+    expect(stepNarrowSidePanel(opened.state, { narrow: false, paneOpen: true }).action).toBeNull();
   });
 });

@@ -3720,6 +3720,8 @@ export class Session {
         return this.diffSession.subscribe(msg, this.delivery, (reply) => this.emit(reply));
       case "diff.unsubscribe.request":
         return this.delivery.release(msg.subscriptionId);
+      case "diff.file_lines.get.request":
+        return this.diffSession.readFileLines(msg, (reply) => this.emit(reply));
       case "checkout_status_request":
         return this.checkoutSession.handleStatusRequest(msg);
       case "checkout.commits.list.request":

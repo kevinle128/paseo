@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import PanelRight from "lucide-react-native/icons/panel-right";
 import { View, type StyleProp, type ViewStyle } from "react-native";
@@ -12,17 +12,22 @@ import {
   mutedIconColorMapping,
 } from "@/components/ui/icon-button-chrome";
 import { WORKSPACE_SECONDARY_HEADER_HEIGHT } from "@/constants/layout";
+import { useShortcutKeys } from "@/keyboard";
 import { useHasWindowChromeObstruction } from "@/utils/desktop-window";
-import type { ShortcutKey } from "@/utils/format-shortcut";
 
 const ThemedPanelRight = withUnistyles(PanelRight);
 
-const EXPLORER_TOGGLE_KEYS: ShortcutKey[] = ["mod", "E"];
+export interface WorkspaceExplorerToggleMenu {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  content: ReactNode;
+}
 
 interface WorkspaceExplorerToggleProps {
   onPress: () => void;
   label: string;
   tooltipLabel: string;
+  menu: WorkspaceExplorerToggleMenu | null;
   accessibilityState: { expanded: boolean };
   mobile: boolean;
   style?: StyleProp<ViewStyle>;
@@ -32,16 +37,19 @@ function WorkspaceExplorerToggle({
   onPress,
   label,
   tooltipLabel,
+  menu,
   accessibilityState,
   mobile,
   style,
 }: WorkspaceExplorerToggleProps) {
+  const tooltipChord = useShortcutKeys("paseo/sidebar.toggle.right");
   return (
     <HeaderToggleButton
       testID="workspace-explorer-toggle"
       onPress={onPress}
       tooltipLabel={tooltipLabel}
-      tooltipKeys={EXPLORER_TOGGLE_KEYS}
+      tooltipChord={tooltipChord}
+      menu={menu ?? undefined}
       tooltipSide="left"
       style={style}
       accessible
@@ -64,12 +72,15 @@ export function useWorkspaceExplorerControls({
   focusMode,
   expanded,
   onToggle,
+  menu,
 }: {
   hasWorkspace: boolean;
   compact: boolean;
   focusMode: boolean;
   expanded: boolean;
   onToggle: () => void;
+  /** The Open tabs menu the toggle shows while the Side panel is closed and has tabs. */
+  menu: WorkspaceExplorerToggleMenu | null;
 }) {
   const { t } = useTranslation();
   const hasLeadingWindowControls = useHasWindowChromeObstruction("top-left");
@@ -80,8 +91,11 @@ export function useWorkspaceExplorerControls({
       label: expanded
         ? t("workspace.tabs.explorerSidebar.close")
         : t("workspace.tabs.explorerSidebar.open"),
-      tooltipLabel: t("workspace.tabs.explorerSidebar.toggle"),
+      tooltipLabel: expanded
+        ? t("workspace.tabs.explorerSidebar.hideTabs")
+        : t("workspace.tabs.explorerSidebar.showTabs"),
       onPress: onToggle,
+      menu,
       accessibilityState: { expanded },
     };
 
@@ -133,7 +147,7 @@ export function useWorkspaceExplorerControls({
       ) : null,
       titlebarAction: null,
     };
-  }, [compact, expanded, inDesktopTitlebar, onToggle, t]);
+  }, [compact, expanded, inDesktopTitlebar, menu, onToggle, t]);
 }
 
 const styles = StyleSheet.create((theme) => ({

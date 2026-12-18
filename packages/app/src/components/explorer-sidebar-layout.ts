@@ -3,6 +3,46 @@ const MIN_EXPLORER_SIDEBAR_WIDTH = 240;
 const MIN_WORKSPACE_BODY_WIDTH = 360;
 export const EXPLORER_WORKSPACE_MIN_WIDTH = MIN_EXPLORER_SIDEBAR_WIDTH + MIN_WORKSPACE_BODY_WIDTH;
 
+/** A row narrower than Side panel minimum plus Main minimum cannot show both side by side. */
+export function isExplorerRowNarrow(containerWidth: number): boolean {
+  return containerWidth > 0 && containerWidth < EXPLORER_WORKSPACE_MIN_WIDTH;
+}
+
+export interface NarrowSidePanelState {
+  narrow: boolean;
+  /** The Side panel was open when the row narrowed and closed itself. */
+  restoreOpen: boolean;
+}
+
+/**
+ * A narrow row closes its docked Side panel. Opening it while narrow shows it as an overlay, and
+ * widening the row brings the dock back if it was open when the row narrowed and the user has
+ * not opened or closed it since.
+ */
+export function stepNarrowSidePanel(
+  previous: NarrowSidePanelState,
+  input: { narrow: boolean; paneOpen: boolean },
+): { state: NarrowSidePanelState; action: "hide" | "show" | null } {
+  if (input.narrow && !previous.narrow) {
+    return {
+      state: { narrow: true, restoreOpen: input.paneOpen },
+      action: input.paneOpen ? "hide" : null,
+    };
+  }
+  if (input.narrow) {
+    // Opening it while narrow is the user's choice, so widening no longer reopens the dock.
+    const restoreOpen = input.paneOpen ? false : previous.restoreOpen;
+    return { state: { narrow: true, restoreOpen }, action: null };
+  }
+  if (previous.narrow) {
+    return {
+      state: { narrow: false, restoreOpen: false },
+      action: previous.restoreOpen && !input.paneOpen ? "show" : null,
+    };
+  }
+  return { state: previous, action: null };
+}
+
 export function resolveExplorerSidebarWidth(input: {
   requestedWidth?: number;
   containerWidth: number;

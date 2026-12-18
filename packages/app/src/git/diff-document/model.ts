@@ -5,6 +5,7 @@ import {
   buildUnifiedDiffLines,
   type ReviewableDiffTarget,
   type SplitDiffDisplayLine,
+  unmodifiedLinesBeforeHunk,
 } from "@/utils/diff-layout";
 import { compactHighlightTokens } from "@/utils/diff-rendering";
 import { getInlineReviewThreadState, getSplitInlineReviewThreadState } from "@/review/geometry";
@@ -249,7 +250,7 @@ function appendNewFileRows(candidate: {
   }
 
   const lines = geometryLines(
-    lineSources(candidate.file, candidate.input.layout, false),
+    lineSources(candidate.file, candidate.input.layout, false, candidate.input.labels),
     candidate.input,
     candidate.gutterWidth,
   );
@@ -372,11 +373,18 @@ function lineSources(
   file: BuildDiffDocumentModelInput["files"][number],
   layout: "unified" | "split",
   includeTokens: boolean,
+  labels: BuildDiffDocumentModelInput["labels"],
 ): Array<[CellSource] | [CellSource | null, CellSource | null]> {
   if (layout === "split") {
     return buildSplitDiffRows(file).map((row) => {
       if (row.kind === "header") {
-        return [headerSource(row.content, row.hunkIndex, row.lineIndex)];
+        return [
+          headerSource(
+            hunkHeaderText(file, row.hunkIndex, row.content, labels),
+            row.hunkIndex,
+            row.lineIndex,
+          ),
+        ];
       }
       return [cellSource(row.left, includeTokens), cellSource(row.right, includeTokens)];
     });
@@ -384,7 +392,10 @@ function lineSources(
   return buildUnifiedDiffLines(file).map((entry) => [
     {
       type: entry.line.type,
-      content: entry.line.content,
+      content:
+        entry.line.type === "header"
+          ? hunkHeaderText(file, entry.hunkIndex, entry.line.content, labels)
+          : entry.line.content,
       lineNumber: entry.lineNumber,
       reviewTarget: entry.reviewTarget,
       tokenText: includeTokens ? compactHighlightTokens(entry.line.tokens ?? []) : [],
@@ -395,6 +406,18 @@ function lineSources(
       },
     },
   ]);
+}
+
+// The bar reads as the lines the diff skips. A hunk that starts at the top of the file skips none,
+// so it keeps the raw hunk header. The trailing gap is unknown: the stream carries no file length.
+function hunkHeaderText(
+  file: BuildDiffDocumentModelInput["files"][number],
+  hunkIndex: number,
+  hunkHeader: string,
+  labels: BuildDiffDocumentModelInput["labels"],
+): string {
+  const skipped = unmodifiedLinesBeforeHunk(file, hunkIndex);
+  return skipped > 0 ? labels.unmodifiedLines(skipped) : hunkHeader;
 }
 
 function headerSource(content: string, hunkIndex: number, lineIndex: number): CellSource {

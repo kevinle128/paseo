@@ -56,6 +56,7 @@ function Actions({ withExplorer }: { withExplorer: boolean }) {
     focusMode: false,
     expanded: false,
     onToggle: vi.fn(),
+    menu: null,
   });
   return (
     <div style={ACTIONS_ROW_STYLE}>

@@ -156,24 +156,19 @@ test("Explorer keeps Files and Changes close actions in the context menu", async
     const explorer = await ensureExplorerSidebar(page);
     await expectTabTitleFits(page, "Files", { min: 64, max: 90 });
 
-    await test.step("Explorer's + menu excludes Agent and terminal profiles", async () => {
+    await test.step("the Side panel launcher offers tools, and the Main launcher offers agents", async () => {
       await explorer.getByRole("button", { name: "New tab", exact: true }).click();
-      const menu = page.getByTestId("workspace-new-tab-menu").filter({ visible: true });
-      await expect(menu).toBeVisible();
-      await expect(menu.getByRole("menuitem", { name: /^Agent/ })).toHaveCount(1);
-      await expect(menu.getByRole("menuitem", { name: /^Files/ })).toHaveCount(0);
-      await expect(menu.getByRole("menuitem", { name: /^Changes/ })).toHaveCount(0);
-      await expect(menu.getByRole("menuitem", { name: /^Terminal/ })).toBeVisible();
-      const entries = await menu.getByRole("menuitem").allTextContents();
-      expect(entries.findIndex((entry) => entry.startsWith("Terminal"))).toBeLessThan(
-        entries.findIndex((entry) => entry.startsWith("Diff")),
-      );
-      await page.keyboard.press("Escape");
+      const launcher = page.getByTestId("workspace-new-tab-panel").filter({ visible: true });
+      await expect(launcher).toBeVisible();
+      await expect(launcher.getByRole("button", { name: /^Agent/ })).toHaveCount(0);
+      await expect(launcher.getByRole("button", { name: /^Terminal/ })).toBeVisible();
+      await expect(launcher.getByRole("button", { name: /^Changes/ })).toBeVisible();
+      await expect(launcher.getByRole("button", { name: /^Files/ })).toBeVisible();
+      await expect(launcher.getByText("Terminal profiles", { exact: true })).toHaveCount(0);
       await main.getByTestId("workspace-new-tab-button").click();
-      await expect(menu).toBeVisible();
-      await expect(menu.getByRole("menuitem", { name: /^Agent/ })).toBeVisible();
-      await expect(menu.getByText("Terminal profiles", { exact: true })).toBeVisible();
-      await page.keyboard.press("Escape");
+      const mainLauncher = main.getByTestId("workspace-new-tab-panel").filter({ visible: true });
+      await expect(mainLauncher.getByRole("button", { name: /^Agent/ })).toBeVisible();
+      await expect(mainLauncher.getByRole("button", { name: /^Terminal/ })).toHaveCount(0);
     });
 
     await test.step("Files and Changes omit X, and + restores Files after context-menu close", async () => {
@@ -214,9 +209,7 @@ test("Explorer keeps Files and Changes close actions in the context menu", async
   }
 });
 
-test("moves agents into Explorer and keeps the shared Agent launcher available", async ({
-  page,
-}, testInfo) => {
+test("refuses to drop an agent tab into the Side panel", async ({ page }, testInfo) => {
   const workspace = await seedWorkspace({ repoPrefix: "explorer-agent-drag-" });
   try {
     await gotoWorkspace(page, workspace.workspaceId);
@@ -232,14 +225,10 @@ test("moves agents into Explorer and keeps the shared Agent launcher available",
     const main = page.getByTestId("workspace-pane-main");
     await expect(main.getByTestId(`workspace-tab-agent_${agent.id}`)).toBeVisible();
     await dragTabIntoExplorer(page, `agent_${agent.id}`);
-    await expect(explorer.getByTestId(`workspace-tab-agent_${agent.id}`)).toBeVisible();
-    await expect(main.getByTestId(`workspace-tab-agent_${agent.id}`)).toHaveCount(0);
-    await explorer.getByRole("button", { name: "New tab", exact: true }).click();
-    const menu = page.getByTestId("workspace-new-tab-menu").filter({ visible: true });
-    await expect(menu).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: /^Agent/ })).toHaveCount(1);
-    await page.keyboard.press("Escape");
-    await testInfo.attach("agent-in-explorer", {
+    // Agent tabs belong to the Main panel; the drop is refused and the tab stays put.
+    await expect(main.getByTestId(`workspace-tab-agent_${agent.id}`)).toBeVisible();
+    await expect(explorer.getByTestId(`workspace-tab-agent_${agent.id}`)).toHaveCount(0);
+    await testInfo.attach("agent-stays-in-main", {
       body: await page.screenshot(),
       contentType: "image/png",
     });

@@ -14,6 +14,7 @@ import { useStableEvent } from "@/hooks/use-stable-event";
 import { InlineReviewAddButton, InlineReviewThread } from "@/review";
 import { copyToClipboard } from "@/utils/copy-to-clipboard";
 import type { ReviewableDiffTarget } from "@/utils/diff-layout";
+import { diffDocumentLabels } from "./labels";
 import { DocumentFileHeader } from "./document-file-header";
 import {
   diffInteractionWindowTop,
@@ -22,6 +23,7 @@ import {
 } from "./header-layout";
 import {
   hitTestDiffDocument,
+  unmodifiedBarAtHit,
   selectAllSource,
   selectCellSource,
   selectedSourceText,
@@ -187,6 +189,8 @@ export function DiffSurface(props: DiffSurfaceProps) {
   const measurement =
     readyTypographyResource === typographyResource ? typographyResource.measureText : null;
   const reviewActions = props.mode.kind === "working" ? props.mode.reviewActions : undefined;
+  const expandUnmodified =
+    props.mode.kind === "working" ? props.mode.onExpandUnmodified : undefined;
   const model = useMemo(() => {
     if (!loadedTypography || !measurement) {
       return emptyDiffDocumentModel({
@@ -206,10 +210,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
       measureText: measurement,
       palette: props.palette,
       reviewActions,
-      labels: {
-        binary: t("workspace.git.diff.binaryFile"),
-        tooLarge: t("workspace.git.diff.tooLarge"),
-      },
+      labels: diffDocumentLabels(t),
       materializationWindow: diffMaterializationWindow(fileWindowTop, viewport.height),
       materializationAnchor: previousModelRef.current
         ? captureScrollAnchor(previousModelRef.current, scrollTopRef.current)
@@ -827,6 +828,11 @@ export function DiffSurface(props: DiffSurfaceProps) {
             alreadyDragging: drag.moved,
           })
         : false;
+      const bar = drag && !moved ? unmodifiedBarAtHit(model, hit) : null;
+      if (bar && expandUnmodified) {
+        expandUnmodified(bar.path, bar.hunkIndex);
+        return;
+      }
       if (drag && !moved && drag.dismissSelectionOnClick) {
         setSelection(null);
         return;
@@ -843,7 +849,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
         reviewActions.onStartComment(hit.target);
       }
     },
-    [pointHit, reviewActions, setSelection],
+    [expandUnmodified, model, pointHit, reviewActions, setSelection],
   );
   const cancelPointer = useCallback(() => {
     dragRef.current = null;

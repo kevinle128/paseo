@@ -15,7 +15,7 @@ appId: sh.paseo.debug
 - tapOn:
     id: workspace-new-tab-button
 - tapOn:
-    id: workspace-new-tab-menu-terminal
+    id: workspace-new-tab-terminal
 - extendedWaitUntil:
     visible:
       id: terminal-virtual-keyboard-native-wide

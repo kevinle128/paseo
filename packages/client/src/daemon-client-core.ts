@@ -32,7 +32,11 @@ import {
   type TimelineSubscription,
 } from "./connection/index.js";
 import { CreationClient } from "./creation/index.js";
-import type { CreationSnapshot, QueuedAgentMessagePayload } from "@getpaseo/protocol/messages";
+import type {
+  CreationSnapshot,
+  DiffFileLinesGetRequest,
+  QueuedAgentMessagePayload,
+} from "@getpaseo/protocol/messages";
 import { AgentQueueCollection } from "@getpaseo/protocol/sync/resources";
 import {
   type CollectionState,
@@ -5903,6 +5907,20 @@ export class DaemonClientCore {
       throw new Error(payload.error.message);
     }
     return payload.worktrees;
+  }
+
+  async readDiffFileLines(
+    input: Pick<DiffFileLinesGetRequest, "cwd" | "endpoint" | "path" | "startLine" | "endLine">,
+    requestId?: string,
+  ): Promise<string[]> {
+    const payload =
+      await this.sendNamespacedCorrelatedSessionRequest<"diff.file_lines.get.response">({
+        requestId,
+        message: { type: "diff.file_lines.get.request", ...input },
+        timeout: 30000,
+      });
+    if (payload.error) throw new Error(payload.error.message);
+    return payload.lines;
   }
 
   async getCommitFileDiff(

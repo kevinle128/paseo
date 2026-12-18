@@ -531,6 +531,9 @@ async function openBrowserTabForRequest(params: {
     }
   }
 
+  // The tab opened in the background, so the Side panel shows it now without taking keyboard focus.
+  if (tabId) useWorkspaceLayoutStore.getState().showSidePanelTabQuietly(workspaceKey, tabId);
+
   return {
     requestId: request.requestId,
     ok: true,

@@ -82,8 +82,10 @@ import {
   isExplorerSidebarOpen,
   openExplorerSidebarView,
   toggleExplorerSidebar,
+  toggleSidePanelTerminal,
   useIsExplorerSidebarOpen,
 } from "@/workspace-tabs/explorer-sidebar";
+import { isTerminalSurfaceFocused } from "@/keyboard/focus-scope";
 import { openWorkspacePreview, openWorkspaceTarget } from "@/workspace-tabs/open-beside";
 import { openWorkspacePullRequest } from "@/workspace-tabs/open-supporting-view";
 import { traceInstant } from "@/performance/native-trace";
@@ -156,7 +158,11 @@ import {
 } from "@/screens/workspace/workspace-desktop-tabs-row";
 import { useDesktopBrowserNewTabRequests } from "@/desktop/browser/new-tab-requests";
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
-import { useWorkspaceExplorerControls } from "@/screens/workspace/workspace-explorer-toggle";
+import {
+  useWorkspaceExplorerControls,
+  type WorkspaceExplorerToggleMenu,
+} from "@/screens/workspace/workspace-explorer-toggle";
+import { SidePanelOpenTabsMenuContent } from "@/screens/workspace/side-panel-open-tabs-menu";
 import { WindowChromeRegion } from "@/utils/desktop-window";
 import {
   resolveWorkspaceHeaderRenderState,
@@ -1409,11 +1415,21 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
   const splitWorkspacePane = useWorkspaceLayoutStore((state) => state.splitPane);
   const splitWorkspacePaneEmpty = useWorkspaceLayoutStore((state) => state.splitPaneEmpty);
   const moveWorkspaceTabToPane = useWorkspaceLayoutStore((state) => state.moveTabToPane);
+  const [openTabsMenuOpen, setOpenTabsMenuOpen] = useState(false);
   const handleToggleExplorerSidebar = useCallback(() => {
+    if (openTabsMenuOpen) {
+      setOpenTabsMenuOpen(false);
+      return;
+    }
     toggleExplorerSidebar({
       isCompact: isMobile,
       workspaceKey: persistenceKey,
+      onAskWhichTab: () => setOpenTabsMenuOpen(true),
     });
+  }, [isMobile, openTabsMenuOpen, persistenceKey]);
+  // Toggling both sidebars together has no button to hang a menu on, so it just opens the panel.
+  const handleToggleExplorerSidebarWithoutMenu = useCallback(() => {
+    toggleExplorerSidebar({ isCompact: isMobile, workspaceKey: persistenceKey });
   }, [isMobile, persistenceKey]);
   const paneFocusSuppressedRef = useRef(false);
   const resizeWorkspaceSplit = useWorkspaceLayoutStore((state) => state.resizeSplit);
@@ -1807,10 +1823,10 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       openWorkspaceTabFocused(
         persistenceKey,
         { kind: "browser", browserId },
-        paneLocalPlacement(input?.paneId),
+        paneLocalPlacement(input?.paneId ?? explorerSidebarPaneId),
       );
     },
-    [openWorkspaceTabFocused, persistenceKey],
+    [explorerSidebarPaneId, openWorkspaceTabFocused, persistenceKey],
   );
 
   const handleCreateNewTab = useCallback(
@@ -1853,7 +1869,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
         });
         return;
       }
-      const { browserId } = createWorkspaceBrowser();
+      const { browserId } = createWorkspaceBrowser({ initialUrl: selection.url });
       openTarget({ kind: "browser", browserId });
     },
     [createTerminal, createWorkspaceTab, persistenceKey, replaceWorkspaceTabTarget],
@@ -1875,10 +1891,10 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       openWorkspaceTabFocused(
         persistenceKey,
         { kind: "browser", browserId },
-        FOCUSED_PANE_PLACEMENT,
+        paneLocalPlacement(explorerSidebarPaneId),
       );
     },
-    [openWorkspaceTabFocused, persistenceKey],
+    [explorerSidebarPaneId, openWorkspaceTabFocused, persistenceKey],
   );
 
   useDesktopBrowserNewTabRequests({
@@ -2353,6 +2369,17 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
         handleToggleExplorerSidebar();
         return;
       }
+      if (invocation.actionId === "paseo/side-panel.terminal.toggle") {
+        // Focus mode hides the Side panel, so the terminal the shortcut opens would stay hidden.
+        if (desktopFocusModeEnabled) toggleFocusMode();
+        toggleSidePanelTerminal({
+          isCompact: isMobile,
+          workspaceKey: persistenceKey,
+          terminalFocused: !desktopFocusModeEnabled && isTerminalSurfaceFocused(),
+          createTerminal: (paneId) => handleCreateTerminal({ paneId }),
+        });
+        return;
+      }
       if (invocation.actionId !== "paseo/sidebar.toggle.both") {
         return DECLINED;
       }
@@ -2367,11 +2394,19 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
         }),
         openAgentList: () => panel.openAgentListForLayout({ isCompact: isMobile }),
         closeAgentList: () => panel.closeAgentListForLayout({ isCompact: isMobile }),
-        toggleExplorer: handleToggleExplorerSidebar,
+        toggleExplorer: handleToggleExplorerSidebarWithoutMenu,
       });
       return;
     },
-    [handleToggleExplorerSidebar, isMobile, persistenceKey],
+    [
+      desktopFocusModeEnabled,
+      handleCreateTerminal,
+      handleToggleExplorerSidebar,
+      handleToggleExplorerSidebarWithoutMenu,
+      isMobile,
+      persistenceKey,
+      toggleFocusMode,
+    ],
   );
 
   const handleWorkspacePaneAction = useCallback(
@@ -2533,7 +2568,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
     workspaceHandlerOptions,
   );
   useActionHandler(
-    ["paseo/sidebar.toggle.right", "paseo/sidebar.toggle.both"],
+    ["paseo/sidebar.toggle.right", "paseo/side-panel.terminal.toggle", "paseo/sidebar.toggle.both"],
     handleWorkspaceSidebarAction,
     workspaceHandlerOptions,
   );
@@ -2832,12 +2867,34 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
     workspaceKey: persistenceKey,
   });
 
+  const sidePanelCommand = useMemo(
+    () => (persistenceKey ? { isCompact: isMobile, workspaceKey: persistenceKey } : null),
+    [isMobile, persistenceKey],
+  );
+  const openTabsMenu = useMemo<WorkspaceExplorerToggleMenu | null>(
+    () =>
+      sidePanelCommand
+        ? {
+            open: openTabsMenuOpen,
+            onOpenChange: setOpenTabsMenuOpen,
+            content: (
+              <SidePanelOpenTabsMenuContent
+                serverId={normalizedServerId}
+                workspaceId={normalizedWorkspaceId}
+                command={sidePanelCommand}
+              />
+            ),
+          }
+        : null,
+    [normalizedServerId, normalizedWorkspaceId, openTabsMenuOpen, sidePanelCommand],
+  );
   const explorerControls = useWorkspaceExplorerControls({
     hasWorkspace: !!workspaceDirectory,
     compact: isMobile,
     focusMode: desktopFocusModeEnabled,
     expanded: isExplorerSidebarShowing,
     onToggle: handleToggleExplorerSidebar,
+    menu: openTabsMenu,
   });
   const headerRight = useMemo(
     () => (

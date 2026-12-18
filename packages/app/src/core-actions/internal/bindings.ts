@@ -448,7 +448,7 @@ export const CORE_BINDINGS: readonly KeybindingInput[] = [
   },
   {
     id: "sidebar-toggle-right-ctrl-backquote",
-    actionId: "paseo/sidebar.toggle.right",
+    actionId: "paseo/side-panel.terminal.toggle",
     combo: "Ctrl+`",
     when: { commandCenter: false },
   },

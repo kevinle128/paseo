@@ -1,5 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
+import { Text, View } from "react-native";
+import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
+import { SearchField } from "@/components/ui/search-field";
 // The sheet-aware list: inside a bottom sheet the tree scrolls with the sheet
 // gesture, and outside one it is the ordinary React Native FlatList.
 import { FlatList } from "@/components/ui/scroll-view";
@@ -9,6 +12,7 @@ import {
   buildDiffTree,
   collectDirPaths,
   compressSingleChildChains,
+  filterDiffFiles,
   flattenDiffTree,
   type DiffTreeRow,
 } from "@/git/diff-tree";
@@ -21,6 +25,8 @@ export interface ChangedFilesTreeProps {
   onSelectFile: (path: string) => void;
   collapsedFolderPaths: string[];
   onCollapsedFolderPathsChange: (paths: string[]) => void;
+  /** Adds the "Changed files" title and a filter box above the tree. */
+  showFilter?: boolean;
 }
 
 /** The changed-files tree shared by the desktop Changes rail and the compact Jump to file sheet. */
@@ -30,9 +36,16 @@ export function ChangedFilesTree({
   onSelectFile,
   collapsedFolderPaths,
   onCollapsedFolderPathsChange,
+  showFilter = false,
 }: ChangedFilesTreeProps) {
+  const { t } = useTranslation();
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
-  const compressedTree = useMemo(() => compressSingleChildChains(buildDiffTree(files)), [files]);
+  const [filterQuery, setFilterQuery] = useState("");
+  const visibleFiles = useMemo(() => filterDiffFiles(files, filterQuery), [files, filterQuery]);
+  const compressedTree = useMemo(
+    () => compressSingleChildChains(buildDiffTree(visibleFiles)),
+    [visibleFiles],
+  );
   const allFolderPaths = useMemo(() => collectDirPaths(compressedTree), [compressedTree]);
   const collapsedFolders = useMemo(() => new Set(collapsedFolderPaths), [collapsedFolderPaths]);
   const items = useMemo(
@@ -136,7 +149,7 @@ export function ChangedFilesTree({
     [],
   );
 
-  return (
+  const list = (
     <FlatList
       data={items}
       renderItem={renderItem}
@@ -146,9 +159,40 @@ export function ChangedFilesTree({
       testID="changes-file-tree"
     />
   );
+  if (!showFilter) return list;
+  return (
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <Text style={styles.title}>{t("workspace.git.diff.changedFiles.title")}</Text>
+        <SearchField
+          size="sm"
+          fullWidth
+          clearOnEscape
+          value={filterQuery}
+          onChangeText={setFilterQuery}
+          placeholder={t("workspace.git.diff.changedFiles.filterPlaceholder")}
+          clearAccessibilityLabel={t("workspace.fileExplorer.filter.clear")}
+          testID="changes-tree-filter-input"
+          clearTestID="changes-tree-filter-clear"
+        />
+      </View>
+      {list}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create((theme) => ({
+  container: { flex: 1, minHeight: 0 },
+  header: {
+    gap: theme.spacing[2],
+    paddingHorizontal: theme.spacing[2],
+    paddingTop: theme.spacing[2],
+    paddingBottom: theme.spacing[1],
+  },
+  title: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+  },
   scrollView: {
     flex: 1,
   },

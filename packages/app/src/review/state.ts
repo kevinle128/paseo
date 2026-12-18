@@ -1,6 +1,7 @@
 import { z } from "zod";
+import type { WorkingDiffComparison } from "@/git/working-diff-comparison/state";
 
-export type ReviewDraftMode = "uncommitted" | "base" | "all";
+export type ReviewDraftMode = WorkingDiffComparison;
 export type ReviewDraftSide = "old" | "new";
 
 export interface ReviewDraftComment {

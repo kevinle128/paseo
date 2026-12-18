@@ -111,3 +111,12 @@ export function resolveKeyboardFocusScope(input: {
 
   return commandCenterOpen ? "command-center" : "other";
 }
+
+/** Whether keyboard focus is inside a terminal surface right now. */
+export function isTerminalSurfaceFocused(): boolean {
+  return (
+    typeof document !== "undefined" &&
+    resolveKeyboardFocusScope({ target: document.activeElement, commandCenterOpen: false }) ===
+      "terminal"
+  );
+}

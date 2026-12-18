@@ -163,7 +163,9 @@ describe("diff hit testing", () => {
   it("selects all diff source in document order", () => {
     const model = buildModel("first", { wrapLines: false });
 
-    expect(selectedSourceText(model, selectAllSource(model)!)).toBe("@@ -1,0 +1,2 @@\nfirst\ntail");
+    expect(selectedSourceText(model, selectAllSource(model)!)).toBe(
+      "1 unmodified lines\nfirst\ntail",
+    );
   });
 
   it("selects all source from one split side without interleaving panes", () => {
@@ -258,7 +260,11 @@ function buildModel(changedContent: string, overrides: Partial<BuildDiffDocument
       statusWarning: "orange",
       syntax: {},
     },
-    labels: { binary: "Binary", tooLarge: "Too large" },
+    labels: {
+      binary: "Binary",
+      tooLarge: "Too large",
+      unmodifiedLines: (count) => `${count} unmodified lines`,
+    },
     ...overrides,
   });
 }

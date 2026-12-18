@@ -22,8 +22,7 @@ The manifest's `supportedHosts` is the only routing table. Main only: `agent`, `
 `draft`, `setup`. Side panel only: `terminal`, `browser`, `changes_tree`, `files`, `file`,
 `working_diff`, `pull_request`, `commit_diff`. `new_tab` and `plugin` fit both: a plugin keeps the
 placement it declares with `locations`, so the layout cleanup below never moves plugin tabs.
-Files and Changes are singletons, so a pane's + menu omits each while that pane already contains
-it. Every Side panel tab has a close button, including Files and Changes.
+Every Side panel tab has a close button, including Files and Changes.
 Opening a tool kind reveals the Side panel and places the tab there; a subagent opens beside its
 parent agent. An agent tab can never land in the Side panel, and a tool tab never in the Main panel:
 open, move, drag, split and replace all refuse the wrong host.
@@ -81,6 +80,41 @@ A sheet holding unsaved work is never implicitly displaced; only its guarded clo
 Moving its tab to another host remounts the panel, and the file editor keeps unsaved text in the
 mounted view, so the move would drop it. Widening the layout is the known exception: it still moves
 the sheet's tab into a pane, and edits the autosave has not started writing are lost.
+
+## Toggle, launchers and New tab
+
+The Side panel toggle is the `PanelRight` button, tooltip "Show tabs" or "Hide tabs" with the keys of
+`paseo/sidebar.toggle.right`. Toggling an open panel closes it. A closed panel with no tab opens on a
+New tab launcher. A closed panel with at least one tab shows the Open tabs menu (tabs, then "New
+tab"); choosing a row opens the panel on that tab and focuses it. An empty New tab does not count as
+a tab. Callers with no button to hang a menu on (toggle both sidebars, the plugin layout command) just
+open the panel.
+
+Ctrl+` is the terminal key (`paseo/side-panel.terminal.toggle`; its binding id is still
+`sidebar-toggle-right-ctrl-backquote`, so a saved override survives). With no terminal tab in the
+Side panel it opens the panel and creates a terminal. With terminals it opens the panel on the most
+recently created one and focuses it, even when that tab was already active: the action bumps a
+per-terminal counter in `terminal/focus-request.ts`, which the mounted `TerminalPane` watches. Pressed
+again while keyboard focus is inside a terminal surface (`isTerminalSurfaceFocused`), it closes the
+panel.
+
+The browser tool of an agent (`browser_new_tab`) opens its tab in the Side panel of the agent's
+workspace in the background, then `showSidePanelTabQuietly` makes that tab active and shows the panel
+without a focus request, so the composer keeps keyboard focus. A workspace that is not on screen keeps the
+change in its layout and shows the browser when the user returns.
+
+The + button of both tab rows creates a New tab directly. The New tab panel is the launcher: in the
+Side panel it has a search box (a web address opens a browser tab on Electron; any other text opens
+the workspace file whose path ends with it, or shows the not-found toast) over the Terminal, Changes,
+Side chat, Files and Browser cards; in the Main panel it offers agents only. A New tab is a
+placeholder: a pane drops it once another tab of that pane is active, and keeps only its focused New
+tab when several are open (`normalizePaneAfterTabChange`).
+
+A workspace row narrower than Side panel minimum plus Main minimum (600) closes its docked Side panel.
+Opening it then shows the panel over the whole row; every opener sets the same pane state, so none
+checks the width. Widening the row reopens the dock if it was open when the row narrowed and the
+user has not opened or closed it since. The memory of that state lives in the frame, not in the saved
+layout (`stepNarrowSidePanel`).
 
 ## Placement intent
 

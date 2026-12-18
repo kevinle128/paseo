@@ -17,10 +17,7 @@ import {
   checkoutDiffQueryKey,
   checkoutStatusQueryKey,
 } from "@/git/query-keys";
-import {
-  resetWorkingDiffComparisons,
-  selectWorkingDiffComparison,
-} from "@/git/working-diff-comparison";
+import { resetWorkingDiffComparisons, selectWorkingDiffScope } from "@/git/working-diff-comparison";
 import { commitDiffPanelRegistration } from "@/panels/diff-panel";
 import { defaultChangesState, type ChangesState } from "@/panels/changes/state";
 import { PaneFocusProvider, PaneProvider, type PaneContextValue } from "@/panels/pane-context";
@@ -161,11 +158,11 @@ beforeEach(() => {
   resetReviewDraftStore();
   resetWorkingDiffComparisons();
   useSessionStore.setState((state) => ({ ...state, sessions: {} }));
-  selectWorkingDiffComparison({
+  selectWorkingDiffScope({
     serverId: "srv-1",
     workspaceId: "ws-1",
     cwd: "/repo",
-    comparison: "uncommitted",
+    scope: "uncommitted",
   });
   container = document.createElement("div");
   container.style.cssText = "width: 900px; height: 700px; display: flex; flex-direction: column;";
@@ -473,5 +470,50 @@ describe("inactive DiffDocument unmounting", () => {
     await expect.poll(() => restoredHScroller?.scrollLeft ?? 0).toBe(140);
     // Consumed focusPath must not re-expand src/second.ts on remount.
     expect(latestState.collapsedFilePaths).toEqual(["src/second.ts"]);
+  });
+});
+
+describe("Changes scope menu and compare picker", () => {
+  function renderCombined() {
+    const queryClient = seedWorkingDiffQueryClient();
+    act(() =>
+      root?.render(
+        <TestProviders queryClient={queryClient}>
+          <RetainedPanel active>
+            <ChangesSurface serverId="srv-1" workspaceId="ws-1" cwd="/repo" />
+          </RetainedPanel>
+        </TestProviders>,
+      ),
+    );
+  }
+
+  it("lists every scope, with the selected one checked and the unwired ones disabled", async () => {
+    renderCombined();
+    await page.getByTestId("changes-diff-status-trigger").click();
+
+    for (const id of ["last-turn", "unstaged", "staged", "committed"]) {
+      const item = document.querySelector(`[data-testid="changes-diff-mode-${id}"]`);
+      expect(item?.getAttribute("aria-disabled")).toBe("true");
+    }
+    const uncommitted = document.querySelector('[data-testid="changes-diff-mode-uncommitted"]');
+    expect(uncommitted?.getAttribute("aria-checked")).toBe("true");
+    const branch = document.querySelector('[data-testid="changes-diff-mode-branch"]');
+    expect(branch?.getAttribute("aria-disabled")).not.toBe("true");
+    expect(branch?.getAttribute("aria-checked")).not.toBe("true");
+  });
+
+  it("dims the compare picker outside the Branch scope and restores it in Branch", async () => {
+    renderCombined();
+    const picker = () =>
+      document.querySelector<HTMLElement>('[data-testid="compare-branch-picker"]');
+    await expect.poll(() => picker() !== null).toBe(true);
+    expect(getComputedStyle(picker()!).opacity).toBe("0.5");
+
+    await page.getByTestId("changes-diff-status-trigger").click();
+    await page.getByTestId("changes-diff-mode-branch").click();
+    await expect.poll(() => getComputedStyle(picker()!).opacity).toBe("1");
+    await expect
+      .element(page.getByTestId("changes-diff-status-trigger"))
+      .toHaveTextContent("Branch");
   });
 });

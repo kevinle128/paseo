@@ -3,6 +3,7 @@ import {
   buildDiffTree,
   collectDirPaths,
   compressSingleChildChains,
+  filterDiffFiles,
   flattenDiffTree,
   type DiffTreeRow,
 } from "./diff-tree";
@@ -155,5 +156,35 @@ describe("collectDirPaths", () => {
   it("returns every logical directory path in the compressed tree", () => {
     const root = compressed(["packages/app/a.ts", "packages/server/b.ts"]);
     expect(collectDirPaths(root).sort()).toEqual(["packages", "packages/app", "packages/server"]);
+  });
+});
+
+describe("filterDiffFiles", () => {
+  const files = [
+    createFile("src/App.tsx"),
+    createFile("src/git/diff-tree.ts"),
+    createFile("README.md"),
+  ];
+
+  it("keeps every file for a blank query", () => {
+    expect(filterDiffFiles(files, "  ")).toBe(files);
+  });
+
+  it("matches the path ignoring case", () => {
+    expect(filterDiffFiles(files, "APP").map((file) => file.path)).toEqual(["src/App.tsx"]);
+    expect(filterDiffFiles(files, "git/").map((file) => file.path)).toEqual([
+      "src/git/diff-tree.ts",
+    ]);
+  });
+
+  it("keeps only the folders of the matching files", () => {
+    const rows = flattenDiffTree(
+      compressSingleChildChains(buildDiffTree(filterDiffFiles(files, "diff-tree"))),
+      new Set(),
+    );
+    expect(rows.map((row) => (row.kind === "folder" ? row.displayName : row.file.path))).toEqual([
+      "src/git",
+      "src/git/diff-tree.ts",
+    ]);
   });
 });

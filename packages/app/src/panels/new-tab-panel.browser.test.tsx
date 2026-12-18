@@ -4,6 +4,8 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ToastApi } from "@/components/toast-host";
+import { ToastApiProvider } from "@/contexts/toast-context";
 import { CoreRegistriesProvider } from "@/core-actions/testing";
 import { i18n } from "@/i18n/i18next";
 import { PaneFocusProvider, PaneProvider } from "@/panels/pane-context";
@@ -58,15 +60,36 @@ const PANE_VALUE = {
 
 const MAIN_PANE_VALUE = { ...PANE_VALUE, host: "main" as const };
 
+const launch = vi.fn();
+const toast = { show: vi.fn(), copied: vi.fn(), error: vi.fn() } as unknown as ToastApi;
+
 const LAUNCHER_VALUE = {
   showChanges: true,
   showPullRequest: false,
   showBrowser: true,
   terminalDisabled: false,
-  launch: noop,
+  launch,
 };
 
-describe("NewTabPanel spacing and plugin panel grouping", () => {
+function PanelUnderTest({
+  paneValue,
+  launcherValue,
+}: {
+  paneValue: typeof PANE_VALUE | typeof MAIN_PANE_VALUE;
+  launcherValue: typeof LAUNCHER_VALUE;
+}) {
+  return (
+    <PaneFocusProvider value={PANE_FOCUS_VALUE}>
+      <PaneProvider value={paneValue}>
+        <NewTabLauncherProvider value={launcherValue}>
+          <NewTabPanel />
+        </NewTabLauncherProvider>
+      </PaneProvider>
+    </PaneFocusProvider>
+  );
+}
+
+describe("NewTabPanel launcher", () => {
   let root: Root;
   let host: HTMLDivElement;
 
@@ -107,6 +130,8 @@ describe("NewTabPanel spacing and plugin panel grouping", () => {
   });
 
   afterEach(() => {
+    launch.mockClear();
+    vi.mocked(toast.show).mockClear();
     act(() => root.unmount());
     host.remove();
     pluginRegistry.removeHost(SERVER_ID);
@@ -114,22 +139,21 @@ describe("NewTabPanel spacing and plugin panel grouping", () => {
     vi.unstubAllGlobals();
   });
 
-  function renderPanel(paneValue: typeof PANE_VALUE | typeof MAIN_PANE_VALUE) {
+  function renderPanel(
+    paneValue: typeof PANE_VALUE | typeof MAIN_PANE_VALUE,
+    launcherValue: typeof LAUNCHER_VALUE = LAUNCHER_VALUE,
+  ) {
     const queryClient = new QueryClient();
 
     act(() => {
       root.render(
         <QueryClientProvider client={queryClient}>
           <I18nextProvider i18n={i18n}>
-            <CoreRegistriesProvider>
-              <PaneFocusProvider value={PANE_FOCUS_VALUE}>
-                <PaneProvider value={paneValue}>
-                  <NewTabLauncherProvider value={LAUNCHER_VALUE}>
-                    <NewTabPanel />
-                  </NewTabLauncherProvider>
-                </PaneProvider>
-              </PaneFocusProvider>
-            </CoreRegistriesProvider>
+            <ToastApiProvider api={toast}>
+              <CoreRegistriesProvider>
+                <PanelUnderTest paneValue={paneValue} launcherValue={launcherValue} />
+              </CoreRegistriesProvider>
+            </ToastApiProvider>
           </I18nextProvider>
         </QueryClientProvider>,
       );
@@ -140,48 +164,61 @@ describe("NewTabPanel spacing and plugin panel grouping", () => {
     );
   }
 
-  it("places plugin workspace panels right after built-in tabs and keeps rail and header gaps uniform", () => {
+  it("lists the Side panel tools in order, then plugin panels, with no agent and no terminal profiles", () => {
     const renderedRowIds = renderPanel(PANE_VALUE);
-    const pluginRowId = "workspace-new-tab-plugin:launcher-plugin:decision";
-    const pluginIndex = renderedRowIds.indexOf(pluginRowId);
-    // Agents live in the Main panel, so the Side panel launcher never offers them.
-    expect(renderedRowIds).not.toContain("workspace-new-tab-agent");
-    expect(renderedRowIds[0]).toBe("workspace-new-tab-changes");
-    expect(renderedRowIds[1]).toBe("workspace-new-tab-terminal");
-    expect(pluginIndex).toBeGreaterThan(1);
-    const lastBuiltInId = renderedRowIds[pluginIndex - 1];
 
-    const box = (selector: string) => {
-      const node = host.querySelector(selector);
-      expect(node).not.toBeNull();
-      return node!.getBoundingClientRect();
-    };
-
-    const firstBox = box(`[data-testid="${renderedRowIds[0]}"]`);
-    const secondBox = box(`[data-testid="${renderedRowIds[1]}"]`);
-    const lastBuiltInBox = box(`[data-testid="${lastBuiltInId}"]`);
-    const decisionBox = box(`[data-testid="${pluginRowId}"]`);
-    const firstProfileBox = box('[data-testid="workspace-new-tab-terminal-profile:claude"]');
-    const profileLabel = Array.from(host.querySelectorAll("*")).find(
-      (node) => node.children.length === 0 && node.textContent === "Terminal profiles",
-    );
-    expect(profileLabel?.parentElement).toBeTruthy();
-    const profileHeaderBox = profileLabel!.parentElement!.getBoundingClientRect();
-
-    expect(Math.round(secondBox.top - firstBox.bottom)).toBe(4);
-    expect(Math.round(decisionBox.top - lastBuiltInBox.bottom)).toBe(4);
-    expect(Math.round(profileHeaderBox.top - decisionBox.bottom)).toBe(32);
-    expect(Math.round(firstProfileBox.top - profileHeaderBox.bottom)).toBe(4);
+    expect(renderedRowIds).toEqual([
+      "workspace-new-tab-terminal",
+      "workspace-new-tab-changes",
+      "workspace-new-tab-side-chat",
+      "workspace-new-tab-files",
+      "workspace-new-tab-browser",
+      "workspace-new-tab-plugin:launcher-plugin:decision",
+    ]);
+    expect(host.textContent).not.toContain("Terminal profiles");
   });
 
-  it("offers no terminal launchers in the Main panel", () => {
+  it("keeps keyboard focus in the search box instead of the first card", () => {
+    renderPanel(PANE_VALUE);
+
+    const search = host.querySelector('[data-testid="workspace-new-tab-search"]');
+    expect(search).not.toBeNull();
+    expect(document.activeElement).toBe(search);
+  });
+
+  it("offers only agents in the Main panel, without a search box", () => {
     const renderedRowIds = renderPanel(MAIN_PANE_VALUE);
 
-    // Terminals live in the Side panel; a Main panel launch would replace into a host that refuses them.
     expect(renderedRowIds).toContain("workspace-new-tab-agent");
     expect(renderedRowIds).not.toContain("workspace-new-tab-terminal");
-    expect(
-      renderedRowIds.filter((id) => id?.startsWith("workspace-new-tab-terminal-profile:")),
-    ).toEqual([]);
+    expect(renderedRowIds).not.toContain("workspace-new-tab-browser");
+    expect(host.querySelector('[data-testid="workspace-new-tab-search"]')).toBeNull();
+  });
+
+  it("hides the Browser card when the browser is not available", () => {
+    const renderedRowIds = renderPanel(PANE_VALUE, { ...LAUNCHER_VALUE, showBrowser: false });
+
+    expect(renderedRowIds).not.toContain("workspace-new-tab-browser");
+  });
+
+  it("asks for files only when the browser is not available", () => {
+    const searchPlaceholder = () =>
+      host.querySelector('[data-testid="workspace-new-tab-search"]')?.getAttribute("placeholder");
+
+    renderPanel(PANE_VALUE);
+    expect(searchPlaceholder()).toBe("Search files or enter a URL");
+
+    renderPanel(PANE_VALUE, { ...LAUNCHER_VALUE, showBrowser: false });
+    expect(searchPlaceholder()).toBe("Search files");
+  });
+
+  it("answers Side chat with a Coming soon toast and opens nothing", () => {
+    renderPanel(PANE_VALUE);
+
+    const sideChat = host.querySelector<HTMLElement>('[data-testid="workspace-new-tab-side-chat"]');
+    act(() => sideChat?.click());
+
+    expect(toast.show).toHaveBeenCalledWith("Coming soon");
+    expect(launch).not.toHaveBeenCalled();
   });
 });

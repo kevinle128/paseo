@@ -12,9 +12,10 @@ import {
 } from "react-native";
 import type { ParsedDiffFile } from "@getpaseo/protocol/messages";
 import { lineNumberGutterWidth } from "@/components/code-insets";
-import { buildUnifiedDiffLines } from "@/utils/diff-layout";
+import { buildUnifiedDiffLines, unmodifiedLinesBeforeHunk } from "@/utils/diff-layout";
 import { compactHighlightTokens, formatDiffContentText } from "@/utils/diff-rendering";
 import { DocumentFileHeader } from "./document-file-header";
+import { diffDocumentLabels } from "./labels";
 import { horizontalOffsetForPath, retainHorizontalOffsetsForPaths } from "./horizontal-offsets";
 import type { DiffPalette, DiffSurfaceProps } from "./types";
 
@@ -192,8 +193,11 @@ const FileBody = memo(function FileBody({
     [palette.border],
   );
   const rows = useMemo(
-    () => (file.status === "binary" || file.status === "too_large" ? [] : bodyRows(file)),
-    [file],
+    () =>
+      file.status === "binary" || file.status === "too_large"
+        ? []
+        : bodyRows(file, diffDocumentLabels(t).unmodifiedLines),
+    [file, t],
   );
   const gutterWidth = useMemo(
     () => lineNumberGutterWidth(maxLineNumber(file), code.fontSize),
@@ -284,16 +288,30 @@ function UnwrappedFileScroll({
   );
 }
 
-function bodyRows(file: ParsedDiffFile): Array<{ key: string; cell: LineCell }> {
+function bodyRows(
+  file: ParsedDiffFile,
+  unmodifiedLines: (count: number) => string,
+): Array<{ key: string; cell: LineCell }> {
   return buildUnifiedDiffLines(file).map((entry) => ({
     key: entry.key,
     cell: {
       type: entry.line.type,
-      content: entry.line.content,
+      content: hunkHeaderText(file, entry, unmodifiedLines),
       lineNumber: entry.lineNumber,
       tokens: entry.line.tokens,
     },
   }));
+}
+
+// A hunk that skips lines above it reads as a bar saying how many; one at the top keeps its header.
+function hunkHeaderText(
+  file: ParsedDiffFile,
+  entry: ReturnType<typeof buildUnifiedDiffLines>[number],
+  unmodifiedLines: (count: number) => string,
+): string {
+  if (entry.line.type !== "header") return entry.line.content;
+  const skipped = unmodifiedLinesBeforeHunk(file, entry.hunkIndex);
+  return skipped > 0 ? unmodifiedLines(skipped) : entry.line.content;
 }
 
 function maxLineNumber(file: ParsedDiffFile): number {

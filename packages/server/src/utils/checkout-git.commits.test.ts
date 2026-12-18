@@ -323,6 +323,26 @@ describe("listCheckoutCommits", () => {
     ]);
   });
 
+  it("lists the parents of each commit and none for a root commit", async () => {
+    const { repoDir } = initRepoOnMain();
+    git(["checkout", "-b", "feature"], repoDir);
+    commitFile(repoDir, "feature.txt", "feature\n", "Add feature");
+    git(["checkout", "main"], repoDir);
+    commitFile(repoDir, "main.txt", "main\n", "Advance main");
+    git(["merge", "--no-ff", "feature", "-m", "Merge feature"], repoDir);
+
+    const { commits } = await listCheckoutCommits({ cwd: repoDir });
+    const bySubject = new Map(commits.map((entry) => [entry.subject, entry]));
+
+    expect(bySubject.get("initial")?.parents).toEqual([]);
+    expect(bySubject.get("Advance main")?.parents).toEqual([bySubject.get("initial")?.sha]);
+    // First parent first: the whole-commit scope compares a merge against it.
+    expect(bySubject.get("Merge feature")?.parents).toEqual([
+      bySubject.get("Advance main")?.sha,
+      bySubject.get("Add feature")?.sha,
+    ]);
+  });
+
   it("preserves literal rename arrows in commit file paths", async () => {
     const { repoDir } = initRepoOnMain();
     const file = "one => two.txt";

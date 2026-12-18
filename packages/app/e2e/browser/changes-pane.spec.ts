@@ -418,18 +418,18 @@ async function expectAnnouncedTreeAndLoader(page: Page): Promise<void> {
   await expect(page.getByRole("progressbar", { name: "Loading..." }).first()).toBeVisible();
 }
 
-test("Changes opens All changes for a clean checkout", async ({ page }) => {
+test("Changes opens the Branch scope for a clean checkout", async ({ page }) => {
   const workspace = await createWorkspaceWithCommittedDiff();
 
   await openWorkspaceChangesSurface(page, workspace, 90_000);
 
   const panel = page.getByTestId("working-diff-panel").filter({ visible: true });
   const tree = page.getByTestId("changes-tree-panel").filter({ visible: true });
-  await expect(tree.getByTestId("changes-diff-status-trigger")).toContainText("All changes");
+  await expect(tree.getByTestId("changes-diff-status-trigger")).toContainText("Branch");
   await expect(panel.getByTestId("diff-file-0")).toHaveAccessibleName("committed-only.ts, +1, -0");
 });
 
-test("All changes combines committed and pending edits and preserves an unfinished review", async ({
+test("Branch combines committed and pending edits and preserves an unfinished review", async ({
   page,
   context,
 }) => {
@@ -440,7 +440,7 @@ test("All changes combines committed and pending edits and preserves an unfinish
   const tree = page.getByTestId("changes-tree-panel").filter({ visible: true });
   const panel = page.getByTestId("working-diff-panel").filter({ visible: true });
   const mode = tree.getByRole("button", { name: "Diff mode", exact: true });
-  await expect(mode).toContainText("All changes");
+  await expect(mode).toContainText("Branch");
   await expectNetComparisonFiles(page, ["a-tracked.ts", "b-committed.ts"]);
   await expectRenderedAddedLine(page, "committed");
 
@@ -451,7 +451,7 @@ test("All changes combines committed and pending edits and preserves an unfinish
       .fill("Unfinished review stays here");
     await writeFile(path.join(workspace.repoPath, "c-untracked.txt"), "untracked\n");
     await expectNetComparisonFiles(page, ["a-tracked.ts", "b-committed.ts", "c-untracked.txt"]);
-    await expect(mode).toContainText("All changes");
+    await expect(mode).toContainText("Branch");
     await expect(page.getByRole("textbox", { name: "Review comment" })).toHaveValue(
       "Unfinished review stays here",
     );
@@ -468,14 +468,14 @@ test("All changes combines committed and pending edits and preserves an unfinish
     await expect(page.getByTestId("changes-primary-cta")).toContainText("Merge", {
       timeout: 30_000,
     });
-    await expect(mode).toContainText("All changes");
+    await expect(mode).toContainText("Branch");
     await expectNetComparisonFiles(page, ["a-tracked.ts", "b-committed.ts", "c-untracked.txt"]);
     await expectRenderedAddedLine(page, "working");
   });
   await test.step("undoing to the comparison base removes the net change", async () => {
     await writeFile(path.join(workspace.repoPath, "a-tracked.ts"), "base\n");
     await expectNetComparisonFiles(page, ["b-committed.ts", "c-untracked.txt"]);
-    await expect(mode).toContainText("All changes");
+    await expect(mode).toContainText("Branch");
   });
 });
 
@@ -698,16 +698,16 @@ test("Changes keeps a manual comparison when checkout dirtiness changes", async 
 
   const tree = page.getByTestId("changes-tree-panel").filter({ visible: true });
   const mode = tree.getByTestId("changes-diff-status-trigger");
-  await expect(mode).toContainText("All changes");
+  await expect(mode).toContainText("Branch");
 
   await mode.click();
-  await page.getByTestId("changes-diff-mode-committed").click();
-  await expect(mode).toContainText("Committed");
+  await page.getByTestId("changes-diff-mode-branch").click();
+  await expect(mode).toContainText("Branch");
   await expect(tree.getByRole("button", { name: "See uncommitted changes" })).toBeVisible();
 
   execFileSync("git", ["add", "--all"], { cwd: workspace.repoPath });
   execFileSync("git", ["commit", "-m", "Commit working changes"], { cwd: workspace.repoPath });
-  await expect(mode).toContainText("Committed");
+  await expect(mode).toContainText("Branch");
   await expect(tree.getByRole("button", { name: "See uncommitted changes" })).toHaveCount(0, {
     timeout: 30_000,
   });
@@ -716,7 +716,7 @@ test("Changes keeps a manual comparison when checkout dirtiness changes", async 
   await expect(tree.getByRole("button", { name: "See uncommitted changes" })).toBeVisible({
     timeout: 30_000,
   });
-  await expect(mode).toContainText("Committed");
+  await expect(mode).toContainText("Branch");
 
   await selectChangesComparison(page, "Uncommitted");
   execFileSync("git", ["add", "--all"], { cwd: workspace.repoPath });
@@ -740,7 +740,7 @@ test("an empty Changes comparison links to the populated comparison", async ({ p
   const tree = page.getByTestId("changes-tree-panel").filter({ visible: true });
   const mode = tree.getByTestId("changes-diff-status-trigger");
   await mode.click();
-  await page.getByTestId("changes-diff-mode-committed").click();
+  await page.getByTestId("changes-diff-mode-branch").click();
   await expect(panel.getByTestId("diff-file-0")).toHaveAccessibleName("committed-only.ts, +1, -0");
 
   await mode.click();
@@ -751,18 +751,26 @@ test("an empty Changes comparison links to the populated comparison", async ({ p
   const seeCommitted = tree.getByRole("button", { name: "See committed changes" });
   await expect(seeCommitted).toBeVisible();
   await seeCommitted.click();
-  await expect(mode).toContainText("Committed");
+  await expect(mode).toContainText("Branch");
   await expect(panel.getByTestId("diff-file-0")).toHaveAccessibleName("committed-only.ts, +1, -0");
 });
 
-test("legacy diff hosts keep All, Committed and Uncommitted comparisons", async ({ page }) => {
+test("legacy diff hosts keep the Branch and Uncommitted scopes", async ({ page }) => {
   await useLegacyDiffHost(page);
   const workspace = await createWorkspaceWithScrollableComparisons();
   await openWorkspaceChangesSurface(page, workspace);
   await expect(changesTree(page).getByText("committed", { exact: true })).toBeVisible();
   await expect(changesTree(page).getByText("uncommitted", { exact: true })).toBeVisible();
-  await selectChangesComparison(page, "Committed");
-  await expectWorkingComparisonFiles(page, "committed");
+  await changesTree(page).getByTestId("changes-diff-status-trigger").click();
+  for (const id of ["last-turn", "unstaged", "staged", "committed"]) {
+    await expect(page.getByTestId(`changes-diff-mode-${id}`)).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  }
+  await page.keyboard.press("Escape");
+  await selectChangesComparison(page, "Branch");
+  await expectWorkingComparisonFiles(page, "branch");
   await selectChangesComparison(page, "Uncommitted");
   await expectWorkingComparisonFiles(page, "uncommitted");
 });
@@ -778,7 +786,10 @@ async function useLegacyDiffHost(page: Page): Promise<void> {
         envelope?.message?.payload?.status === "server_info" &&
         envelope.message.payload.features
       ) {
+        // A legacy host predates the subscription stream and every scope beyond Branch and Uncommitted.
         delete envelope.message.payload.features.diffSubscription;
+        delete envelope.message.payload.features.diffScopes;
+        delete envelope.message.payload.features.diffLastTurn;
         browserSocket.send(JSON.stringify(envelope));
         return;
       }
@@ -793,8 +804,8 @@ test("Changes comparison controls the working diff and tree selection focuses it
   const workspace = await createWorkspaceWithScrollableComparisons();
   await openWorkspaceChangesSurface(page, workspace);
 
-  await selectChangesComparison(page, "Committed");
-  await expectWorkingComparisonFiles(page, "committed");
+  await selectChangesComparison(page, "Branch");
+  await expectWorkingComparisonFiles(page, "branch");
   await selectChangedFileAndExpectFocused(page, "committed/50-target.ts");
 
   await selectChangesComparison(page, "Uncommitted");
@@ -2765,7 +2776,7 @@ async function openChangesInVisibleExplorer(page: Page): Promise<void> {
 
 async function selectChangesComparison(
   page: Page,
-  comparison: "Committed" | "Uncommitted",
+  comparison: "Branch" | "Uncommitted",
 ): Promise<void> {
   const tree = page.getByTestId("changes-tree-panel").filter({ visible: true });
   await tree.getByTestId("changes-diff-status-trigger").click();
@@ -2773,18 +2784,23 @@ async function selectChangesComparison(
   await expect(tree.getByTestId("changes-diff-status-trigger")).toContainText(comparison);
 }
 
+/** Branch compares the base with the working tree, so it shows committed and pending files. */
 async function expectWorkingComparisonFiles(
   page: Page,
-  comparison: "committed" | "uncommitted",
+  comparison: "branch" | "uncommitted",
 ): Promise<void> {
   const tree = changesTree(page);
   const panel = page.getByTestId("working-diff-panel").filter({ visible: true });
-  const paths = ["00-before.ts", "50-target.ts", "99-after.ts"];
+  const fileNames = ["00-before.ts", "50-target.ts", "99-after.ts"];
+  const directories = comparison === "branch" ? ["committed", "uncommitted"] : ["uncommitted"];
   await expect(tree.locator('[data-testid^="diff-tree-file-"][data-testid$="-name"]')).toHaveText(
-    paths,
+    directories.flatMap(() => fileNames),
   );
-  for (const fileName of paths) {
-    await expect(diffHeaderForPath(panel, `${comparison}/${fileName}`)).toBeAttached();
+  for (const directory of directories) {
+    await expect(tree.getByText(directory, { exact: true })).toBeVisible();
+    for (const fileName of fileNames) {
+      await expect(diffHeaderForPath(panel, `${directory}/${fileName}`)).toBeAttached();
+    }
   }
 }
 

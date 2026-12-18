@@ -4,6 +4,7 @@ import { createRestartRecovery } from "./agent/restart-recovery/index.js";
 import { sendPromptToAgent, unarchiveAgentState } from "./agent/agent-prompt.js";
 import { createChangeRequestWatches } from "./agent/change-request-watches/index.js";
 import { createIdleRuntimeCleanup } from "./agent/idle-runtime-cleanup/index.js";
+import { sweepTurnSnapshots } from "./agent/turn-snapshot.js";
 import {
   createFinishSubscriptions,
   createFinishObservation,
@@ -1097,6 +1098,7 @@ async function assemblePaseoDaemon({
     wsServer?.resolveVoiceCallerContext(agentId)?.enableVoiceTools === true;
   const initialAgentManagerState = providerSnapshotManager.getAgentManagerProviderState();
   const agentManager = new AgentManager({
+    turnSnapshots: true,
     pluginLifecycle: pluginRuntime,
     pluginSessions: pluginRuntime,
     clients: initialAgentManagerState.clients,
@@ -1634,6 +1636,13 @@ async function assemblePaseoDaemon({
     { elapsed: elapsed() },
     `Agent registry loaded (${persistedRecords.length} record${persistedRecords.length === 1 ? "" : "s"}); agents will initialize on demand`,
   );
+  // Refs of agents archived while the daemon was down. Other ids may belong to another daemon.
+  // The archive state is read when each agent is reached, so an agent resumed meanwhile keeps its refs.
+  void sweepTurnSnapshots({
+    cwds: persistedRecords.map((record) => record.cwd),
+    isArchived: async (agentId) => Boolean((await agentStorage.get(agentId))?.archivedAt),
+    logger,
+  });
   logger.info(
     "Voice mode configured for agent-scoped resume flow (no dedicated voice assistant provider)",
   );

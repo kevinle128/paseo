@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resolveKeyboardFocusScope } from "./focus-scope";
+import { isTerminalSurfaceFocused, resolveKeyboardFocusScope } from "./focus-scope";
 
 class FakeNode {
   parentElement: FakeElement | null = null;
@@ -66,6 +66,14 @@ describe("resolveKeyboardFocusScope", () => {
       commandCenterOpen: false,
     });
     expect(scope).toBe("terminal");
+  });
+
+  it("reports whether keyboard focus is inside a terminal surface", () => {
+    globalRef.document = { activeElement: new FakeElement({ selectors: [".xterm"] }) };
+    expect(isTerminalSurfaceFocused()).toBe(true);
+
+    globalRef.document = { activeElement: new FakeElement({ selectors: [] }) };
+    expect(isTerminalSurfaceFocused()).toBe(false);
   });
 
   it("detects editable scope from activeElement fallback", () => {

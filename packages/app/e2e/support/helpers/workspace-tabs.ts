@@ -95,6 +95,15 @@ export async function ensureExplorerSidebar(page: Page): Promise<Locator> {
   // a compact layout draws its closed Explorer for a frame before hiding it.
   if ((await toggle.getAttribute("aria-expanded")) !== "true") {
     await toggle.click();
+    // A closed Side panel that has tabs asks which one to open; reveal the selected one.
+    const openTabsMenu = page.getByTestId("side-panel-open-tabs-menu").filter({ visible: true });
+    await expect(async () => {
+      const expanded = (await toggle.getAttribute("aria-expanded")) === "true";
+      expect(expanded || (await openTabsMenu.count()) > 0).toBe(true);
+    }).toPass({ timeout: 10_000 });
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+      await openTabsMenu.locator('[data-testid^="side-panel-open-tab-"]').first().click();
+    }
   }
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   const explorer = explorerSidebar(page);
@@ -142,6 +151,28 @@ export async function openFilesPanel(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Presses the + button of the Side panel, which opens its New tab launcher, and returns that
+ * launcher. The Main panel can show its own launcher at the same time, so look inside the Side panel.
+ */
+export async function openSidePanelNewTab(page: Page): Promise<Locator> {
+  const explorer = await ensureExplorerSidebar(page);
+  // By testID: a New tab already open in the rail is also a button named "New tab".
+  await explorer.getByTestId("workspace-new-tab-button").first().click();
+  const launcher = explorer
+    .getByTestId("workspace-new-tab-panel")
+    .filter({ visible: true })
+    .first();
+  await expect(launcher).toBeVisible({ timeout: 10_000 });
+  return launcher;
+}
+
+/** Opens the Side panel's New tab launcher and presses one of its cards. */
+export async function launchFromSidePanel(page: Page, name: string | RegExp): Promise<void> {
+  const launcher = await openSidePanelNewTab(page);
+  await launcher.getByRole("button", { name, exact: typeof name === "string" }).click();
+}
+
 export async function openPullRequestPanel(page: Page): Promise<void> {
   const existingTab = visibleTestId(page, "workspace-tab-pull_request").first();
   if ((await existingTab.count()) > 0) {
@@ -149,9 +180,9 @@ export async function openPullRequestPanel(page: Page): Promise<void> {
     await expect(visibleTestId(page, "pr-pane").first()).toBeVisible({ timeout: 15_000 });
     return;
   }
-  const trigger = visibleTestId(page, "workspace-new-tab-button").first();
-  await trigger.click();
-  await visibleTestId(page, "workspace-new-tab-menu-pull-request").first().click();
+  // The launcher has no pull request card: the Changes panel links to it.
+  await launchFromSidePanel(page, "Changes");
+  await visibleTestId(page, "changes-open-pull-request").first().click();
   await expect(visibleTestId(page, "pr-pane").first()).toBeVisible({ timeout: 15_000 });
 }
 
@@ -164,12 +195,12 @@ export async function waitForWorkspaceTabsVisible(page: Page): Promise<void> {
   });
 }
 
-/** Open the pane-local `+` menu and pick Agent. */
+/** Press the Main panel's `+` and pick Agent on the New tab launcher. */
 export async function createAgentTabFromMenu(page: Page): Promise<void> {
   const trigger = visibleTestId(page, "workspace-new-tab-button").first();
   await expect(trigger).toBeVisible({ timeout: 10_000 });
   await trigger.click();
-  const item = visibleTestId(page, "workspace-new-tab-menu-agent").first();
+  const item = visibleTestId(page, "workspace-new-tab-agent").first();
   await expect(item).toBeVisible({ timeout: 10_000 });
   await item.click();
 }

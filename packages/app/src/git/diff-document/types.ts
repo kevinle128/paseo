@@ -30,6 +30,8 @@ export interface WorkingDiffMode {
   focusRequestId?: number;
   onFocusConsumed?: (requestKey: string) => void;
   workspaceFileDragScope?: { serverId: string; workspaceId: string };
+  /** Loads the lines a bar stands for. Absent when the host cannot serve them. */
+  onExpandUnmodified?: (path: string, hunkIndex: number) => void;
   onOpenFile?: (path: string) => void;
   onOpenToSide?: (path: string) => void;
   onAddToChat?: (path: string) => void;
@@ -184,6 +186,13 @@ export interface TextMeasurer {
   measureWidth?(graphemes: readonly string[]): number;
 }
 
+export interface DiffDocumentLabels {
+  binary: string;
+  tooLarge: string;
+  /** The text of the bar that stands for lines the diff leaves out between two hunks. */
+  unmodifiedLines: (count: number) => string;
+}
+
 export interface BuildDiffDocumentModelInput {
   files: readonly ParsedDiffFile[];
   collapsedFilePaths: ReadonlySet<string>;
@@ -194,7 +203,7 @@ export interface BuildDiffDocumentModelInput {
   measureText: TextMeasurer;
   palette: DiffPalette;
   reviewActions?: InlineReviewActions;
-  labels: { binary: string; tooLarge: string };
+  labels: DiffDocumentLabels;
   materializationWindow?: { top: number; height: number };
   /** Also measure the anchored row so relayout can restore its exact fragment. */
   materializationAnchor?: DiffScrollAnchor | null;

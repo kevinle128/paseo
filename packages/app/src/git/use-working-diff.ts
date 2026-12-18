@@ -10,10 +10,18 @@ import {
   useReviewFeedback,
 } from "@/review";
 import { useSessionStore } from "@/stores/session-store";
+import { resolveFocusedChatTarget } from "@/composer/focused-chat-target";
+import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { diffEntryHeaders } from "./diff-snapshot";
 import { useCheckoutDiffQuery } from "@/git/use-diff-query";
+import { useExpandedDiffFiles } from "@/git/use-expanded-diff-files";
 import { useCheckoutStatusQuery } from "@/git/use-status-query";
 import { useWorkingDiffComparison } from "@/git/working-diff-comparison";
+import {
+  resolveWorkingDiffBaseRef,
+  resolveWorkingDiffCompare,
+} from "@/git/working-diff-comparison/state";
 
 interface UseWorkingDiffOptions {
   serverId: string;
@@ -23,6 +31,35 @@ interface UseWorkingDiffOptions {
   enabled: boolean;
   queryScope?: string;
   presentation?: string;
+}
+
+function resolveCheckoutBaseRef(
+  gitStatus: { comparisonBaseRef?: string | null; baseRef?: string | null } | null,
+  modernDiff: boolean,
+): string | undefined {
+  return (modernDiff ? gitStatus?.comparisonBaseRef : gitStatus?.baseRef) ?? undefined;
+}
+
+/** Last Turn follows the agent selected in the focused Main pane. */
+function useLastTurnTarget(input: { serverId: string; workspaceId?: string }) {
+  const { serverId, workspaceId } = input;
+  const workspaceKey = workspaceId
+    ? buildWorkspaceTabPersistenceKey({ serverId, workspaceId })
+    : null;
+  const layout = useWorkspaceLayoutStore((state) =>
+    workspaceKey ? state.layoutByWorkspace[workspaceKey] : undefined,
+  );
+  const agentId = useMemo(
+    () => resolveFocusedChatTarget({ serverId, layout })?.agentId,
+    [layout, serverId],
+  );
+  const agent = useSessionStore((state) =>
+    agentId ? state.sessions[serverId]?.agents?.get(agentId) : undefined,
+  );
+  return {
+    target: agentId ? { agentId, running: agent?.status === "running" } : undefined,
+    agentTitle: agent?.title ?? null,
+  };
 }
 
 export function useWorkingDiff({
@@ -50,18 +87,37 @@ export function useWorkingDiff({
     (state) => state.sessions[serverId]?.serverInfo?.features?.diffSubscription === true,
   );
   // COMPAT(diffSubscription): added in v0.15.0, remove after 2027-05-06.
-  const baseRef = (modernDiff ? gitStatus?.comparisonBaseRef : gitStatus?.baseRef) ?? undefined;
+  const checkoutBaseRef = resolveCheckoutBaseRef(gitStatus, modernDiff);
+  const defaultBaseRef = gitStatus?.defaultBaseRef;
   const currentBranchName =
     gitStatus?.currentBranch && gitStatus.currentBranch !== "HEAD" ? gitStatus.currentBranch : null;
 
-  const { comparison: diffMode, selectComparison } = useWorkingDiffComparison({
-    serverId,
-    workspaceId,
-    cwd,
+  const { scope, pickedBaseRef, commit, selectScope, selectBase, selectCommit } =
+    useWorkingDiffComparison({ serverId, workspaceId, cwd });
+  // COMPAT(diffLastTurn): added in v0.21.0, remove after 2027-06-18.
+  const diffLastTurnSupported = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.diffLastTurn === true,
+  );
+  // COMPAT(diffScopes): added in v0.21.0, remove after 2027-06-18 once host floor includes diff scopes.
+  const diffScopesSupported = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.diffScopes === true,
+  );
+  const lastTurn = useLastTurnTarget({ serverId, workspaceId });
+  const { mode: diffMode, baseRef: compareRef } = resolveWorkingDiffCompare({
+    scope,
+    pickedBaseRef,
+    defaultBaseRef,
+    checkoutBaseRef,
+    commit,
+    lastTurn: lastTurn.target,
   });
-  const selectUncommitted = useCallback(() => selectComparison("uncommitted"), [selectComparison]);
-  const selectAll = useCallback(() => selectComparison("all"), [selectComparison]);
-  const selectBase = useCallback(() => selectComparison("base"), [selectComparison]);
+  // The branch the compare picker shows. A Committed scope compares a commit instead.
+  const baseRef = resolveWorkingDiffBaseRef({ pickedBaseRef, defaultBaseRef, checkoutBaseRef });
+  const selectLastTurn = useCallback(() => selectScope("lastTurn"), [selectScope]);
+  const selectUncommitted = useCallback(() => selectScope("uncommitted"), [selectScope]);
+  const selectUnstaged = useCallback(() => selectScope("unstaged"), [selectScope]);
+  const selectStaged = useCallback(() => selectScope("staged"), [selectScope]);
+  const selectBranch = useCallback(() => selectScope("branch"), [selectScope]);
 
   const {
     files,
@@ -73,7 +129,7 @@ export function useWorkingDiff({
     serverId,
     cwd,
     mode: diffMode,
-    baseRef,
+    baseRef: compareRef,
     ignoreWhitespace,
     enabled: enabled && isGit,
     queryScope,
@@ -86,18 +142,27 @@ export function useWorkingDiff({
         workspaceId,
         cwd,
         mode: diffMode,
-        baseRef,
+        baseRef: compareRef,
         ignoreWhitespace,
       }),
-    [baseRef, cwd, diffMode, ignoreWhitespace, serverId, workspaceId],
+    [compareRef, cwd, diffMode, ignoreWhitespace, serverId, workspaceId],
   );
   const reviewActions = useInlineReviewController({ reviewDraftKey, presentation });
-  const reviewAttachment = useReviewAttachmentSnapshot({
-    key: reviewDraftKey,
-    diffFiles: files,
+  // The document renders expanded context, so review targets on revealed lines must resolve too.
+  const { files: documentFiles, onExpandUnmodified } = useExpandedDiffFiles({
+    serverId,
     cwd,
     mode: diffMode,
-    baseRef,
+    baseRef: compareRef,
+    files,
+    enabled: diffScopesSupported,
+  });
+  const reviewAttachment = useReviewAttachmentSnapshot({
+    key: reviewDraftKey,
+    diffFiles: documentFiles,
+    cwd,
+    mode: diffMode,
+    baseRef: compareRef,
   });
 
   const reviewFeedback = useReviewFeedback({
@@ -113,13 +178,26 @@ export function useWorkingDiff({
     isGit,
     notGit,
     statusErrorMessage,
+    scope,
     baseRef,
+    checkoutBaseRef,
+    defaultBaseRef: defaultBaseRef ?? checkoutBaseRef,
     currentBranchName,
     diffMode,
+    compareRef,
+    diffScopesSupported,
+    diffLastTurnSupported,
+    lastTurnAgentTitle: lastTurn.agentTitle,
+    selectLastTurn,
     selectUncommitted,
+    selectUnstaged,
+    selectStaged,
+    selectCommit,
+    selectBranch,
     selectBase,
-    selectAll,
     files,
+    documentFiles,
+    onExpandUnmodified,
     treeFiles,
     diffPayloadError,
     diffTooLarge,

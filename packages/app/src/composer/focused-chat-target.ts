@@ -9,6 +9,8 @@ import {
 export interface FocusedChatTarget {
   tabId: string;
   draftKey: string;
+  /** Set when the focused chat is an agent rather than an unsent draft. */
+  agentId?: string;
 }
 
 function resolveChatTab(
@@ -19,6 +21,7 @@ function resolveChatTab(
     return {
       tabId: tab.tabId,
       draftKey: buildDraftStoreKey({ serverId, agentId: tab.target.agentId }),
+      agentId: tab.target.agentId,
     };
   }
   if (tab?.target.kind === "draft") {

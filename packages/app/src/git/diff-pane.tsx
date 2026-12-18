@@ -21,6 +21,7 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import AlignJustify from "lucide-react-native/icons/text-align-justify";
 import ArrowRight from "lucide-react-native/icons/arrow-right";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
 import Columns2 from "lucide-react-native/icons/columns-2";
 import ExternalLink from "lucide-react-native/icons/external-link";
 import ListChevronsDownUp from "lucide-react-native/icons/list-chevrons-down-up";
@@ -48,9 +49,12 @@ import { useChangesPreferences } from "@/hooks/use-changes-preferences";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuHint,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  type MenuPageDefinition,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { GitActionsSplitButton } from "@/git/actions-split-button";
@@ -58,6 +62,13 @@ import type { GitActions } from "@/git/policy";
 import { BranchSwitcher } from "@/components/branch-switcher";
 import { useGitActions } from "@/git/use-actions";
 import { WorkspaceBaseBranchPicker } from "@/git/workspace-base-branch-picker";
+import { CompareBranchPicker } from "@/git/compare-branch-picker";
+import { DiffScopeCommitsPage } from "@/git/diff-scope-commits-page";
+import type {
+  WorkingDiffComparison,
+  WorkingDiffCommit,
+  WorkingDiffScope,
+} from "@/git/working-diff-comparison/state";
 import { GIT_ACTION_ICONS } from "@/git/action-icons";
 import { buildForgeSignInCommand, getForgePresentation, type Forge } from "@/git/forge";
 import { parseGitRemoteLocation } from "@getpaseo/protocol/git-remote";
@@ -128,7 +139,7 @@ function useDiscardChangesAction({
 }: {
   serverId: string;
   cwd: string;
-  diffMode: "uncommitted" | "base" | "all";
+  diffMode: WorkingDiffComparison;
 }): ((path: string, oldPath?: string) => void) | undefined {
   const { t } = useTranslation();
   const toast = useToast();
@@ -205,6 +216,7 @@ const ThemedListChevronsUpDown = withUnistyles(ListChevronsUpDown);
 const ThemedMaximize = withUnistyles(Maximize);
 const noopStateChange = () => {};
 const ThemedChevronDown = withUnistyles(ChevronDown);
+const ThemedChevronRight = withUnistyles(ChevronRight);
 const ThemedMoreHorizontal = withUnistyles(MoreHorizontal);
 const ThemedExternalLink = withUnistyles(ExternalLink);
 const DIFF_OPTIONS_WHITESPACE_ICON = (
@@ -221,6 +233,9 @@ const DIFF_OPTIONS_COLLAPSE_ICON = (
 );
 const DIFF_OPTIONS_EXPAND_ICON = (
   <ThemedListChevronsUpDown size={14} uniProps={foregroundMutedIconColorMapping} />
+);
+const SCOPE_SUBMENU_ICON = (
+  <ThemedChevronRight size={13} uniProps={foregroundMutedIconColorMapping} />
 );
 const DIFF_OPTIONS_CHANGES_TAB_ICON = (
   <ThemedMaximize size={14} uniProps={foregroundMutedIconColorMapping} />
@@ -276,27 +291,78 @@ export function DiffLayoutToggle({
   );
 }
 
-interface DiffModeMenuProps {
-  diffMode: "uncommitted" | "base" | "all";
-  committedDescription?: string;
+interface DiffScopeMenuProps {
+  scope: WorkingDiffScope;
+  branchDescription?: string;
   testIDPrefix?: string;
+  /** The host advertises `diffScopes`. Without it the scopes it adds stay dimmed. */
+  diffScopesSupported: boolean;
+  /** The host advertises `diffLastTurn`. Without it Last Turn stays dimmed. */
+  diffLastTurnSupported: boolean;
+  /** The agent whose latest turn Last Turn shows, named under the menu item. */
+  lastTurnAgentTitle: string | null;
+  serverId: string;
+  cwd: string;
+  selectedCommitSha: string | null;
+  onSelectLastTurn: () => void;
   onSelectUncommitted: () => void;
-  onSelectBase: () => void;
-  onSelectAll: () => void;
+  onSelectUnstaged: () => void;
+  onSelectStaged: () => void;
+  onSelectCommit: (commit: WorkingDiffCommit) => void;
+  onSelectBranch: () => void;
 }
 
-export function DiffModeMenu({
-  diffMode,
-  committedDescription,
+const COMMITTED_PAGE = "committed";
+
+// Scopes the daemon cannot serve yet stay in the menu, dimmed, so the whole set is visible.
+export function DiffScopeMenu({
+  scope,
+  branchDescription,
   testIDPrefix = "changes-diff",
+  diffScopesSupported,
+  diffLastTurnSupported,
+  lastTurnAgentTitle,
+  serverId,
+  cwd,
+  selectedCommitSha,
+  onSelectLastTurn,
   onSelectUncommitted,
-  onSelectBase,
-  onSelectAll,
-}: DiffModeMenuProps) {
+  onSelectUnstaged,
+  onSelectStaged,
+  onSelectCommit,
+  onSelectBranch,
+}: DiffScopeMenuProps) {
   const { t } = useTranslation();
-  const uncommittedLabel = t("workspace.git.diff.uncommitted");
-  const committedLabel = t("workspace.git.diff.committed");
-  const allLabel = t("workspace.git.diff.all");
+  const labels: Record<WorkingDiffScope, string> = {
+    lastTurn: t("workspace.git.diff.lastTurn"),
+    uncommitted: t("workspace.git.diff.uncommitted"),
+    unstaged: t("workspace.git.diff.unstaged"),
+    staged: t("workspace.git.diff.staged"),
+    commit: t("workspace.git.diff.committed"),
+    branch: t("workspace.git.diff.branch"),
+  };
+  const currentLabel = labels[scope];
+  const pages = useMemo<MenuPageDefinition[] | undefined>(
+    () =>
+      diffScopesSupported
+        ? [
+            {
+              id: COMMITTED_PAGE,
+              title: t("workspace.git.diff.committed"),
+              content: (
+                <DiffScopeCommitsPage
+                  serverId={serverId}
+                  cwd={cwd}
+                  selectedSha={selectedCommitSha}
+                  testIDPrefix={testIDPrefix}
+                  onSelectCommit={onSelectCommit}
+                />
+              ),
+            },
+          ]
+        : undefined,
+    [cwd, diffScopesSupported, onSelectCommit, selectedCommitSha, serverId, t, testIDPrefix],
+  );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -310,7 +376,7 @@ export function DiffModeMenu({
           return (
             <>
               <Text style={toolbarLabelTriggerTextStyle(highlighted)} numberOfLines={1}>
-                {{ all: allLabel, uncommitted: uncommittedLabel, base: committedLabel }[diffMode]}
+                {currentLabel}
               </Text>
               <ToolbarLabelTriggerIcon>
                 <ThemedChevronDown size={12} uniProps={extraMutedIconColorMapping} />
@@ -319,31 +385,71 @@ export function DiffModeMenu({
           );
         }}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" width={260} testID={`${testIDPrefix}-status-menu`}>
+      <DropdownMenuContent
+        align="start"
+        width={260}
+        testID={`${testIDPrefix}-status-menu`}
+        sheetTitle={t("workspace.git.diff.diffMode")}
+        pages={pages}
+      >
         <DropdownMenuItem
-          testID={`${testIDPrefix}-mode-all`}
-          selected={diffMode === "all"}
-          onSelect={onSelectAll}
+          testID={`${testIDPrefix}-mode-last-turn`}
+          disabled={!diffLastTurnSupported}
+          selected={scope === "lastTurn"}
+          description={lastTurnAgentTitle ?? undefined}
+          onSelect={onSelectLastTurn}
         >
-          {allLabel}
+          {labels.lastTurn}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           testID={`${testIDPrefix}-mode-uncommitted`}
-          selected={diffMode === "uncommitted"}
+          selected={scope === "uncommitted"}
           onSelect={onSelectUncommitted}
         >
-          {uncommittedLabel}
+          {labels.uncommitted}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          testID={`${testIDPrefix}-mode-unstaged`}
+          disabled={!diffScopesSupported}
+          selected={scope === "unstaged"}
+          onSelect={onSelectUnstaged}
+        >
+          {labels.unstaged}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          testID={`${testIDPrefix}-mode-staged`}
+          disabled={!diffScopesSupported}
+          selected={scope === "staged"}
+          onSelect={onSelectStaged}
+        >
+          {labels.staged}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
+        {diffScopesSupported ? (
+          <DropdownMenuSubTrigger id={COMMITTED_PAGE} testID={`${testIDPrefix}-mode-committed`}>
+            {labels.commit}
+          </DropdownMenuSubTrigger>
+        ) : (
+          <DropdownMenuItem
+            testID={`${testIDPrefix}-mode-committed`}
+            disabled
+            trailing={SCOPE_SUBMENU_ICON}
+          >
+            {labels.commit}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
-          testID={`${testIDPrefix}-mode-committed`}
-          selected={diffMode === "base"}
-          description={committedDescription}
-          onSelect={onSelectBase}
+          testID={`${testIDPrefix}-mode-branch`}
+          selected={scope === "branch"}
+          description={branchDescription}
+          onSelect={onSelectBranch}
         >
-          {committedLabel}
+          {labels.branch}
         </DropdownMenuItem>
+        {diffScopesSupported && diffLastTurnSupported ? null : (
+          <DropdownMenuHint>{t("workspace.git.diff.scopeUpdateHost")}</DropdownMenuHint>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -478,13 +584,28 @@ interface ChangesRepositoryToolbarModel {
 }
 
 interface ChangesComparisonToolbarModel {
-  committedDescription?: string;
-  diffMode: "uncommitted" | "base" | "all";
+  branchDescription?: string;
+  scope: WorkingDiffScope;
+  compare: {
+    serverId: string;
+    cwd: string;
+    baseRef: string | null;
+    defaultBaseRef: string | null;
+    hasRemote: boolean;
+    onSelectBase: (baseRef: string) => void;
+  };
   mode: ChangesToolbarMode;
   selectedDiffStat: { additions: number; deletions: number } | null;
-  onSelectBase: () => void;
-  onSelectAll: () => void;
+  diffScopesSupported: boolean;
+  diffLastTurnSupported: boolean;
+  lastTurnAgentTitle: string | null;
+  selectedCommitSha: string | null;
+  onSelectBranch: () => void;
+  onSelectCommit: (commit: WorkingDiffCommit) => void;
+  onSelectLastTurn: () => void;
+  onSelectStaged: () => void;
   onSelectUncommitted: () => void;
+  onSelectUnstaged: () => void;
 }
 
 interface ChangesHeaderProps {
@@ -496,19 +617,30 @@ interface ChangesHeaderProps {
 
 interface BuildChangesHeaderModelInput {
   baseRef: string | null;
+  /** The base the workspace is configured with, which the workspace base picker edits. */
+  workspaceBaseRef: string | null;
   hasRemote: boolean;
   isWorktree: boolean;
   branchName: string | null;
-  committedDescription?: string;
+  branchDescription?: string;
   compact: boolean;
   cwd: string;
-  diffMode: "uncommitted" | "base" | "all";
+  defaultBaseRef: string | null;
+  scope: WorkingDiffScope;
   gitActions: GitActions;
   mode: ChangesToolbarMode;
   onOpenPullRequest: () => void;
-  onSelectBase: () => void;
-  onSelectAll: () => void;
+  onSelectBase: (baseRef: string) => void;
+  diffScopesSupported: boolean;
+  diffLastTurnSupported: boolean;
+  lastTurnAgentTitle: string | null;
+  selectedCommitSha: string | null;
+  onSelectBranch: () => void;
+  onSelectCommit: (commit: WorkingDiffCommit) => void;
+  onSelectLastTurn: () => void;
+  onSelectStaged: () => void;
   onSelectUncommitted: () => void;
+  onSelectUnstaged: () => void;
   pullRequest: PrHint | null;
   selectedDiffStat: { additions: number; deletions: number } | null;
   serverId: string;
@@ -521,7 +653,7 @@ function buildChangesHeaderModel(input: BuildChangesHeaderModelInput): {
 } {
   return {
     repository: {
-      baseRef: input.baseRef,
+      baseRef: input.workspaceBaseRef,
       hasRemote: input.hasRemote,
       isWorktree: input.isWorktree,
       branchName: input.branchName,
@@ -534,13 +666,28 @@ function buildChangesHeaderModel(input: BuildChangesHeaderModelInput): {
       workspaceId: input.workspaceId,
     },
     comparison: {
-      committedDescription: input.committedDescription,
-      diffMode: input.diffMode,
+      branchDescription: input.branchDescription,
+      scope: input.scope,
+      compare: {
+        serverId: input.serverId,
+        cwd: input.cwd,
+        baseRef: input.baseRef,
+        defaultBaseRef: input.defaultBaseRef,
+        hasRemote: input.hasRemote,
+        onSelectBase: input.onSelectBase,
+      },
       mode: input.mode,
       selectedDiffStat: input.selectedDiffStat,
-      onSelectBase: input.onSelectBase,
-      onSelectAll: input.onSelectAll,
+      diffScopesSupported: input.diffScopesSupported,
+      diffLastTurnSupported: input.diffLastTurnSupported,
+      lastTurnAgentTitle: input.lastTurnAgentTitle,
+      selectedCommitSha: input.selectedCommitSha,
+      onSelectBranch: input.onSelectBranch,
+      onSelectCommit: input.onSelectCommit,
+      onSelectLastTurn: input.onSelectLastTurn,
+      onSelectStaged: input.onSelectStaged,
       onSelectUncommitted: input.onSelectUncommitted,
+      onSelectUnstaged: input.onSelectUnstaged,
     },
   };
 }
@@ -767,12 +914,21 @@ function ChangesComparisonToolbar({
       trailing="glyph"
     >
       <ChangesToolbarLeading>
-        <DiffModeMenu
-          diffMode={model.diffMode}
-          committedDescription={model.committedDescription}
+        <DiffScopeMenu
+          scope={model.scope}
+          branchDescription={model.branchDescription}
+          diffScopesSupported={model.diffScopesSupported}
+          diffLastTurnSupported={model.diffLastTurnSupported}
+          lastTurnAgentTitle={model.lastTurnAgentTitle}
+          serverId={model.compare.serverId}
+          cwd={model.compare.cwd}
+          selectedCommitSha={model.selectedCommitSha}
+          onSelectLastTurn={model.onSelectLastTurn}
           onSelectUncommitted={model.onSelectUncommitted}
-          onSelectBase={model.onSelectBase}
-          onSelectAll={model.onSelectAll}
+          onSelectUnstaged={model.onSelectUnstaged}
+          onSelectStaged={model.onSelectStaged}
+          onSelectCommit={model.onSelectCommit}
+          onSelectBranch={model.onSelectBranch}
         />
         {model.selectedDiffStat ? (
           <DiffStat
@@ -781,6 +937,15 @@ function ChangesComparisonToolbar({
             testID="changes-selected-diff-stat"
           />
         ) : null}
+        <CompareBranchPicker
+          serverId={model.compare.serverId}
+          cwd={model.compare.cwd}
+          baseRef={model.compare.baseRef}
+          defaultBaseRef={model.compare.defaultBaseRef ?? undefined}
+          hasRemote={model.compare.hasRemote}
+          branchScopeActive={model.scope === "branch"}
+          onSelect={model.compare.onSelectBase}
+        />
       </ChangesToolbarLeading>
       <ChangesToolbarTrailing>
         <ChangesToolbarActions mode={model.mode} compact={compact} />
@@ -806,6 +971,9 @@ function ChangesToolbarActions({ mode, compact }: { mode: ChangesToolbarMode; co
       </>
     );
   }
+  if (!compact) {
+    return <ChangesCombinedToolbar mode={mode} />;
+  }
   return (
     <>
       {mode.treeToggle ? (
@@ -821,6 +989,116 @@ function ChangesToolbarActions({ mode, compact }: { mode: ChangesToolbarMode; co
   );
 }
 
+type ChangesCombinedMode = Extract<ChangesToolbarMode, { kind: "combined" }>;
+
+// Wide Changes toolbar: more, collapse all, refresh, wrap lines, split or unified, file tree.
+function ChangesCombinedToolbar({ mode }: { mode: ChangesCombinedMode }) {
+  const { options } = mode;
+  return (
+    <>
+      <ChangesOptionsMenu mode={mode} compact={false} />
+      {options.collapse ? (
+        <ChangesCollapseButton collapse={options.collapse} compact={false} />
+      ) : null}
+      {mode.refresh ? <ChangesRefreshButton refresh={mode.refresh} compact={false} /> : null}
+      <ChangesWrapButton options={options} compact={false} />
+      {options.layout ? <ChangesLayoutButton layout={options.layout} compact={false} /> : null}
+      {mode.treeToggle ? (
+        <TreeRailToggle
+          visible={mode.treeToggle.visible}
+          testID="changes-toggle-tree"
+          onToggle={mode.treeToggle.onToggle}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function ChangesCollapseButton({
+  collapse,
+  compact,
+}: {
+  collapse: NonNullable<ChangesToolbarDiffOptions["collapse"]>;
+  compact: boolean;
+}) {
+  const { t } = useTranslation();
+  const iconSize = paneContentToolbarIconSize(compact);
+  return (
+    <ToolbarButton
+      compact={compact}
+      label={t(
+        collapse.allFilesCollapsed
+          ? "workspace.git.diff.expandAllFiles"
+          : "workspace.git.diff.collapseAllFiles",
+      )}
+      testID="changes-toggle-collapse-all"
+      onPress={collapse.allFilesCollapsed ? collapse.onExpandAll : collapse.onCollapseAll}
+    >
+      {collapse.allFilesCollapsed ? (
+        <ThemedListChevronsUpDown size={iconSize} uniProps={extraMutedIconColorMapping} />
+      ) : (
+        <ThemedListChevronsDownUp size={iconSize} uniProps={extraMutedIconColorMapping} />
+      )}
+    </ToolbarButton>
+  );
+}
+
+function ChangesLayoutButton({
+  layout,
+  compact,
+}: {
+  layout: NonNullable<ChangesToolbarDiffOptions["layout"]>;
+  compact: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ToolbarButton
+      compact={compact}
+      label={
+        layout.value === "split"
+          ? t("workspace.git.diff.switchToUnified")
+          : t("workspace.git.diff.switchToSplit")
+      }
+      selected={layout.value === "split"}
+      testID="changes-toggle-layout"
+      onPress={layout.onToggle}
+    >
+      <ThemedColumns2
+        size={paneContentToolbarIconSize(compact)}
+        uniProps={extraMutedIconColorMapping}
+      />
+    </ToolbarButton>
+  );
+}
+
+function ChangesWrapButton({
+  options,
+  compact,
+}: {
+  options: ChangesToolbarDiffOptions;
+  compact: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ToolbarButton
+      compact={compact}
+      label={
+        options.wrapLines
+          ? t("workspace.git.diff.scrollLongLines")
+          : t("workspace.git.diff.wrapLongLines")
+      }
+      selected={options.wrapLines}
+      testID="changes-toggle-wrap-lines"
+      onPress={options.onToggleWrapLines}
+    >
+      <ThemedWrapText
+        size={paneContentToolbarIconSize(compact)}
+        uniProps={extraMutedIconColorMapping}
+      />
+    </ToolbarButton>
+  );
+}
+
 function ChangesDiffToolbar({
   options,
   compact,
@@ -830,52 +1108,15 @@ function ChangesDiffToolbar({
 }) {
   const { t } = useTranslation();
   const iconSize = paneContentToolbarIconSize(compact);
-  const collapseLabel = t(
-    options.collapse?.allFilesCollapsed
-      ? "workspace.git.diff.expandAllFiles"
-      : "workspace.git.diff.collapseAllFiles",
-  );
   const whitespaceLabel = options.hideWhitespace
     ? t("workspace.git.diff.showWhitespace")
     : t("workspace.git.diff.hideWhitespace");
-  const wrapLinesLabel = options.wrapLines
-    ? t("workspace.git.diff.scrollLongLines")
-    : t("workspace.git.diff.wrapLongLines");
-  const layoutLabel =
-    options.layout?.value === "split"
-      ? t("workspace.git.diff.switchToUnified")
-      : t("workspace.git.diff.switchToSplit");
   return (
     <>
       {options.collapse ? (
-        <ToolbarButton
-          compact={compact}
-          label={collapseLabel}
-          testID="changes-toggle-collapse-all"
-          onPress={
-            options.collapse.allFilesCollapsed
-              ? options.collapse.onExpandAll
-              : options.collapse.onCollapseAll
-          }
-        >
-          {options.collapse.allFilesCollapsed ? (
-            <ThemedListChevronsUpDown size={iconSize} uniProps={extraMutedIconColorMapping} />
-          ) : (
-            <ThemedListChevronsDownUp size={iconSize} uniProps={extraMutedIconColorMapping} />
-          )}
-        </ToolbarButton>
+        <ChangesCollapseButton collapse={options.collapse} compact={compact} />
       ) : null}
-      {options.layout ? (
-        <ToolbarButton
-          compact={compact}
-          label={layoutLabel}
-          selected={options.layout.value === "split"}
-          testID="changes-toggle-layout"
-          onPress={options.layout.onToggle}
-        >
-          <ThemedColumns2 size={iconSize} uniProps={extraMutedIconColorMapping} />
-        </ToolbarButton>
-      ) : null}
+      {options.layout ? <ChangesLayoutButton layout={options.layout} compact={compact} /> : null}
       <ToolbarButton
         compact={compact}
         label={whitespaceLabel}
@@ -885,15 +1126,7 @@ function ChangesDiffToolbar({
       >
         <ThemedPilcrow size={iconSize} uniProps={extraMutedIconColorMapping} />
       </ToolbarButton>
-      <ToolbarButton
-        compact={compact}
-        label={wrapLinesLabel}
-        selected={options.wrapLines}
-        testID="changes-toggle-wrap-lines"
-        onPress={options.onToggleWrapLines}
-      >
-        <ThemedWrapText size={iconSize} uniProps={extraMutedIconColorMapping} />
-      </ToolbarButton>
+      <ChangesWrapButton options={options} compact={compact} />
     </>
   );
 }
@@ -942,7 +1175,11 @@ function ChangesOptionsMenu({ mode, compact }: { mode: ChangesOptionsMenuMode; c
       <ChangesTreeOptions onOpenDiff={mode.onOpenDiff} inlineDiff={mode.inlineDiff} />
     ) : (
       <>
-        <ChangesDiffOptions options={mode.options} />
+        {compact ? (
+          <ChangesDiffOptions options={mode.options} />
+        ) : (
+          <ChangesWhitespaceOption options={mode.options} />
+        )}
         {mode.inlineDiff ? (
           <>
             <DropdownMenuSeparator />
@@ -1012,6 +1249,22 @@ function ChangesInlineDiffOption({ toggle }: { toggle: ChangesToolbarInlineDiffT
   );
 }
 
+function ChangesWhitespaceOption({ options }: { options: ChangesToolbarDiffOptions }) {
+  const { t } = useTranslation();
+  return (
+    <DropdownMenuItem
+      leading={DIFF_OPTIONS_WHITESPACE_ICON}
+      selected={options.hideWhitespace}
+      testID="changes-toggle-whitespace"
+      onSelect={options.onToggleHideWhitespace}
+    >
+      {options.hideWhitespace
+        ? t("workspace.git.diff.showWhitespace")
+        : t("workspace.git.diff.hideWhitespace")}
+    </DropdownMenuItem>
+  );
+}
+
 function ChangesDiffOptions({ options }: { options: ChangesToolbarDiffOptions }) {
   const { t } = useTranslation();
   const collapseLabel = t(
@@ -1019,9 +1272,6 @@ function ChangesDiffOptions({ options }: { options: ChangesToolbarDiffOptions })
       ? "workspace.git.diff.expandAllFiles"
       : "workspace.git.diff.collapseAllFiles",
   );
-  const whitespaceLabel = options.hideWhitespace
-    ? t("workspace.git.diff.showWhitespace")
-    : t("workspace.git.diff.hideWhitespace");
   const wrapLinesLabel = options.wrapLines
     ? t("workspace.git.diff.scrollLongLines")
     : t("workspace.git.diff.wrapLongLines");
@@ -1058,14 +1308,7 @@ function ChangesDiffOptions({ options }: { options: ChangesToolbarDiffOptions })
           {t("workspace.git.diff.split")}
         </DropdownMenuItem>
       ) : null}
-      <DropdownMenuItem
-        leading={DIFF_OPTIONS_WHITESPACE_ICON}
-        selected={options.hideWhitespace}
-        testID="changes-toggle-whitespace"
-        onSelect={options.onToggleHideWhitespace}
-      >
-        {whitespaceLabel}
-      </DropdownMenuItem>
+      <ChangesWhitespaceOption options={options} />
       <DropdownMenuItem
         leading={DIFF_OPTIONS_WRAP_ICON}
         selected={options.wrapLines}
@@ -1189,7 +1432,7 @@ function computeBaseRefLabel(baseRef: string | undefined, fallbackLabel: string)
   return trimmed.startsWith("origin/") ? trimmed.slice("origin/".length) : trimmed;
 }
 
-function computeCommittedDiffDescription(
+function computeBranchDiffDescription(
   branchLabel: string,
   baseRefLabel: string,
 ): string | undefined {
@@ -1206,12 +1449,12 @@ interface ChangesEmptyAction {
 
 function computeChangesEmptyAction(input: {
   hideWhitespace: boolean;
-  diffMode: "uncommitted" | "base" | "all";
+  diffMode: WorkingDiffComparison;
   status: CheckoutStatusPayload | null;
   seeUncommittedLabel: string;
   seeCommittedLabel: string;
   selectUncommitted: () => void;
-  selectBase: () => void;
+  selectBranch: () => void;
 }): ChangesEmptyAction | null {
   if (input.hideWhitespace || !input.status?.isGit) {
     return null;
@@ -1220,9 +1463,24 @@ function computeChangesEmptyAction(input: {
     return { label: input.seeUncommittedLabel, onPress: input.selectUncommitted };
   }
   if (input.diffMode === "uncommitted" && (input.status.aheadBehind?.ahead ?? 0) > 0) {
-    return { label: input.seeCommittedLabel, onPress: input.selectBase };
+    return { label: input.seeCommittedLabel, onPress: input.selectBranch };
   }
   return null;
+}
+
+// A Last Turn compare without an agent or without its snapshot refs has no turn to show. Other
+// errors, such as a host that needs an update, keep their own message.
+function computeDiffErrorMessage(input: {
+  scope: WorkingDiffScope;
+  diffPayloadError: { code?: string; message?: string } | null | undefined;
+  t: (key: string) => string;
+}): string | null {
+  if (!input.diffPayloadError) return null;
+  const { code } = input.diffPayloadError;
+  if (input.scope === "lastTurn" && (code === "REF_NOT_FOUND" || code === "INVALID_COMPARE")) {
+    return input.t("workspace.git.diff.noTurnSnapshot");
+  }
+  return input.diffPayloadError.message ?? null;
 }
 
 function computePrErrorMessage(
@@ -1345,6 +1603,7 @@ function ChangesTreeRail({
     <TreeRail testID="changes-tree-rail" width={treeWidth ?? 220} onWidthChange={onTreeWidthChange}>
       {children}
       <ChangedFilesTree
+        showFilter
         files={files}
         mode={mode}
         onSelectFile={onSelectFile}
@@ -1627,13 +1886,26 @@ export function ChangesSurface({
     isGit,
     notGit,
     statusErrorMessage,
+    scope,
     baseRef,
+    checkoutBaseRef,
+    defaultBaseRef,
     currentBranchName,
     diffMode,
+    compareRef,
+    diffScopesSupported,
+    diffLastTurnSupported,
+    lastTurnAgentTitle,
+    selectLastTurn: handleSelectLastTurn,
     selectUncommitted: handleSelectUncommitted,
+    selectUnstaged: handleSelectUnstaged,
+    selectStaged: handleSelectStaged,
+    selectCommit: handleSelectCommit,
+    selectBranch: handleSelectBranch,
     selectBase: handleSelectBase,
-    selectAll: handleSelectAll,
     files,
+    documentFiles,
+    onExpandUnmodified,
     treeFiles,
     diffPayloadError,
     diffTooLarge,
@@ -1729,12 +2001,13 @@ export function ChangesSurface({
     onSelectDiffFile,
   });
   const diffScrollStateRef = useDiffScrollStateRef(
-    `${serverId}:${cwd}:${diffMode}:${baseRef ?? ""}:${preferences.hideWhitespace}`,
+    `${serverId}:${cwd}:${diffMode}:${compareRef ?? ""}:${preferences.hideWhitespace}`,
   );
   const workingMode = useMemo(
     () => ({
       kind: "working" as const,
       reviewActions,
+      onExpandUnmodified,
       focusPath: pendingFocusRequest?.path,
       focusRequestId: pendingFocusRequest?.revision,
       onFocusConsumed,
@@ -1752,6 +2025,7 @@ export function ChangesSurface({
     }),
     [
       reviewActions,
+      onExpandUnmodified,
       pendingFocusRequest?.path,
       pendingFocusRequest?.revision,
       onFocusConsumed,
@@ -1790,7 +2064,7 @@ export function ChangesSurface({
     () => updateCollapsedFilePaths([]),
     [updateCollapsedFilePaths],
   );
-  const diffErrorMessage = diffPayloadError?.message ?? null;
+  const diffErrorMessage = computeDiffErrorMessage({ scope, diffPayloadError, t });
   const prErrorMessage = computePrErrorMessage(githubFeaturesEnabled, prPayloadError);
   const baseRefLabel = useMemo(
     () => computeBaseRefLabel(baseRef, t("workspace.git.diff.base")),
@@ -1802,11 +2076,12 @@ export function ChangesSurface({
     cwd,
     icons: GIT_ACTION_ICONS,
   });
-  const committedDiffDescription = useMemo(
-    () => computeCommittedDiffDescription(branchLabel, baseRefLabel),
+  const branchDiffDescription = useMemo(
+    () => computeBranchDiffDescription(branchLabel, baseRefLabel),
     [baseRefLabel, branchLabel],
   );
-  const emptyMessage = t("diffViewer.empty");
+  const emptyMessage =
+    scope === "lastTurn" ? t("workspace.git.diff.emptyLastTurn") : t("diffViewer.empty");
   const emptyAction = computeChangesEmptyAction({
     hideWhitespace: preferences.hideWhitespace,
     diffMode,
@@ -1814,7 +2089,7 @@ export function ChangesSurface({
     seeUncommittedLabel: t("workspace.git.diff.seeUncommittedChanges"),
     seeCommittedLabel: t("workspace.git.diff.seeCommittedChanges"),
     selectUncommitted: handleSelectUncommitted,
-    selectBase: handleSelectBase,
+    selectBranch: handleSelectBranch,
   });
 
   const diffContent: ReactElement = (
@@ -1835,7 +2110,7 @@ export function ChangesSurface({
         notRepositoryLabel={t("workspace.git.diff.notRepository")}
       >
         <DiffDocument
-          files={files}
+          files={documentFiles}
           scrollStateRef={diffScrollStateRef}
           contentInsetBottom={floatingActionsClearance(
             [jumpToFileInset, reviewFeedback.clearance],
@@ -1927,19 +2202,29 @@ export function ChangesSurface({
     () =>
       buildChangesHeaderModel({
         baseRef: baseRef ?? null,
+        workspaceBaseRef: checkoutBaseRef ?? null,
         hasRemote: status?.isGit === true && status.hasRemote,
         isWorktree: isManagedWorktree(status),
         branchName: currentBranchName,
-        committedDescription: committedDiffDescription,
+        branchDescription: branchDiffDescription,
         compact: isMobile,
         cwd,
-        diffMode,
+        defaultBaseRef: defaultBaseRef ?? null,
+        scope,
         gitActions,
         mode: toolbarMode,
         onOpenPullRequest: handleOpenPullRequest,
         onSelectBase: handleSelectBase,
-        onSelectAll: handleSelectAll,
+        diffScopesSupported,
+        diffLastTurnSupported,
+        lastTurnAgentTitle,
+        selectedCommitSha: scope === "commit" ? (compareRef ?? null) : null,
+        onSelectBranch: handleSelectBranch,
+        onSelectCommit: handleSelectCommit,
+        onSelectLastTurn: handleSelectLastTurn,
+        onSelectStaged: handleSelectStaged,
         onSelectUncommitted: handleSelectUncommitted,
+        onSelectUnstaged: handleSelectUnstaged,
         pullRequest: selectPrHintFromStatus(pullRequestStatus, forge),
         selectedDiffStat,
         serverId,
@@ -1947,16 +2232,26 @@ export function ChangesSurface({
       }),
     [
       baseRef,
+      checkoutBaseRef,
       status,
-      committedDiffDescription,
+      branchDiffDescription,
       currentBranchName,
       cwd,
-      diffMode,
+      defaultBaseRef,
+      scope,
       gitActions,
       handleOpenPullRequest,
       handleSelectBase,
-      handleSelectAll,
+      handleSelectBranch,
+      handleSelectCommit,
+      handleSelectLastTurn,
+      handleSelectStaged,
       handleSelectUncommitted,
+      handleSelectUnstaged,
+      diffScopesSupported,
+      diffLastTurnSupported,
+      lastTurnAgentTitle,
+      compareRef,
       isMobile,
       forge,
       pullRequestStatus,

@@ -1232,17 +1232,43 @@ describe("shortcut sections", () => {
   it("lists a row for each binding of a core action with several, the first under the action id", () => {
     const rows = sectionsFor({ isMac: true, usesDesktopBindings: true })
       .flatMap((section) => section.rows)
-      .filter((row) => row.binding.actionId === "paseo/sidebar.toggle.right");
+      .filter((row) => row.binding.actionId === "paseo/workspace.cell.maximize.set");
 
     expect(rows.map((row) => row.binding.id)).toEqual([
-      "sidebar-toggle-right-cmd-e-mac",
-      "sidebar-toggle-right-ctrl-backquote",
+      "workspace-cell-maximize-set-cmd-equal-mac",
+      "workspace-cell-maximize-set-cmd-shift-equal-mac",
     ]);
     expect(rows.map((row) => row.id)).toEqual([
-      "paseo/sidebar.toggle.right",
-      "paseo/sidebar.toggle.right#sidebar-toggle-right-ctrl-backquote",
+      "paseo/workspace.cell.maximize.set",
+      "paseo/workspace.cell.maximize.set#workspace-cell-maximize-set-cmd-shift-equal-mac",
     ]);
     expect(new Set(rows.map((row) => row.label)).size).toBe(1);
+  });
+
+  it("keeps the Ctrl+` binding id and points it at the Side panel terminal action", () => {
+    const binding = effectiveBindings({}).find(
+      (candidate) => candidate.id === "sidebar-toggle-right-ctrl-backquote",
+    );
+    expect(binding).toMatchObject({
+      actionId: "paseo/side-panel.terminal.toggle",
+      combo: "Ctrl+`",
+    });
+
+    const overridden = effectiveBindings({
+      "sidebar-toggle-right-ctrl-backquote": "Ctrl+Shift+J",
+    }).find((candidate) => candidate.id === "sidebar-toggle-right-ctrl-backquote");
+    expect(overridden).toMatchObject({
+      actionId: "paseo/side-panel.terminal.toggle",
+      combo: "Ctrl+Shift+J",
+    });
+  });
+
+  it("gives the Side panel toggle one default row per platform", () => {
+    const rows = sectionsFor({ isMac: true, usesDesktopBindings: true })
+      .flatMap((section) => section.rows)
+      .filter((row) => row.binding.actionId === "paseo/sidebar.toggle.right");
+
+    expect(rows.map((row) => row.binding.id)).toEqual(["sidebar-toggle-right-cmd-e-mac"]);
   });
 
   it("lists a row for each binding of a plugin action", () => {

@@ -48,6 +48,10 @@ A click or DOM focus inside a cell focuses it in the same commit, before the nex
 
 The route follows through `focusWorkspaceCell` (`packages/app/src/stores/navigation-active-workspace-store/navigation.ts:115`), which only moves the route. `navigateToWorkspace` also opens the attention agent's tab and reveals panels, so using it would change what a visible cell shows. A sidebar press on a pinned row while a grid mode shows does the same: it focuses the cell and scrolls it into view (`resolveSidebarWorkspacePress`, `packages/app/src/pinned-grid/sidebar-workspace-press.ts:14`), because the full navigation can change what a visible cell shows. Any other route change from outside the grid is mirrored back into the grid state (`packages/app/src/pinned-grid/use-grid-focus.ts:33`).
 
+### Side panel keys
+
+Each cell mounts its own `WorkspaceScreen`, so each cell has one Main panel and one Side panel. Cmd+E, Ctrl+E and Ctrl+`register their handlers behind`workspaceActionsEnabled`, which is true only for the focused cell, so they open, close or focus the Side panel of that cell alone. See [explorer-sidebar.md](explorer-sidebar.md#toggle-launchers-and-new-tab).
+
 ### Keyboard navigation
 
 `Cmd+Arrow` (macOS) or `Ctrl+Arrow` (Windows and Linux) moves the grid focus to the neighbor cell, from a cell frame, a non-interactive part of a cell, or the composer. Plain arrows keep their normal meaning. With the focus on a cell frame, Enter focuses the composer of the focused cell. The neighbor math is `resolveGridNeighbor` (`packages/app/src/pinned-grid/grid-navigation.ts`): row-major order, no wrap, and Down from a cell that has no cell below goes to the last cell of the next row. The move also scrolls the cell into view (`requestCellReveal`) and puts DOM focus on its frame. The keys do nothing while a cell is maximized, and when the focused cell has no neighbor in that direction they keep their text-editing meaning.

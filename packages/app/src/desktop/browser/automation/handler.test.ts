@@ -6,7 +6,11 @@ import type { DesktopAutomationExecutionContext, DesktopHostBridge } from "@/des
 import { useBrowserStore } from "@/desktop/browser/store";
 import { useSessionStore } from "@/stores/session-store";
 import { findPaneById } from "@/stores/workspace-layout-actions";
-import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
+import {
+  selectExplorerSidebarPaneId,
+  selectIsExplorerSidebarVisible,
+  useWorkspaceLayoutStore,
+} from "@/stores/workspace-layout-store";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 
 type BrowserAutomationExecuteRequest = Extract<
@@ -349,6 +353,14 @@ describe("mountBrowserAutomationHandler", () => {
       expect.objectContaining({ focusedTabId: previousFocusedTabId }),
     );
     expect(openedTabs[0]?.tabId).not.toBe(previousFocusedTabId);
+    // The page shows in the Side panel, active and visible, while the chat pane keeps focus.
+    const state = useWorkspaceLayoutStore.getState();
+    const sidePanel = findPaneById(layout.root, selectExplorerSidebarPaneId(state, workspaceKey)!);
+    expect(sidePanel?.tabIds).toEqual([openedTabs[0]?.tabId]);
+    expect(sidePanel?.focusedTabId).toBe(openedTabs[0]?.tabId);
+    expect(selectIsExplorerSidebarVisible(state, workspaceKey)).toBe(true);
+    expect(layout.focusedPaneId).toBe("main");
+    expect(state.focusRequest).toEqual({ workspaceKey, tabId: previousFocusedTabId });
     expect(browser.browser.activeWorkspaceBrowsers).toEqual([]);
     expect(browser.resident.ensuredWebviews).toEqual([
       {

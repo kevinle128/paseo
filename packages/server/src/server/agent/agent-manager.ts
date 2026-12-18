@@ -18,6 +18,12 @@ import { randomUUID } from "node:crypto";
 import { basename, resolve } from "node:path";
 import { stat } from "node:fs/promises";
 import {
+  captureTurnSnapshot,
+  publishTurnEnd,
+  publishTurnStart,
+  removeTurnSnapshots,
+} from "./turn-snapshot.js";
+import {
   AGENT_LIFECYCLE_STATUSES,
   type AgentLifecycleStatus,
 } from "@getpaseo/protocol/agent-lifecycle";
@@ -576,6 +582,8 @@ export interface AgentManagerOptions {
   onWorkspaceStateMayHaveChanged?: (params: { cwd: string }) => void;
   timeline?: AgentTimeline;
   terminalManager?: TerminalManager | null;
+  /** Snapshot the working tree at the start and end of every turn. Off unless the daemon asks. */
+  turnSnapshots?: boolean;
   mcpBaseUrl?: string;
   mcpAuthToken?: string;
   pluginSessions?: PluginSessionsRuntime;
@@ -1291,6 +1299,12 @@ export class AgentManager {
   private mcpBaseUrl: string | null;
   private readonly mcpAuthToken: string | null;
   private readonly pluginSessions: PluginSessionsRuntime | undefined;
+  private turnSnapshotsEnabled = false;
+  /** The open turn's start snapshot per agent. It resolves to null when the snapshot failed. */
+  private readonly openTurnSnapshots = new Map<
+    string,
+    { cwd: string; startSha: Promise<string | null> }
+  >();
   private paseoToolsEnabled = true;
   private paseoToolCatalogFactory: PaseoToolCatalogFactory | null = null;
   private hasActiveVoiceTools: (agentId: string) => boolean = () => false;
@@ -1353,6 +1367,7 @@ export class AgentManager {
 
   private configurePaseoTools(options: AgentManagerOptions): void {
     this.paseoToolsEnabled = options.paseoToolsEnabled ?? true;
+    this.turnSnapshotsEnabled = options.turnSnapshots === true;
     this.paseoToolCatalogFactory = options.paseoToolCatalogFactory ?? null;
     this.hasActiveVoiceTools = options.hasActiveVoiceTools ?? (() => false);
   }
@@ -3608,6 +3623,7 @@ export class AgentManager {
           if (stored.archivedAt) {
             return { archivedAt: stored.archivedAt };
           }
+          await this.discardTurnSnapshots(agentId, stored.cwd);
           const archived = await this.archiveSnapshotUnlocked(
             agentId,
             requestedArchivedAt ?? new Date().toISOString(),
@@ -3654,6 +3670,7 @@ export class AgentManager {
     const { archivedAt } = archivedRecord;
     agent.updatedAt = new Date(archivedRecord.updatedAt);
     await this.closeAgentRuntime(agentId);
+    await this.discardTurnSnapshots(agentId, agent.cwd);
     await this.syncNativeArchiveState(stored.provider, stored.persistence, "archive");
     // The history and provider children stay: an archived chat reads them without its provider.
     this.paseoToolPolicies.delete(agentId);
@@ -4800,6 +4817,8 @@ export class AgentManager {
       await this.settleOpenRewind(agent, { judge: false });
       effectivePrompt = await this.maybeAttachEmptySegmentHandoff(agent, prompt);
       this.trackPendingSubmittedPrompt(options, effectivePrompt);
+      // Taken before the provider starts, so its first write is already inside the window.
+      const startSnapshot = await this.snapshotForTurnStart(agent);
       const result = await agent.session.startTurn(
         effectivePrompt,
         this.withTurnContextResolver(agent, prompt, toProviderRunOptions(options)),
@@ -4808,6 +4827,7 @@ export class AgentManager {
         this.clearPendingSubmittedPrompt(options);
         throw new Error(`Agent ${agentId} run was canceled before its turn started`);
       }
+      this.openTurnSnapshot(agent, Promise.resolve(startSnapshot));
       return { turnId: result.turnId, effectivePrompt };
     } catch (error) {
       this.clearPendingSubmittedPrompt(options);
@@ -5156,7 +5176,9 @@ export class AgentManager {
       this.runs.rememberFinalizedTurn(mutableAgent, turnId);
     }
     mutableAgent.activeForegroundTurnId = null;
-    this.applyActiveTurnTerminal(mutableAgent, turnId);
+    if (this.applyActiveTurnTerminal(mutableAgent, turnId) !== "stale") {
+      this.closeTurnSnapshot(mutableAgent);
+    }
     const terminalError = mutableAgent.lastError;
     const shouldHoldBusyForReplacement = mutableAgent.pendingReplacement && !terminalError;
     let nextLifecycle: "running" | "error" | "idle";
@@ -5194,6 +5216,66 @@ export class AgentManager {
     if (!shouldHoldBusyForReplacement) {
       this.touchUpdatedAt(mutableAgent);
       this.emitState(mutableAgent, { finishedTurnId: turnId });
+    }
+  }
+
+  /** A snapshot failure is logged and never stops the turn. Internal agents are not snapshotted. */
+  private async snapshotForTurnStart(agent: ActiveManagedAgent): Promise<string | null> {
+    if (!this.turnSnapshotsEnabled || agent.internal) return null;
+    try {
+      return await captureTurnSnapshot(agent.cwd, agent.id);
+    } catch (err) {
+      this.logger.warn({ err, agentId: agent.id }, "Could not snapshot the working tree");
+      return null;
+    }
+  }
+
+  private openTurnSnapshot(agent: ActiveManagedAgent, captured: Promise<string | null>): void {
+    if (!this.turnSnapshotsEnabled || agent.internal) return;
+    const { id: agentId, cwd } = agent;
+    const startSha = captured.then(async (sha) => {
+      if (sha !== null) {
+        try {
+          await publishTurnStart(cwd, agentId, sha);
+          return sha;
+        } catch (err) {
+          this.logger.warn({ err, agentId }, "Could not publish the turn start snapshot");
+        }
+      }
+      // The refs of the previous turn would otherwise pass for this turn's changes.
+      await this.discardTurnSnapshots(agentId, cwd, { keepOpenTurn: true });
+      return null;
+    });
+    this.openTurnSnapshots.set(agentId, { cwd, startSha });
+  }
+
+  /** Writes the end snapshot of the open turn once. A turn with no start snapshot gets none. */
+  private closeTurnSnapshot(agent: ActiveManagedAgent): void {
+    const open = this.openTurnSnapshots.get(agent.id);
+    if (!open) return;
+    this.openTurnSnapshots.delete(agent.id);
+    void (async () => {
+      const startSha = await open.startSha;
+      if (startSha === null) return;
+      const endSha = await captureTurnSnapshot(open.cwd, agent.id);
+      if (endSha !== null) await publishTurnEnd(open.cwd, agent.id, startSha, endSha);
+    })().catch((err) => {
+      this.logger.warn({ err, agentId: agent.id }, "Could not snapshot the end of the turn");
+    });
+  }
+
+  /** Drops the snapshot refs of an agent that is archived or deleted. */
+  private async discardTurnSnapshots(
+    agentId: string,
+    cwd: string,
+    options?: { keepOpenTurn: boolean },
+  ): Promise<void> {
+    if (!this.turnSnapshotsEnabled) return;
+    if (!options?.keepOpenTurn) this.openTurnSnapshots.delete(agentId);
+    try {
+      await removeTurnSnapshots(cwd, agentId);
+    } catch (err) {
+      this.logger.warn({ err, agentId }, "Could not remove the turn snapshots");
     }
   }
 
@@ -6022,8 +6104,11 @@ export class AgentManager {
     await this.discardRetainedAgentState(agentId);
   }
 
-  notifyAgentRemoved(agent: Pick<StoredAgentRecord, "id" | "workspaceId" | "internal">): void {
+  notifyAgentRemoved(
+    agent: Pick<StoredAgentRecord, "id" | "workspaceId" | "internal" | "cwd">,
+  ): void {
     this.runs.discardAgentHistory(agent.id);
+    void this.discardTurnSnapshots(agent.id, agent.cwd);
     this.dispatch({
       type: "agent_removed",
       agentId: agent.id,
@@ -7144,6 +7229,7 @@ export class AgentManager {
     if (isForegroundEvent) {
       this.finalizeForegroundTurn(agent, eventTurnId);
     } else if (terminalDisposition !== "stale" && !agent.activeForegroundTurnId) {
+      this.closeTurnSnapshot(agent);
       // Publish autonomous readiness only after the tracked run has settled.
       this.emitState(agent, { finishedTurnId: eventTurnId });
     }
@@ -7529,6 +7615,8 @@ export class AgentManager {
     if (eventTurnId) {
       this.openActiveTurn(agent, eventTurnId, new Date());
     }
+    // Writes before the provider reports the turn are missed; nothing earlier tells us it began.
+    this.openTurnSnapshot(agent, this.snapshotForTurnStart(agent));
     agent.lastError = undefined;
     // Nobody read the agent, so an unread finish stays unread. Clearing it would make every
     // turn the agent starts on its own, such as a reaction to background output, notify again.

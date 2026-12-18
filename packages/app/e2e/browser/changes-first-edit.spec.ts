@@ -2,7 +2,7 @@ import { appendFile } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/fixtures";
-import { openChangesTreePanel } from "../support/helpers/workspace-tabs";
+import { launchFromSidePanel, openChangesTreePanel } from "../support/helpers/workspace-tabs";
 
 function changesTree(page: Page) {
   return page.getByTestId("changes-tree-panel").filter({ visible: true });
@@ -40,15 +40,11 @@ async function expectReadmeDiff(page: Page, additions: number) {
   ).toHaveAccessibleName(`README.md, +${additions}, -0`, { timeout: 30_000 });
 }
 
+// The Changes card opens the changes tree; the full diff opens from the tree's Open tab action.
 async function openDiffFromNewTabMenu(page: Page) {
-  await page.getByTestId("workspace-new-tab-button").filter({ visible: true }).first().click();
-  await page.getByTestId("workspace-new-tab-menu-diff").filter({ visible: true }).first().click();
-  await expect(
-    page
-      .getByTestId("working-diff-panel")
-      .filter({ visible: true })
-      .getByText("No changes to display", { exact: true }),
-  ).toBeVisible();
+  await launchFromSidePanel(page, /^Changes/);
+  await expectEmptyChanges(page);
+  await openEmptyDiff(page);
 }
 
 async function refreshDiff(page: Page) {

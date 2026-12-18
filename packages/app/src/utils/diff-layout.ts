@@ -123,6 +123,124 @@ function getHunkHeader(hunk: ParsedDiffFile["hunks"][number]): string {
   return headerLine?.content ?? "@@";
 }
 
+/** First old-file line a hunk covers. A hunk with no old lines names the line it follows. */
+function hunkFirstOldLine(hunk: ParsedDiffFile["hunks"][number]): number {
+  return hunk.oldCount === 0 ? hunk.oldStart + 1 : hunk.oldStart;
+}
+
+/** Old-file lines the diff skips between the previous hunk (or the file start) and this hunk. */
+export function unmodifiedLinesBeforeHunk(file: ParsedDiffFile, hunkIndex: number): number {
+  const hunk = file.hunks[hunkIndex];
+  if (!hunk) return 0;
+  const previous = file.hunks[hunkIndex - 1];
+  const previousEnd = previous ? hunkFirstOldLine(previous) + previous.oldCount : 1;
+  return Math.max(0, hunkFirstOldLine(hunk) - previousEnd);
+}
+
+type DiffHunk = ParsedDiffFile["hunks"][number];
+
+/** First new-file line a hunk covers. A hunk with no new lines names the line it follows. */
+function hunkFirstNewLine(hunk: DiffHunk): number {
+  return hunk.newCount === 0 ? hunk.newStart + 1 : hunk.newStart;
+}
+
+/**
+ * The new-file lines the diff skips between the previous hunk (or the file start) and this hunk.
+ * The lines are the same in both files, so the new side reads them from the comparison's head.
+ */
+export function unmodifiedNewLinesBeforeHunk(
+  file: ParsedDiffFile,
+  hunkIndex: number,
+): { start: number; end: number } | null {
+  const skipped = unmodifiedLinesBeforeHunk(file, hunkIndex);
+  const hunk = file.hunks[hunkIndex];
+  if (!hunk || skipped === 0) return null;
+  const end = hunkFirstNewLine(hunk) - 1;
+  return { start: end - skipped + 1, end };
+}
+
+function formatHunkRange(start: number, count: number): string {
+  return count === 1 ? `${start}` : `${start},${count}`;
+}
+
+function withHunkRange(hunk: DiffHunk, oldStart: number, newStart: number): DiffHunk {
+  const header = `@@ -${formatHunkRange(oldStart, hunk.oldCount)} +${formatHunkRange(newStart, hunk.newCount)} @@`;
+  const lines = hunk.lines.map((line, index) =>
+    index === 0 && line.type === "header"
+      ? { ...line, content: line.content.replace(/^@@[^@]*@@/, header) }
+      : line,
+  );
+  return { ...hunk, oldStart, newStart, lines };
+}
+
+/** The first line of the run of fetched lines that ends at the gap's last line. */
+function firstExpandedLine(
+  gap: { start: number; end: number },
+  expanded: ReadonlyMap<number, string>,
+): number {
+  let first = gap.end + 1;
+  while (first > gap.start && expanded.has(first - 1)) first -= 1;
+  return first;
+}
+
+/**
+ * Shows fetched unmodified lines as context. `expanded` maps a new-file line number to its text.
+ * Lines that reach the previous hunk join the two hunks; lines that stop short extend the hunk
+ * upward, so the bar keeps counting what is still hidden.
+ */
+export function applyExpandedLines(
+  file: ParsedDiffFile,
+  expanded: ReadonlyMap<number, string>,
+): ParsedDiffFile {
+  if (expanded.size === 0) return file;
+  const hunks: DiffHunk[] = [];
+  for (const [hunkIndex, hunk] of file.hunks.entries()) {
+    const gap = unmodifiedNewLinesBeforeHunk(file, hunkIndex);
+    const first = gap ? firstExpandedLine(gap, expanded) : 0;
+    const known = gap ? gap.end + 1 - first : 0;
+    if (!gap || known === 0) {
+      hunks.push(hunk);
+      continue;
+    }
+    const context = Array.from({ length: known }, (_, index) => ({
+      type: "context" as const,
+      content: expanded.get(first + index) ?? "",
+    }));
+    const hasHeader = hunk.lines[0]?.type === "header";
+    const header = hasHeader ? hunk.lines.slice(0, 1) : [];
+    const body = hasHeader ? hunk.lines.slice(1) : hunk.lines;
+    const previous = hunks.at(-1);
+    if (previous && known === gap.end - gap.start + 1) {
+      hunks[hunks.length - 1] = {
+        ...previous,
+        oldCount: previous.oldCount + known + hunk.oldCount,
+        newCount: previous.newCount + known + hunk.newCount,
+        lines: [...previous.lines, ...context, ...body],
+      };
+      const merged = hunks[hunks.length - 1];
+      hunks[hunks.length - 1] = withHunkRange(
+        merged,
+        hunkFirstOldLine(previous),
+        hunkFirstNewLine(previous),
+      );
+      continue;
+    }
+    hunks.push(
+      withHunkRange(
+        {
+          ...hunk,
+          oldCount: hunk.oldCount + known,
+          newCount: hunk.newCount + known,
+          lines: [...header, ...context, ...body],
+        },
+        hunkFirstOldLine(hunk) - known,
+        hunkFirstNewLine(hunk) - known,
+      ),
+    );
+  }
+  return { ...file, hunks };
+}
+
 export function buildNumberedDiffHunks(file: ParsedDiffFile): NumberedDiffHunk[] {
   const numberedHunks: NumberedDiffHunk[] = [];
   for (const [hunkIndex, hunk] of file.hunks.entries()) {

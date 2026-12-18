@@ -192,6 +192,11 @@ export interface WorkspaceLayoutStore {
   ensureExplorerSidebar: (workspaceKey: string) => string | null;
   showExplorerSidebar: (workspaceKey: string) => string | null;
   hideExplorerSidebar: (workspaceKey: string) => void;
+  /**
+   * Shows the Side panel on one of its tabs without a focus request, so keyboard focus stays where
+   * it was. A compact layout keeps its overlay closed.
+   */
+  showSidePanelTabQuietly: (workspaceKey: string, tabId: string) => void;
   /** Returns the ordinary right-side workspace pane, creating it when absent. */
   ensureSidePane: (workspaceKey: string, options?: { focus: boolean }) => string | null;
   closeTab: (workspaceKey: string, tabId: string) => void;
@@ -1469,6 +1474,19 @@ export function createWorkspaceLayoutStore(
             return next ? withUpdatedWorkspaceLayout(state, workspaceKey, next) : state;
           });
           return paneId;
+        },
+        showSidePanelTabQuietly: (workspaceKey, tabId) => {
+          set((state) => {
+            const layout = state.layoutByWorkspace[workspaceKey];
+            const paneId = layout ? selectExplorerSidebarPaneId(state, workspaceKey) : null;
+            const pane = layout && paneId ? findPaneById(layout.root, paneId) : null;
+            if (!layout || !paneId || !pane?.tabIds.includes(tabId)) return state;
+            const selected = selectTabInPaneInLayout({ layout, paneId, tabId }) ?? layout;
+            // Selecting a tab clears the pane's hidden flag; compact keeps the saved visibility.
+            const hidden = state.layoutMode === "compact" ? pane.hidden === true : false;
+            const next = setPaneHiddenInLayout({ layout: selected, paneId, hidden }) ?? selected;
+            return next === layout ? state : withUpdatedWorkspaceLayout(state, workspaceKey, next);
+          });
         },
         hideExplorerSidebar: (workspaceKey) => {
           const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);

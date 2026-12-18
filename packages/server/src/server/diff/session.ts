@@ -1,11 +1,14 @@
 import type { Logger } from "pino";
 import { encodeDiffFrame } from "@getpaseo/protocol/binary-frames/index";
 import type {
+  DiffFileLinesGetRequest,
   DiffSubscribeRequest,
   SessionOutboundMessage,
   DiffError,
 } from "@getpaseo/protocol/messages";
 import type { SessionDelivery, OwnedSubscription } from "../session/owned-subscriptions/index.js";
+import { expandTilde } from "../../utils/path.js";
+import { readDiffFileLines } from "./file-lines.js";
 import { DiffReadError } from "./git.js";
 import type { DiffSubscriptions, DiffSubscription } from "./index.js";
 
@@ -62,6 +65,28 @@ export class DiffSession {
       this.reject(msg, emit, {
         code,
         message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  async readFileLines(
+    msg: DiffFileLinesGetRequest,
+    emit: (message: SessionOutboundMessage) => void,
+  ): Promise<void> {
+    try {
+      const lines = await readDiffFileLines({ ...msg, cwd: expandTilde(msg.cwd) });
+      emit({
+        type: "diff.file_lines.get.response",
+        payload: { requestId: msg.requestId, lines, error: null },
+      });
+    } catch (error) {
+      const code = error instanceof DiffReadError ? error.code : "UNKNOWN";
+      emit({
+        type: "diff.file_lines.get.response",
+        payload: {
+          requestId: msg.requestId,
+          lines: [],
+          error: { code, message: error instanceof Error ? error.message : String(error) },
+        },
       });
     }
   }

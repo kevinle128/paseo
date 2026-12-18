@@ -4,8 +4,8 @@ env APP_ID=sh.paseo.debug
 open "${APP_ID}"
 wait "id=\"workspace-new-tab-button\"" 45000
 press "id=\"workspace-new-tab-button\""
-wait "id=\"workspace-new-tab-menu-terminal\"" 10000
-press "id=\"workspace-new-tab-menu-terminal\""
+wait "id=\"workspace-new-tab-terminal\"" 10000
+press "id=\"workspace-new-tab-terminal\""
 wait "id=\"terminal-key-esc\"" 10000
 is visible "id=\"terminal-virtual-keyboard-native-wide\""
 is visible "id=\"terminal-key-esc\""
