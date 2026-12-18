@@ -1,0 +1,9 @@
+extends: ./electron-builder.yml
+win:
+  verifyUpdateCodeSignature: false
+  appId: com.kevinle128.paseo.desktop
+nsis:
+  guid: d8ad60b1-aa81-405f-9122-a971a336df18
+  shortcutName: Paseo MF
+  uninstallDisplayName: Paseo MF ${version}
+  include: scripts/fork-installer.nsh

@@ -375,6 +375,19 @@ Use the beta path when you need to:
 - send a build to a user who is hitting a specific problem
 - iterate on `beta.1`, `beta.2`, `beta.3`, and so on before deciding to ship broadly
 
+## Windows installs of the Paseo MF fork
+
+Build Windows releases and canaries with the [fork workflow](../.github/workflows/fork-desktop-build.yml).
+Keep the Windows app ID and installer GUID in the [fork configuration](../packages/desktop/electron-builder.fork-base.yml) stable across releases.
+WinGet associates the original GUID with the upstream package `Paseo.Paseo`.
+
+Before the first rollout, update an existing MF installation on a Windows test machine.
+Check that Installed Apps lists Paseo MF, that the old fork entry is gone, and that `winget upgrade --source winget` does not offer an upstream update for the fork.
+Open the app and check the existing profile and the `paseo` command.
+If WinGet already replaced the fork with upstream, install the [fork release](https://github.com/kevinle128/paseo/releases/latest) separately.
+The [installer](../packages/desktop/scripts/fork-installer.nsh) leaves the upstream installation in place.
+Both apps use the same profile, so close one before you start the other.
+
 ## Staged rollout (stable channel)
 
 A stable desktop release reaches automatic updates in stages, so a bad release reaches few installs before you stop it. Each install decides locally from two fields in the release manifests, `releaseDate` and `rolloutHours`. No server tracks installs.

@@ -37,13 +37,21 @@ function findDesktopApp(): string | null {
   }
 
   if (process.platform === "win32") {
-    const localAppData = process.env.LOCALAPPDATA;
-    if (!localAppData) {
-      return null;
+    if (
+      process.env.ELECTRON_RUN_AS_NODE === "1" &&
+      path.basename(process.execPath) === "Paseo.exe"
+    ) {
+      return process.execPath;
     }
-
-    const candidate = path.join(localAppData, "Programs", "Paseo", "Paseo.exe");
-    return existsSync(candidate) ? candidate : null;
+    const local = process.env.LOCALAPPDATA;
+    const roots = [local && path.join(local, "Programs"), process.env.ProgramFiles];
+    for (const name of ["Paseo MF", "Paseo"]) {
+      for (const root of roots) {
+        if (!root) continue;
+        const candidate = path.join(root, name, "Paseo.exe");
+        if (existsSync(candidate)) return candidate;
+      }
+    }
   }
 
   return null;
