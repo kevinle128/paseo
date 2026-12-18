@@ -174,6 +174,82 @@ describe("checkout status base fields", () => {
   });
 });
 
+describe("diff scope additions", () => {
+  const commit = {
+    sha: "a".repeat(40),
+    shortSha: "aaaaaaa",
+    subject: "Add file",
+    authorName: "Test",
+    authorDate: "2026-12-18T00:00:00.000Z",
+    isOnRemote: true,
+    files: [],
+  };
+  function commitsList(entry: Record<string, unknown>) {
+    return session({
+      type: "checkout.commits.list.response",
+      payload: {
+        cwd: "/repo",
+        baseRef: "main",
+        commits: [entry],
+        error: null,
+        requestId: "request-1",
+      },
+    });
+  }
+
+  it("reads commits with and without parents", () => {
+    for (const entry of [commit, { ...commit, parents: [] }, { ...commit, parents: ["b", "c"] }]) {
+      const envelope = commitsList(entry);
+      expect(validateWSOutboundMessage(envelope).success).toBe(true);
+      expect(WSOutboundMessageSchema.safeParse(envelope).success).toBe(true);
+    }
+  });
+
+  it("reads server info that advertises diffScopes and server info that does not", () => {
+    for (const features of [{ diffScopes: true }, {}]) {
+      const envelope = {
+        type: "session",
+        message: {
+          type: "status",
+          payload: {
+            status: "server_info",
+            serverId: "server-1",
+            version: "0.21.0",
+            features,
+          },
+        },
+      };
+      expect(WSOutboundMessageSchema.safeParse(envelope).success).toBe(true);
+    }
+  });
+
+  it("validates the file-lines request for every endpoint kind and its response", () => {
+    for (const endpoint of [
+      { kind: "rev", rev: "HEAD" },
+      { kind: "index" },
+      { kind: "worktree" },
+      { kind: "empty" },
+    ]) {
+      expect(
+        SessionInboundMessageSchema.safeParse({
+          type: "diff.file_lines.get.request",
+          requestId: "request-1",
+          cwd: "/repo",
+          endpoint,
+          path: "src/a.ts",
+          startLine: 3,
+          endLine: 9,
+        }).success,
+      ).toBe(true);
+    }
+    const response = session({
+      type: "diff.file_lines.get.response",
+      payload: { requestId: "request-1", lines: ["a", "b"], error: null },
+    });
+    expect(validateWSOutboundMessage(response).success).toBe(true);
+  });
+});
+
 describe("unknown list variants degrade to one skipped element", () => {
   it("keeps a timeline page when one entry has an unknown item type", () => {
     const result = validateWSOutboundMessage(

@@ -1,9 +1,10 @@
 import type { DiffState, DiffEntry } from "@getpaseo/client";
-import type {
-  DiffError,
-  ParsedDiffFile,
-  SubscribeCheckoutDiffRequest,
-} from "@getpaseo/protocol/messages";
+import type { DiffError, ParsedDiffFile } from "@getpaseo/protocol/messages";
+import {
+  requiresBaseRef,
+  requiresDiffScopes,
+  type WorkingDiffComparison,
+} from "./working-diff-comparison/state";
 export type DiffFileHeader = Omit<ParsedDiffFile, "hunks">;
 export interface CheckoutDiffSnapshot {
   requestId: string;
@@ -63,12 +64,23 @@ export function deriveCheckoutDiffResult(payload: CheckoutDiffSnapshot | null): 
   };
 }
 
-export function checkoutDiffComparisonError(
-  compare: Pick<SubscribeCheckoutDiffRequest["compare"], "mode" | "baseRef">,
-): DiffError | null {
-  if (compare.mode === "uncommitted" || compare.baseRef?.trim()) return null;
+export function checkoutDiffComparisonError(compare: {
+  mode: WorkingDiffComparison;
+  baseRef?: string;
+}): DiffError | null {
+  if (!requiresBaseRef(compare.mode) || compare.baseRef?.trim()) return null;
   return {
     code: "INVALID_COMPARE",
     message: "Comparison base is unavailable. Select Uncommitted to view pending changes.",
   };
+}
+
+/** A mode the host cannot serve without its feature flag. The diff query never subscribes to one. */
+export function requiresDiffUpdate(input: {
+  mode: WorkingDiffComparison;
+  allSupported: boolean;
+  scopesSupported: boolean;
+}): boolean {
+  if (input.mode === "all") return !input.allSupported;
+  return requiresDiffScopes(input.mode) && !input.scopesSupported;
 }

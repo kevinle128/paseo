@@ -2791,7 +2791,30 @@ export const DiffSubscribeResponseSchema = z.object({
     error: DiffErrorSchema.nullable(),
   }),
 });
+// Reads a line range of one file at a comparison endpoint, so the app can expand the
+// unmodified lines between hunks from the revision the comparison itself used.
+export const DiffFileLinesGetRequestSchema = z.object({
+  type: z.literal("diff.file_lines.get.request"),
+  requestId: z.string(),
+  cwd: z.string(),
+  endpoint: DiffEndpointSchema,
+  path: z.string(),
+  // 1-based, inclusive.
+  startLine: z.number().int().min(1),
+  endLine: z.number().int().min(1),
+});
+export const DiffFileLinesGetResponseSchema = z.object({
+  type: z.literal("diff.file_lines.get.response"),
+  payload: z.object({
+    requestId: z.string(),
+    // Lines startLine..endLine; shorter when the file ends first. Empty on error.
+    lines: z.array(z.string()),
+    error: DiffErrorSchema.nullable(),
+  }),
+});
 export type DiffEndpoint = z.infer<typeof DiffEndpointSchema>;
+export type DiffFileLinesGetRequest = z.infer<typeof DiffFileLinesGetRequestSchema>;
+export type DiffFileLinesGetResponse = z.infer<typeof DiffFileLinesGetResponseSchema>;
 export type DiffError = z.infer<typeof DiffErrorSchema>;
 export type DiffSubscribeRequest = z.infer<typeof DiffSubscribeRequestSchema>;
 export type DiffSubscribeResponse = z.infer<typeof DiffSubscribeResponseSchema>;
@@ -2920,6 +2943,8 @@ const CheckoutCommitSchema = z.object({
   subject: z.string(),
   authorName: z.string(),
   authorDate: z.string(), // ISO 8601
+  // Parent SHAs in git order. Empty for a root commit; absent from older daemons.
+  parents: z.array(z.string()).optional(),
   isOnRemote: z.boolean(), // false = local-only (unpushed)
   // COMPAT(commitBaseClassification): added in v0.2.0, remove optional after 2027-01-23.
   isOnBase: z.boolean().optional(),
@@ -4055,6 +4080,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   AgentPermissionResponseMessageSchema,
   DiffSubscribeRequestSchema,
   DiffUnsubscribeRequestSchema,
+  DiffFileLinesGetRequestSchema,
   CheckoutStatusRequestSchema,
   CheckoutDiffGetRequestSchema,
   SubscribeCheckoutDiffRequestSchema,
@@ -4620,6 +4646,9 @@ export const ServerInfoStatusPayloadSchema = z
         // COMPAT(checkoutDiscardChanges): added in v0.3.0, remove gate after 2027-02-08.
         checkoutDiscardChanges: z.boolean().optional(),
         checkoutDiffAll: z.boolean().optional(),
+        // COMPAT(diffScopes): added in v0.21.0, remove gate after 2027-06-18.
+        // Staged, Unstaged and whole-commit diffs plus diff.file_lines.get.request.
+        diffScopes: z.boolean().optional(),
         // COMPAT(agentProfiles): added in v0.3.2, remove gate after 2027-02-11.
         // An older daemon parses its persisted config strictly, so writing
         // agentProfiles to one is silently dropped. The client hides the feature
@@ -8550,6 +8579,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   AgentArchivedMessageSchema,
   CloseItemsResponseSchema,
   DiffSubscribeResponseSchema,
+  DiffFileLinesGetResponseSchema,
   CheckoutStatusResponseSchema,
   CheckoutStatusUpdateSchema,
   CheckoutDiffGetResponseSchema,

@@ -93,3 +93,32 @@ it("settles a comparison without a base and leaves Uncommitted available", async
   expect(checkoutDiffComparisonError({ mode: "base" })).toMatchObject({ code: "INVALID_COMPARE" });
   expect(checkoutDiffComparisonError({ mode: "uncommitted" })).toBeNull();
 });
+
+it.each(["staged", "unstaged", "commit", "rootCommit"] as const)(
+  "asks a host without diff scopes to update before running the %s comparison",
+  async (mode) => {
+    const { requiresDiffUpdate } = await import("./diff-snapshot");
+    expect(requiresDiffUpdate({ mode, allSupported: true, scopesSupported: false })).toBe(true);
+    expect(requiresDiffUpdate({ mode, allSupported: false, scopesSupported: true })).toBe(false);
+  },
+);
+
+it("keeps the legacy modes independent of the diff scopes feature", async () => {
+  const { requiresDiffUpdate } = await import("./diff-snapshot");
+  for (const mode of ["uncommitted", "base"] as const) {
+    expect(requiresDiffUpdate({ mode, allSupported: false, scopesSupported: false })).toBe(false);
+  }
+  expect(requiresDiffUpdate({ mode: "all", allSupported: false, scopesSupported: true })).toBe(
+    true,
+  );
+});
+
+it("needs a ref only for the comparisons that name one", async () => {
+  const { checkoutDiffComparisonError } = await import("./diff-snapshot");
+  expect(checkoutDiffComparisonError({ mode: "staged" })).toBeNull();
+  expect(checkoutDiffComparisonError({ mode: "unstaged" })).toBeNull();
+  expect(checkoutDiffComparisonError({ mode: "commit" })).toMatchObject({
+    code: "INVALID_COMPARE",
+  });
+  expect(checkoutDiffComparisonError({ mode: "rootCommit", baseRef: "abc" })).toBeNull();
+});

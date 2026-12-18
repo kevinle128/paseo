@@ -29,6 +29,7 @@ import {
   diffMaterializationWindow,
   resolveVisibleFileSections,
 } from "./header-layout";
+import { unmodifiedBarAtHit } from "./hit-testing";
 import { hitTestDiffBodyPoint } from "./native-hit-testing";
 import { maxDiffScrollTop, retainDiffViewport } from "./viewport";
 import { HorizontalScroll } from "./horizontal-scroll.native";
@@ -493,6 +494,7 @@ function NativeFileBody({
 }) {
   const touchRef = useRef<{ x: number; y: number; startedAt: number; moved: boolean } | null>(null);
   const reviewActions = mode.kind === "working" ? mode.reviewActions : undefined;
+  const expandUnmodified = mode.kind === "working" ? mode.onExpandUnmodified : undefined;
   const touchStart = useCallback((event: GestureResponderEvent) => {
     touchRef.current = {
       x: event.nativeEvent.pageX,
@@ -514,7 +516,13 @@ function NativeFileBody({
     (event: GestureResponderEvent) => {
       const touch = touchRef.current;
       touchRef.current = null;
-      if (!touch || touch.moved || Date.now() - touch.startedAt > 500 || !reviewActions) return;
+      if (
+        !touch ||
+        touch.moved ||
+        Date.now() - touch.startedAt > 500 ||
+        !(reviewActions || expandUnmodified)
+      )
+        return;
       const hit = hitTestDiffBodyPoint({
         model,
         file,
@@ -522,9 +530,11 @@ function NativeFileBody({
         locationY: event.nativeEvent.locationY,
         horizontalOffset: horizontalOffsetForPath(horizontalOffsets.value, file.path),
       });
-      if (hit?.kind === "cell" && hit.target) reviewActions.onStartComment(hit.target);
+      const bar = unmodifiedBarAtHit(model, hit);
+      if (bar && expandUnmodified) expandUnmodified(bar.path, bar.hunkIndex);
+      else if (hit?.kind === "cell" && hit.target) reviewActions?.onStartComment(hit.target);
     },
-    [file, horizontalOffsets, model, reviewActions],
+    [expandUnmodified, file, horizontalOffsets, model, reviewActions],
   );
   return (
     <View

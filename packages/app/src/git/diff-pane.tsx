@@ -52,7 +52,9 @@ import {
   DropdownMenuHint,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  type MenuPageDefinition,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { GitActionsSplitButton } from "@/git/actions-split-button";
@@ -61,7 +63,13 @@ import { BranchSwitcher } from "@/components/branch-switcher";
 import { useGitActions } from "@/git/use-actions";
 import { WorkspaceBaseBranchPicker } from "@/git/workspace-base-branch-picker";
 import { CompareBranchPicker } from "@/git/compare-branch-picker";
-import type { WorkingDiffScope } from "@/git/working-diff-comparison/state";
+import { DiffScopeCommitsPage } from "@/git/diff-scope-commits-page";
+import { useExpandedDiffFiles } from "@/git/use-expanded-diff-files";
+import type {
+  WorkingDiffComparison,
+  WorkingDiffCommit,
+  WorkingDiffScope,
+} from "@/git/working-diff-comparison/state";
 import { GIT_ACTION_ICONS } from "@/git/action-icons";
 import { buildForgeSignInCommand, getForgePresentation, type Forge } from "@/git/forge";
 import { parseGitRemoteLocation } from "@getpaseo/protocol/git-remote";
@@ -132,7 +140,7 @@ function useDiscardChangesAction({
 }: {
   serverId: string;
   cwd: string;
-  diffMode: "uncommitted" | "base" | "all";
+  diffMode: WorkingDiffComparison;
 }): ((path: string, oldPath?: string) => void) | undefined {
   const { t } = useTranslation();
   const toast = useToast();
@@ -288,22 +296,65 @@ interface DiffScopeMenuProps {
   scope: WorkingDiffScope;
   branchDescription?: string;
   testIDPrefix?: string;
+  /** The host advertises `diffScopes`. Without it the scopes it adds stay dimmed. */
+  diffScopesSupported: boolean;
+  serverId: string;
+  cwd: string;
+  selectedCommitSha: string | null;
   onSelectUncommitted: () => void;
+  onSelectUnstaged: () => void;
+  onSelectStaged: () => void;
+  onSelectCommit: (commit: WorkingDiffCommit) => void;
   onSelectBranch: () => void;
 }
+
+const COMMITTED_PAGE = "committed";
 
 // Scopes the daemon cannot serve yet stay in the menu, dimmed, so the whole set is visible.
 export function DiffScopeMenu({
   scope,
   branchDescription,
   testIDPrefix = "changes-diff",
+  diffScopesSupported,
+  serverId,
+  cwd,
+  selectedCommitSha,
   onSelectUncommitted,
+  onSelectUnstaged,
+  onSelectStaged,
+  onSelectCommit,
   onSelectBranch,
 }: DiffScopeMenuProps) {
   const { t } = useTranslation();
-  const uncommittedLabel = t("workspace.git.diff.uncommitted");
-  const branchLabel = t("workspace.git.diff.branch");
-  const currentLabel = scope === "uncommitted" ? uncommittedLabel : branchLabel;
+  const labels: Record<WorkingDiffScope, string> = {
+    uncommitted: t("workspace.git.diff.uncommitted"),
+    unstaged: t("workspace.git.diff.unstaged"),
+    staged: t("workspace.git.diff.staged"),
+    commit: t("workspace.git.diff.committed"),
+    branch: t("workspace.git.diff.branch"),
+  };
+  const currentLabel = labels[scope];
+  const pages = useMemo<MenuPageDefinition[] | undefined>(
+    () =>
+      diffScopesSupported
+        ? [
+            {
+              id: COMMITTED_PAGE,
+              title: t("workspace.git.diff.committed"),
+              content: (
+                <DiffScopeCommitsPage
+                  serverId={serverId}
+                  cwd={cwd}
+                  selectedSha={selectedCommitSha}
+                  testIDPrefix={testIDPrefix}
+                  onSelectCommit={onSelectCommit}
+                />
+              ),
+            },
+          ]
+        : undefined,
+    [cwd, diffScopesSupported, onSelectCommit, selectedCommitSha, serverId, t, testIDPrefix],
+  );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -326,7 +377,13 @@ export function DiffScopeMenu({
           );
         }}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" width={260} testID={`${testIDPrefix}-status-menu`}>
+      <DropdownMenuContent
+        align="start"
+        width={260}
+        testID={`${testIDPrefix}-status-menu`}
+        sheetTitle={t("workspace.git.diff.diffMode")}
+        pages={pages}
+      >
         <DropdownMenuItem testID={`${testIDPrefix}-mode-last-turn`} disabled>
           {t("workspace.git.diff.lastTurn")}
         </DropdownMenuItem>
@@ -336,31 +393,49 @@ export function DiffScopeMenu({
           selected={scope === "uncommitted"}
           onSelect={onSelectUncommitted}
         >
-          {uncommittedLabel}
+          {labels.uncommitted}
         </DropdownMenuItem>
-        <DropdownMenuItem testID={`${testIDPrefix}-mode-unstaged`} disabled>
-          {t("workspace.git.diff.unstaged")}
+        <DropdownMenuItem
+          testID={`${testIDPrefix}-mode-unstaged`}
+          disabled={!diffScopesSupported}
+          selected={scope === "unstaged"}
+          onSelect={onSelectUnstaged}
+        >
+          {labels.unstaged}
         </DropdownMenuItem>
-        <DropdownMenuItem testID={`${testIDPrefix}-mode-staged`} disabled>
-          {t("workspace.git.diff.staged")}
+        <DropdownMenuItem
+          testID={`${testIDPrefix}-mode-staged`}
+          disabled={!diffScopesSupported}
+          selected={scope === "staged"}
+          onSelect={onSelectStaged}
+        >
+          {labels.staged}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          testID={`${testIDPrefix}-mode-committed`}
-          disabled
-          trailing={SCOPE_SUBMENU_ICON}
-        >
-          {t("workspace.git.diff.committed")}
-        </DropdownMenuItem>
+        {diffScopesSupported ? (
+          <DropdownMenuSubTrigger id={COMMITTED_PAGE} testID={`${testIDPrefix}-mode-committed`}>
+            {labels.commit}
+          </DropdownMenuSubTrigger>
+        ) : (
+          <DropdownMenuItem
+            testID={`${testIDPrefix}-mode-committed`}
+            disabled
+            trailing={SCOPE_SUBMENU_ICON}
+          >
+            {labels.commit}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           testID={`${testIDPrefix}-mode-branch`}
           selected={scope === "branch"}
           description={branchDescription}
           onSelect={onSelectBranch}
         >
-          {branchLabel}
+          {labels.branch}
         </DropdownMenuItem>
-        <DropdownMenuHint>{t("workspace.git.diff.scopeUpdateHost")}</DropdownMenuHint>
+        {diffScopesSupported ? null : (
+          <DropdownMenuHint>{t("workspace.git.diff.scopeUpdateHost")}</DropdownMenuHint>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -507,8 +582,13 @@ interface ChangesComparisonToolbarModel {
   };
   mode: ChangesToolbarMode;
   selectedDiffStat: { additions: number; deletions: number } | null;
+  diffScopesSupported: boolean;
+  selectedCommitSha: string | null;
   onSelectBranch: () => void;
+  onSelectCommit: (commit: WorkingDiffCommit) => void;
+  onSelectStaged: () => void;
   onSelectUncommitted: () => void;
+  onSelectUnstaged: () => void;
 }
 
 interface ChangesHeaderProps {
@@ -532,8 +612,13 @@ interface BuildChangesHeaderModelInput {
   mode: ChangesToolbarMode;
   onOpenPullRequest: () => void;
   onSelectBase: (baseRef: string) => void;
+  diffScopesSupported: boolean;
+  selectedCommitSha: string | null;
   onSelectBranch: () => void;
+  onSelectCommit: (commit: WorkingDiffCommit) => void;
+  onSelectStaged: () => void;
   onSelectUncommitted: () => void;
+  onSelectUnstaged: () => void;
   pullRequest: PrHint | null;
   selectedDiffStat: { additions: number; deletions: number } | null;
   serverId: string;
@@ -571,8 +656,13 @@ function buildChangesHeaderModel(input: BuildChangesHeaderModelInput): {
       },
       mode: input.mode,
       selectedDiffStat: input.selectedDiffStat,
+      diffScopesSupported: input.diffScopesSupported,
+      selectedCommitSha: input.selectedCommitSha,
       onSelectBranch: input.onSelectBranch,
+      onSelectCommit: input.onSelectCommit,
+      onSelectStaged: input.onSelectStaged,
       onSelectUncommitted: input.onSelectUncommitted,
+      onSelectUnstaged: input.onSelectUnstaged,
     },
   };
 }
@@ -802,7 +892,14 @@ function ChangesComparisonToolbar({
         <DiffScopeMenu
           scope={model.scope}
           branchDescription={model.branchDescription}
+          diffScopesSupported={model.diffScopesSupported}
+          serverId={model.compare.serverId}
+          cwd={model.compare.cwd}
+          selectedCommitSha={model.selectedCommitSha}
           onSelectUncommitted={model.onSelectUncommitted}
+          onSelectUnstaged={model.onSelectUnstaged}
+          onSelectStaged={model.onSelectStaged}
+          onSelectCommit={model.onSelectCommit}
           onSelectBranch={model.onSelectBranch}
         />
         {model.selectedDiffStat ? (
@@ -1324,7 +1421,7 @@ interface ChangesEmptyAction {
 
 function computeChangesEmptyAction(input: {
   hideWhitespace: boolean;
-  diffMode: "uncommitted" | "base" | "all";
+  diffMode: WorkingDiffComparison;
   status: CheckoutStatusPayload | null;
   seeUncommittedLabel: string;
   seeCommittedLabel: string;
@@ -1751,7 +1848,12 @@ export function ChangesSurface({
     defaultBaseRef,
     currentBranchName,
     diffMode,
+    compareRef,
+    diffScopesSupported,
     selectUncommitted: handleSelectUncommitted,
+    selectUnstaged: handleSelectUnstaged,
+    selectStaged: handleSelectStaged,
+    selectCommit: handleSelectCommit,
     selectBranch: handleSelectBranch,
     selectBase: handleSelectBase,
     files,
@@ -1850,12 +1952,21 @@ export function ChangesSurface({
     onSelectDiffFile,
   });
   const diffScrollStateRef = useDiffScrollStateRef(
-    `${serverId}:${cwd}:${diffMode}:${baseRef ?? ""}:${preferences.hideWhitespace}`,
+    `${serverId}:${cwd}:${diffMode}:${compareRef ?? ""}:${preferences.hideWhitespace}`,
   );
+  const { files: documentFiles, onExpandUnmodified } = useExpandedDiffFiles({
+    serverId,
+    cwd,
+    mode: diffMode,
+    baseRef: compareRef,
+    files,
+    enabled: diffScopesSupported,
+  });
   const workingMode = useMemo(
     () => ({
       kind: "working" as const,
       reviewActions,
+      onExpandUnmodified,
       focusPath: pendingFocusRequest?.path,
       focusRequestId: pendingFocusRequest?.revision,
       onFocusConsumed,
@@ -1873,6 +1984,7 @@ export function ChangesSurface({
     }),
     [
       reviewActions,
+      onExpandUnmodified,
       pendingFocusRequest?.path,
       pendingFocusRequest?.revision,
       onFocusConsumed,
@@ -1956,7 +2068,7 @@ export function ChangesSurface({
         notRepositoryLabel={t("workspace.git.diff.notRepository")}
       >
         <DiffDocument
-          files={files}
+          files={documentFiles}
           scrollStateRef={diffScrollStateRef}
           contentInsetBottom={floatingActionsClearance(
             [jumpToFileInset, reviewFeedback.clearance],
@@ -2060,8 +2172,13 @@ export function ChangesSurface({
         mode: toolbarMode,
         onOpenPullRequest: handleOpenPullRequest,
         onSelectBase: handleSelectBase,
+        diffScopesSupported,
+        selectedCommitSha: scope === "commit" ? (compareRef ?? null) : null,
         onSelectBranch: handleSelectBranch,
+        onSelectCommit: handleSelectCommit,
+        onSelectStaged: handleSelectStaged,
         onSelectUncommitted: handleSelectUncommitted,
+        onSelectUnstaged: handleSelectUnstaged,
         pullRequest: selectPrHintFromStatus(pullRequestStatus, forge),
         selectedDiffStat,
         serverId,
@@ -2079,7 +2196,12 @@ export function ChangesSurface({
       handleOpenPullRequest,
       handleSelectBase,
       handleSelectBranch,
+      handleSelectCommit,
+      handleSelectStaged,
       handleSelectUncommitted,
+      handleSelectUnstaged,
+      diffScopesSupported,
+      compareRef,
       isMobile,
       forge,
       pullRequestStatus,

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  resolveWorkingDiffCommitFromState,
   resolveWorkingDiffCompare,
+  resolveWorkingDiffEndpoints,
   resolveWorkingDiffPickedBaseFromState,
   resolveWorkingDiffScopeFromState,
   selectWorkingDiffBaseInState,
+  selectWorkingDiffCommitInState,
   selectWorkingDiffScopeInState,
   type WorkingDiffComparisonState,
   workingDiffComparisonKey,
@@ -87,5 +90,80 @@ describe("working diff comparison", () => {
       mode: "all",
       baseRef: "origin/main",
     });
+  });
+
+  it("resolves staged, unstaged and commit scopes to their own compares", () => {
+    expect(resolveWorkingDiffCompare({ scope: "staged", checkoutBaseRef: "origin/main" })).toEqual({
+      mode: "staged",
+      baseRef: "origin/main",
+    });
+    expect(resolveWorkingDiffCompare({ scope: "unstaged" })).toEqual({ mode: "unstaged" });
+    expect(
+      resolveWorkingDiffCompare({
+        scope: "commit",
+        checkoutBaseRef: "origin/main",
+        commit: { sha: "abc", root: false },
+      }),
+    ).toEqual({ mode: "commit", baseRef: "abc" });
+    expect(
+      resolveWorkingDiffCompare({ scope: "commit", commit: { sha: "abc", root: true } }),
+    ).toEqual({ mode: "rootCommit", baseRef: "abc" });
+  });
+
+  it("remembers the picked commit and switches to the Committed scope", () => {
+    const picked = selectWorkingDiffCommitInState(emptyState(), {
+      ...checkout,
+      commit: { sha: "abc", root: false },
+    });
+    expect(resolveWorkingDiffScopeFromState(picked, checkout)).toBe("commit");
+    expect(resolveWorkingDiffCommitFromState(picked, checkout)).toEqual({
+      sha: "abc",
+      root: false,
+    });
+    const back = selectWorkingDiffScopeInState(picked, { ...checkout, scope: "branch" });
+    expect(resolveWorkingDiffCommitFromState(back, checkout)).toEqual({ sha: "abc", root: false });
+  });
+
+  it("maps each compare to the endpoints the daemon diffs", () => {
+    expect(resolveWorkingDiffEndpoints({ mode: "uncommitted" })).toEqual({
+      base: { kind: "rev", rev: "HEAD" },
+      head: { kind: "worktree" },
+      mergeBase: false,
+    });
+    expect(resolveWorkingDiffEndpoints({ mode: "all", baseRef: "main" })).toEqual({
+      base: { kind: "rev", rev: "main" },
+      head: { kind: "worktree" },
+      mergeBase: true,
+    });
+    expect(resolveWorkingDiffEndpoints({ mode: "base", baseRef: "main" })).toEqual({
+      base: { kind: "rev", rev: "main" },
+      head: { kind: "rev", rev: "HEAD" },
+      mergeBase: true,
+    });
+    expect(resolveWorkingDiffEndpoints({ mode: "staged" })).toEqual({
+      base: { kind: "rev", rev: "HEAD" },
+      head: { kind: "index" },
+      mergeBase: false,
+    });
+    expect(resolveWorkingDiffEndpoints({ mode: "unstaged" })).toEqual({
+      base: { kind: "index" },
+      head: { kind: "worktree" },
+      mergeBase: false,
+    });
+    expect(resolveWorkingDiffEndpoints({ mode: "commit", baseRef: "abc" })).toEqual({
+      base: { kind: "rev", rev: "abc^1" },
+      head: { kind: "rev", rev: "abc" },
+      mergeBase: false,
+    });
+    expect(resolveWorkingDiffEndpoints({ mode: "rootCommit", baseRef: "abc" })).toEqual({
+      base: { kind: "empty" },
+      head: { kind: "rev", rev: "abc" },
+      mergeBase: false,
+    });
+  });
+
+  it("waits for a ref before it resolves endpoints that need one", () => {
+    expect(resolveWorkingDiffEndpoints({ mode: "all" })).toBeNull();
+    expect(resolveWorkingDiffEndpoints({ mode: "commit" })).toBeNull();
   });
 });

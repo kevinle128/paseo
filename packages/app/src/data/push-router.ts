@@ -14,6 +14,10 @@ import {
 } from "@/agent-commands/cache";
 import { shareCheckoutDiff } from "@/git/diff-sharing";
 import { orderCheckoutDiffFiles } from "@/git/diff-order";
+import {
+  resolveWorkingDiffEndpoints,
+  type WorkingDiffComparison,
+} from "@/git/working-diff-comparison/state";
 import { daemonConfigQueryKey } from "@/data/daemon-config";
 import { daemonPairingOfferQueryKey } from "@/data/daemon-pairing";
 import { type ProviderSnapshotCache } from "@/data/provider-snapshot-cache";
@@ -35,7 +39,7 @@ type CheckoutDiffCachePayload = CheckoutDiffSnapshot;
 type ListTerminalsPayload = ListTerminalsResponse["payload"];
 
 interface CheckoutDiffCompare {
-  mode: "uncommitted" | "base" | "all";
+  mode: WorkingDiffComparison;
   baseRef?: string;
   ignoreWhitespace?: boolean;
 }
@@ -354,14 +358,12 @@ function reconcileCheckoutDiffSubscriptions(input: {
   }
   for (const [key, desired] of input.desired) {
     if (input.active.has(key)) continue;
-    const { mode, baseRef, ignoreWhitespace } = desired.compare;
-    const revision = mode === "uncommitted" ? "HEAD" : baseRef;
-    if (!revision) continue;
+    const { ignoreWhitespace } = desired.compare;
+    const endpoints = resolveWorkingDiffEndpoints(desired.compare);
+    if (!endpoints) continue;
     const subscription = input.client.observeDiff({
       cwd: desired.cwd,
-      base: { kind: "rev", rev: revision },
-      head: mode === "base" ? { kind: "rev", rev: "HEAD" } : { kind: "worktree" },
-      mergeBase: mode !== "uncommitted",
+      ...endpoints,
       ignoreWhitespace,
     });
     const registration = { ...desired, subscription };

@@ -440,7 +440,7 @@ test("Branch combines committed and pending edits and preserves an unfinished re
   const tree = page.getByTestId("changes-tree-panel").filter({ visible: true });
   const panel = page.getByTestId("working-diff-panel").filter({ visible: true });
   const mode = tree.getByRole("button", { name: "Diff mode", exact: true });
-  await expect(mode).toContainText("All changes");
+  await expect(mode).toContainText("Branch");
   await expectNetComparisonFiles(page, ["a-tracked.ts", "b-committed.ts"]);
   await expectRenderedAddedLine(page, "committed");
 
@@ -451,7 +451,7 @@ test("Branch combines committed and pending edits and preserves an unfinished re
       .fill("Unfinished review stays here");
     await writeFile(path.join(workspace.repoPath, "c-untracked.txt"), "untracked\n");
     await expectNetComparisonFiles(page, ["a-tracked.ts", "b-committed.ts", "c-untracked.txt"]);
-    await expect(mode).toContainText("All changes");
+    await expect(mode).toContainText("Branch");
     await expect(page.getByRole("textbox", { name: "Review comment" })).toHaveValue(
       "Unfinished review stays here",
     );
@@ -468,14 +468,14 @@ test("Branch combines committed and pending edits and preserves an unfinished re
     await expect(page.getByTestId("changes-primary-cta")).toContainText("Merge", {
       timeout: 30_000,
     });
-    await expect(mode).toContainText("All changes");
+    await expect(mode).toContainText("Branch");
     await expectNetComparisonFiles(page, ["a-tracked.ts", "b-committed.ts", "c-untracked.txt"]);
     await expectRenderedAddedLine(page, "working");
   });
   await test.step("undoing to the comparison base removes the net change", async () => {
     await writeFile(path.join(workspace.repoPath, "a-tracked.ts"), "base\n");
     await expectNetComparisonFiles(page, ["b-committed.ts", "c-untracked.txt"]);
-    await expect(mode).toContainText("All changes");
+    await expect(mode).toContainText("Branch");
   });
 });
 

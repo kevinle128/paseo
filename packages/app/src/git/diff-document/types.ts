@@ -30,6 +30,8 @@ export interface WorkingDiffMode {
   focusRequestId?: number;
   onFocusConsumed?: (requestKey: string) => void;
   workspaceFileDragScope?: { serverId: string; workspaceId: string };
+  /** Loads the lines a bar stands for. Absent when the host cannot serve them. */
+  onExpandUnmodified?: (path: string, hunkIndex: number) => void;
   onOpenFile?: (path: string) => void;
   onOpenToSide?: (path: string) => void;
   onAddToChat?: (path: string) => void;

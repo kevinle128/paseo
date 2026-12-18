@@ -2712,7 +2712,7 @@ const COMMIT_RECORD_SEPARATOR = "\x1e";
 // Record-separated, NUL-field-separated so arbitrary subject text stays parseable.
 // `%x1e`/`%x00` are git placeholders (literal text in the arg, real bytes in the
 // output) — passing actual NUL bytes as a process arg is rejected by Node.
-const COMMIT_LOG_FORMAT = "%x1e%H%x00%h%x00%an%x00%aI%x00%s";
+const COMMIT_LOG_FORMAT = "%x1e%H%x00%h%x00%an%x00%aI%x00%P%x00%s";
 
 type CheckoutCommitFileStatus = NonNullable<CheckoutCommitFile["status"]>;
 
@@ -2721,6 +2721,7 @@ interface ParsedCheckoutCommit {
   shortSha: string;
   authorName: string;
   authorDate: string;
+  parents: string[];
   subject: string;
   files: CheckoutCommitFile[];
 }
@@ -2765,6 +2766,7 @@ function parseCheckoutCommitRecords(stdout: string): ParsedCheckoutCommit[] {
         shortSha: fields.next().value ?? "",
         authorName: fields.next().value ?? "",
         authorDate: fields.next().value ?? "",
+        parents: (fields.next().value ?? "").split(" ").filter(Boolean),
         subject: fields.next().value ?? "",
         files: [],
       };
@@ -2930,6 +2932,7 @@ export async function listCheckoutCommits({
     subject: record.subject,
     authorName: record.authorName,
     authorDate: record.authorDate,
+    parents: record.parents,
     isOnRemote: !unpushedShas.has(record.sha),
     isOnBase: !workspaceShas.has(record.sha),
     files: record.files,

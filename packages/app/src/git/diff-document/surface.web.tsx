@@ -23,6 +23,7 @@ import {
 } from "./header-layout";
 import {
   hitTestDiffDocument,
+  unmodifiedBarAtHit,
   selectAllSource,
   selectCellSource,
   selectedSourceText,
@@ -188,6 +189,8 @@ export function DiffSurface(props: DiffSurfaceProps) {
   const measurement =
     readyTypographyResource === typographyResource ? typographyResource.measureText : null;
   const reviewActions = props.mode.kind === "working" ? props.mode.reviewActions : undefined;
+  const expandUnmodified =
+    props.mode.kind === "working" ? props.mode.onExpandUnmodified : undefined;
   const model = useMemo(() => {
     if (!loadedTypography || !measurement) {
       return emptyDiffDocumentModel({
@@ -825,6 +828,11 @@ export function DiffSurface(props: DiffSurfaceProps) {
             alreadyDragging: drag.moved,
           })
         : false;
+      const bar = drag && !moved ? unmodifiedBarAtHit(model, hit) : null;
+      if (bar && expandUnmodified) {
+        expandUnmodified(bar.path, bar.hunkIndex);
+        return;
+      }
       if (drag && !moved && drag.dismissSelectionOnClick) {
         setSelection(null);
         return;
@@ -841,7 +849,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
         reviewActions.onStartComment(hit.target);
       }
     },
-    [pointHit, reviewActions, setSelection],
+    [expandUnmodified, model, pointHit, reviewActions, setSelection],
   );
   const cancelPointer = useCallback(() => {
     dragRef.current = null;

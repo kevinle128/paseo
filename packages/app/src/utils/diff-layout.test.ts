@@ -3,7 +3,9 @@ import {
   buildReviewableDiffTargetKey,
   buildSplitDiffRows,
   buildUnifiedDiffLines,
+  applyExpandedLines,
   unmodifiedLinesBeforeHunk,
+  unmodifiedNewLinesBeforeHunk,
 } from "./diff-layout";
 import type { ParsedDiffFile } from "@/git/use-diff-query";
 import type { ReviewableDiffTarget } from "./diff-layout";
@@ -389,5 +391,128 @@ describe("unmodifiedLinesBeforeHunk", () => {
 
   it("returns zero for a missing hunk", () => {
     expect(unmodifiedLinesBeforeHunk(fileWithHunks([]), 0)).toBe(0);
+  });
+});
+
+describe("expanding unmodified lines", () => {
+  const source: ParsedDiffFile = {
+    path: "a.ts",
+    isNew: false,
+    isDeleted: false,
+    additions: 2,
+    deletions: 2,
+    hunks: [
+      {
+        oldStart: 4,
+        oldCount: 3,
+        newStart: 4,
+        newCount: 3,
+        lines: [
+          { type: "header", content: "@@ -4,3 +4,3 @@ fn" },
+          { type: "context", content: "l4" },
+          { type: "remove", content: "old5" },
+          { type: "add", content: "new5" },
+          { type: "context", content: "l6" },
+        ],
+      },
+      {
+        oldStart: 14,
+        oldCount: 3,
+        newStart: 14,
+        newCount: 3,
+        lines: [
+          { type: "header", content: "@@ -14,3 +14,3 @@" },
+          { type: "context", content: "l14" },
+          { type: "remove", content: "old15" },
+          { type: "add", content: "new15" },
+          { type: "context", content: "l16" },
+        ],
+      },
+    ],
+  };
+  const lines = (from: number, to: number) =>
+    new Map(
+      Array.from({ length: to - from + 1 }, (_, index) => [from + index, `l${from + index}`]),
+    );
+
+  it("names the new-file lines each bar stands for", () => {
+    expect(unmodifiedNewLinesBeforeHunk(source, 0)).toEqual({ start: 1, end: 3 });
+    expect(unmodifiedNewLinesBeforeHunk(source, 1)).toEqual({ start: 7, end: 13 });
+  });
+
+  it("leaves the file untouched until lines are fetched", () => {
+    expect(applyExpandedLines(source, new Map())).toBe(source);
+  });
+
+  it("extends the first hunk upward and removes its bar once the lines arrive", () => {
+    const expanded = applyExpandedLines(source, lines(1, 3));
+    expect(expanded.hunks).toHaveLength(2);
+    expect(expanded.hunks[0]).toMatchObject({ oldStart: 1, oldCount: 6, newStart: 1, newCount: 6 });
+    expect(expanded.hunks[0].lines.slice(0, 5).map((line) => line.content)).toEqual([
+      "@@ -1,6 +1,6 @@ fn",
+      "l1",
+      "l2",
+      "l3",
+      "l4",
+    ]);
+    expect(unmodifiedLinesBeforeHunk(expanded, 0)).toBe(0);
+    expect(unmodifiedLinesBeforeHunk(expanded, 1)).toBe(7);
+  });
+
+  it("keeps a bar for the lines that were not fetched", () => {
+    const expanded = applyExpandedLines(source, lines(11, 13));
+    expect(expanded.hunks[1]).toMatchObject({
+      oldStart: 11,
+      oldCount: 6,
+      newStart: 11,
+      newCount: 6,
+    });
+    expect(unmodifiedLinesBeforeHunk(expanded, 1)).toBe(4);
+  });
+
+  it("joins two hunks when every line between them is fetched", () => {
+    const expanded = applyExpandedLines(source, lines(7, 13));
+    expect(expanded.hunks).toHaveLength(1);
+    expect(expanded.hunks[0]).toMatchObject({
+      oldStart: 4,
+      oldCount: 13,
+      newStart: 4,
+      newCount: 13,
+    });
+    expect(expanded.hunks[0].lines.filter((line) => line.type === "header")).toEqual([
+      { type: "header", content: "@@ -4,13 +4,13 @@ fn" },
+    ]);
+    expect(expanded.hunks[0].lines.map((line) => line.content).slice(4, 12)).toEqual([
+      "l6",
+      "l7",
+      "l8",
+      "l9",
+      "l10",
+      "l11",
+      "l12",
+      "l13",
+    ]);
+  });
+
+  it("does not move a hunk that adds lines at its own start", () => {
+    const added: ParsedDiffFile = {
+      ...source,
+      hunks: [
+        {
+          oldStart: 4,
+          oldCount: 0,
+          newStart: 5,
+          newCount: 2,
+          lines: [
+            { type: "header", content: "@@ -4,0 +5,2 @@" },
+            { type: "add", content: "x" },
+            { type: "add", content: "y" },
+          ],
+        },
+      ],
+    };
+    expect(unmodifiedNewLinesBeforeHunk(added, 0)).toEqual({ start: 1, end: 4 });
+    const expanded = applyExpandedLines(added, lines(1, 4));
+    expect(expanded.hunks[0]).toMatchObject({ oldStart: 1, oldCount: 4, newStart: 1, newCount: 6 });
   });
 });

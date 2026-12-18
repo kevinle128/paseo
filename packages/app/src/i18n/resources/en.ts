@@ -1166,6 +1166,7 @@ export const en = {
         unstaged: "Unstaged",
         staged: "Staged",
         scopeUpdateHost: "Update this host to use the dimmed scopes.",
+        noCommits: "No commits",
         unmodifiedLine: "{{count}} unmodified line",
         unmodifiedLines: "{{count}} unmodified lines",
         compareBranch: {

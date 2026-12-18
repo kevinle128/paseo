@@ -1181,6 +1181,7 @@ export const fr: TranslationResources = {
         unstaged: "Non indexé",
         staged: "Indexé",
         scopeUpdateHost: "Mettez à jour cet hôte pour utiliser les portées grisées.",
+        noCommits: "Aucun commit",
         unmodifiedLine: "{{count}} ligne inchangée",
         unmodifiedLines: "{{count}} lignes inchangées",
         compareBranch: {

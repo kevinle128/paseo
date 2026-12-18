@@ -8,16 +8,18 @@ import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import {
   checkoutDiffComparisonError,
   deriveCheckoutDiffResult,
+  requiresDiffUpdate,
   type CheckoutDiffSnapshot,
 } from "./diff-snapshot";
 export { deriveCheckoutDiffResult } from "./diff-snapshot";
 import type { ParsedDiffFile } from "@getpaseo/protocol/messages";
+import { requiresBaseRef, type WorkingDiffComparison } from "@/git/working-diff-comparison/state";
 import { checkoutDiffQueryKey } from "@/git/query-keys";
 
 interface UseCheckoutDiffQueryOptions {
   serverId: string;
   cwd: string;
-  mode: "uncommitted" | "base" | "all";
+  mode: WorkingDiffComparison;
   baseRef?: string;
   ignoreWhitespace?: boolean;
   enabled?: boolean;
@@ -33,13 +35,13 @@ export type DiffLine = DiffHunk["lines"][number];
 export type HighlightToken = NonNullable<DiffLine["tokens"]>[number];
 
 function normalizeCheckoutDiffCompare(compare: {
-  mode: "uncommitted" | "base" | "all";
+  mode: WorkingDiffComparison;
   baseRef?: string;
   ignoreWhitespace?: boolean;
-}): { mode: "uncommitted" | "base" | "all"; baseRef?: string; ignoreWhitespace?: boolean } {
+}): { mode: WorkingDiffComparison; baseRef?: string; ignoreWhitespace?: boolean } {
   const ignoreWhitespace = compare.ignoreWhitespace === true;
-  if (compare.mode === "uncommitted") {
-    return { mode: "uncommitted", ignoreWhitespace };
+  if (!requiresBaseRef(compare.mode)) {
+    return { mode: compare.mode, ignoreWhitespace };
   }
   const trimmedBaseRef = compare.baseRef?.trim();
   return trimmedBaseRef
@@ -60,7 +62,11 @@ export function useCheckoutDiffQuery({
   const allSupported = useSessionStore(
     (state) => state.sessions[serverId]?.serverInfo?.features?.checkoutDiffAll === true,
   );
-  const requiresUpdate = mode === "all" && !allSupported;
+  // COMPAT(diffScopes): added in v0.21.0, remove after 2027-06-18 once host floor includes diff scopes.
+  const scopesSupported = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.diffScopes === true,
+  );
+  const requiresUpdate = requiresDiffUpdate({ mode, allSupported, scopesSupported });
   const retainedPanelActive = useRetainedPanelActive();
   const queryEnabled = enabled && retainedPanelActive;
   const isConnected = useHostRuntimeIsConnected(serverId);
@@ -109,7 +115,13 @@ export function useCheckoutDiffQuery({
 
   const boundaryError =
     requiresUpdate && isConnected
-      ? { code: "UNKNOWN" as const, message: "Update the host to view All changes" }
+      ? {
+          code: "UNKNOWN" as const,
+          message:
+            mode === "all"
+              ? "Update the host to view All changes"
+              : "Update the host to view this comparison",
+        }
       : comparisonError;
   return deriveCheckoutDiffResult(
     boundaryError

@@ -26,6 +26,13 @@ interface UseWorkingDiffOptions {
   presentation?: string;
 }
 
+function resolveCheckoutBaseRef(
+  gitStatus: { comparisonBaseRef?: string | null; baseRef?: string | null } | null,
+  modernDiff: boolean,
+): string | undefined {
+  return (modernDiff ? gitStatus?.comparisonBaseRef : gitStatus?.baseRef) ?? undefined;
+}
+
 export function useWorkingDiff({
   serverId,
   workspaceId,
@@ -51,23 +58,28 @@ export function useWorkingDiff({
     (state) => state.sessions[serverId]?.serverInfo?.features?.diffSubscription === true,
   );
   // COMPAT(diffSubscription): added in v0.15.0, remove after 2027-05-06.
-  const checkoutBaseRef =
-    (modernDiff ? gitStatus?.comparisonBaseRef : gitStatus?.baseRef) ?? undefined;
+  const checkoutBaseRef = resolveCheckoutBaseRef(gitStatus, modernDiff);
   const defaultBaseRef = gitStatus?.defaultBaseRef ?? checkoutBaseRef;
   const currentBranchName =
     gitStatus?.currentBranch && gitStatus.currentBranch !== "HEAD" ? gitStatus.currentBranch : null;
 
-  const { scope, pickedBaseRef, selectScope, selectBase } = useWorkingDiffComparison({
-    serverId,
-    workspaceId,
-    cwd,
-  });
-  const { mode: diffMode, baseRef } = resolveWorkingDiffCompare({
+  const { scope, pickedBaseRef, commit, selectScope, selectBase, selectCommit } =
+    useWorkingDiffComparison({ serverId, workspaceId, cwd });
+  // COMPAT(diffScopes): added in v0.21.0, remove after 2027-06-18 once host floor includes diff scopes.
+  const diffScopesSupported = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.diffScopes === true,
+  );
+  const { mode: diffMode, baseRef: compareRef } = resolveWorkingDiffCompare({
     scope,
     pickedBaseRef,
     checkoutBaseRef,
+    commit,
   });
+  // The branch the compare picker shows. A Committed scope compares a commit instead.
+  const baseRef = pickedBaseRef ?? checkoutBaseRef;
   const selectUncommitted = useCallback(() => selectScope("uncommitted"), [selectScope]);
+  const selectUnstaged = useCallback(() => selectScope("unstaged"), [selectScope]);
+  const selectStaged = useCallback(() => selectScope("staged"), [selectScope]);
   const selectBranch = useCallback(() => selectScope("branch"), [selectScope]);
 
   const {
@@ -80,7 +92,7 @@ export function useWorkingDiff({
     serverId,
     cwd,
     mode: diffMode,
-    baseRef,
+    baseRef: compareRef,
     ignoreWhitespace,
     enabled: enabled && isGit,
     queryScope,
@@ -93,10 +105,10 @@ export function useWorkingDiff({
         workspaceId,
         cwd,
         mode: diffMode,
-        baseRef,
+        baseRef: compareRef,
         ignoreWhitespace,
       }),
-    [baseRef, cwd, diffMode, ignoreWhitespace, serverId, workspaceId],
+    [compareRef, cwd, diffMode, ignoreWhitespace, serverId, workspaceId],
   );
   const reviewActions = useInlineReviewController({ reviewDraftKey, presentation });
   const reviewAttachment = useReviewAttachmentSnapshot({
@@ -104,7 +116,7 @@ export function useWorkingDiff({
     diffFiles: files,
     cwd,
     mode: diffMode,
-    baseRef,
+    baseRef: compareRef,
   });
 
   const reviewFeedback = useReviewFeedback({
@@ -125,7 +137,12 @@ export function useWorkingDiff({
     defaultBaseRef,
     currentBranchName,
     diffMode,
+    compareRef,
+    diffScopesSupported,
     selectUncommitted,
+    selectUnstaged,
+    selectStaged,
+    selectCommit,
     selectBranch,
     selectBase,
     files,

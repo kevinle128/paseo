@@ -1,10 +1,37 @@
+import type { DiffEndpoint } from "@getpaseo/protocol/messages";
 import { normalizeWorkspacePath } from "@/utils/workspace-identity";
 
-/** The compare mode the daemon understands. */
-export type WorkingDiffComparison = "uncommitted" | "base" | "all";
+/**
+ * The compare the daemon runs. The first three are the legacy checkout modes. The rest need a host
+ * that advertises `diffScopes`. `commit` and `rootCommit` carry the commit sha in `baseRef`.
+ */
+export type WorkingDiffComparison =
+  | "uncommitted"
+  | "base"
+  | "all"
+  | "staged"
+  | "unstaged"
+  | "commit"
+  | "rootCommit";
 
 /** What the user picks in the Changes scope menu. Each scope resolves to one daemon compare. */
-export type WorkingDiffScope = "uncommitted" | "branch";
+export type WorkingDiffScope = "uncommitted" | "unstaged" | "staged" | "commit" | "branch";
+
+/** The commit a Committed scope shows. A root commit has no parent to compare against. */
+export interface WorkingDiffCommit {
+  sha: string;
+  root: boolean;
+}
+
+/** Modes a daemon without `diffScopes` cannot run. */
+export function requiresDiffScopes(mode: WorkingDiffComparison): boolean {
+  return mode === "staged" || mode === "unstaged" || mode === "commit" || mode === "rootCommit";
+}
+
+/** Modes that need a ref in `baseRef` before the daemon can run them. */
+export function requiresBaseRef(mode: WorkingDiffComparison): boolean {
+  return mode === "base" || mode === "all" || mode === "commit" || mode === "rootCommit";
+}
 
 export const DEFAULT_WORKING_DIFF_SCOPE: WorkingDiffScope = "branch";
 
@@ -12,6 +39,8 @@ export interface WorkingDiffComparisonOverride {
   scope: WorkingDiffScope;
   /** The branch the user picked in the compare picker. Absent means the checkout's own base. */
   baseRef?: string;
+  /** The commit picked in the Committed menu. Kept so Committed returns to the same commit. */
+  commit?: WorkingDiffCommit;
 }
 
 export interface WorkingDiffComparisonState {
@@ -59,6 +88,26 @@ export function selectWorkingDiffBaseInState(
   };
 }
 
+export function selectWorkingDiffCommitInState(
+  state: WorkingDiffComparisonState,
+  input: WorkingDiffCheckoutIdentity & { commit: WorkingDiffCommit },
+): WorkingDiffComparisonState {
+  const key = workingDiffComparisonKey(input);
+  return {
+    overrides: {
+      ...state.overrides,
+      [key]: { ...state.overrides[key], scope: "commit", commit: input.commit },
+    },
+  };
+}
+
+export function resolveWorkingDiffCommitFromState(
+  state: WorkingDiffComparisonState,
+  input: WorkingDiffCheckoutIdentity,
+): WorkingDiffCommit | undefined {
+  return state.overrides[workingDiffComparisonKey(input)]?.commit;
+}
+
 export function resolveWorkingDiffScopeFromState(
   state: WorkingDiffComparisonState,
   input: WorkingDiffCheckoutIdentity,
@@ -75,13 +124,75 @@ export function resolveWorkingDiffPickedBaseFromState(
 
 /**
  * The daemon compare for a scope. Branch compares the picked branch with the working tree, so committed and pending edits show together.
- * The base ref is kept for every scope so review drafts and labels stay tied to the same base.
+ * `baseRef` is what the compare itself needs: the branch (kept for every scope so review drafts stay
+ * tied to the same base), or the commit sha for a Committed scope.
  */
 export function resolveWorkingDiffCompare(input: {
   scope: WorkingDiffScope;
   pickedBaseRef?: string;
   checkoutBaseRef?: string;
+  commit?: WorkingDiffCommit;
 }): { mode: WorkingDiffComparison; baseRef?: string } {
   const baseRef = input.pickedBaseRef ?? input.checkoutBaseRef;
-  return { mode: input.scope === "uncommitted" ? "uncommitted" : "all", baseRef };
+  switch (input.scope) {
+    case "uncommitted":
+    case "unstaged":
+    case "staged":
+      return { mode: input.scope, baseRef };
+    case "commit":
+      if (input.commit) {
+        return {
+          mode: input.commit.root ? "rootCommit" : "commit",
+          baseRef: input.commit.sha,
+        };
+      }
+      return { mode: "all", baseRef };
+    case "branch":
+      return { mode: "all", baseRef };
+  }
+}
+
+/**
+ * The endpoint pair a compare runs on `diff.subscribe`, or null while it lacks its ref.
+ * The index endpoint is read from a private snapshot on the daemon, so no scope writes the real index.
+ * A merge commit compares against its first parent.
+ */
+export function resolveWorkingDiffEndpoints(input: {
+  mode: WorkingDiffComparison;
+  baseRef?: string;
+}): { base: DiffEndpoint; head: DiffEndpoint; mergeBase: boolean } | null {
+  const { mode, baseRef } = input;
+  if (requiresBaseRef(mode) && !baseRef) return null;
+  switch (mode) {
+    case "uncommitted":
+      return { base: { kind: "rev", rev: "HEAD" }, head: { kind: "worktree" }, mergeBase: false };
+    case "base":
+      return {
+        base: { kind: "rev", rev: baseRef as string },
+        head: { kind: "rev", rev: "HEAD" },
+        mergeBase: true,
+      };
+    case "all":
+      return {
+        base: { kind: "rev", rev: baseRef as string },
+        head: { kind: "worktree" },
+        mergeBase: true,
+      };
+    case "staged":
+      return { base: { kind: "rev", rev: "HEAD" }, head: { kind: "index" }, mergeBase: false };
+    case "unstaged":
+      return { base: { kind: "index" }, head: { kind: "worktree" }, mergeBase: false };
+    case "commit":
+      return {
+        base: { kind: "rev", rev: `${baseRef}^1` },
+        head: { kind: "rev", rev: baseRef as string },
+        mergeBase: false,
+      };
+    case "rootCommit":
+      return {
+        base: { kind: "empty" },
+        head: { kind: "rev", rev: baseRef as string },
+        mergeBase: false,
+      };
+  }
 }

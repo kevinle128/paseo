@@ -3,6 +3,7 @@ import { mkdtemp, writeFile, rm, readFile, lstat, utimes } from "node:fs/promise
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, test } from "vitest";
+import { readDiffFileLines } from "./file-lines.js";
 import { listComparison, type Comparison } from "./git.js";
 
 test("working tree comparisons preserve staged deletions whose file remains on disk", async () => {
@@ -813,5 +814,126 @@ test("an uninitialized submodule below a bare repository layout does not fail th
     }
   } finally {
     await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+async function makeRepo(prefix: string) {
+  const cwd = await mkdtemp(join(tmpdir(), prefix));
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" }).trim();
+  git("init", "-b", "main");
+  git("config", "user.email", "test@example.com");
+  git("config", "user.name", "Test");
+  return { cwd, git, cleanup: () => rm(cwd, { recursive: true, force: true }) };
+}
+
+async function listPaths(compare: Parameters<typeof listComparison>[0]): Promise<string[]> {
+  const comparison = await listComparison({ highlight: false, ...compare });
+  try {
+    return comparison.files.map((file) => file.entry.path);
+  } finally {
+    await comparison.close();
+  }
+}
+
+test("staged and unstaged scopes split pending edits and keep the real index untouched", async () => {
+  const { cwd, git, cleanup } = await makeRepo("diff-scopes-");
+  try {
+    await writeFile(join(cwd, "tracked.ts"), "a\n");
+    await writeFile(join(cwd, "staged.ts"), "s\n");
+    git("add", ".");
+    git("commit", "-m", "base");
+    await writeFile(join(cwd, "staged.ts"), "s2\n");
+    git("add", "staged.ts");
+    await writeFile(join(cwd, "tracked.ts"), "a2\n");
+    await writeFile(join(cwd, "untracked.ts"), "u\n");
+    const indexPath = join(cwd, git("rev-parse", "--git-path", "index"));
+    const originalIndex = await readFile(indexPath);
+
+    expect(
+      await listPaths({ cwd, base: { kind: "rev", rev: "HEAD" }, head: { kind: "index" } }),
+    ).toEqual(["staged.ts"]);
+    expect(await listPaths({ cwd, base: { kind: "index" }, head: { kind: "worktree" } })).toEqual([
+      "tracked.ts",
+      "untracked.ts",
+    ]);
+    expect(await readFile(indexPath)).toEqual(originalIndex);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("a commit scope shows only that commit for normal, root and merge commits", async () => {
+  const { cwd, git, cleanup } = await makeRepo("diff-commit-scope-");
+  try {
+    await writeFile(join(cwd, "root.ts"), "r\n");
+    git("add", ".");
+    git("commit", "-m", "root");
+    const root = git("rev-parse", "HEAD");
+    git("checkout", "-b", "feature");
+    await writeFile(join(cwd, "feature.ts"), "f\n");
+    git("add", ".");
+    git("commit", "-m", "feature");
+    git("checkout", "main");
+    await writeFile(join(cwd, "main.ts"), "m\n");
+    git("add", ".");
+    git("commit", "-m", "main");
+    const normal = git("rev-parse", "HEAD");
+    git("merge", "--no-ff", "feature", "-m", "merge");
+    const merge = git("rev-parse", "HEAD");
+
+    expect(
+      await listPaths({ cwd, base: { kind: "empty" }, head: { kind: "rev", rev: root } }),
+    ).toEqual(["root.ts"]);
+    expect(
+      await listPaths({
+        cwd,
+        base: { kind: "rev", rev: `${normal}^1` },
+        head: { kind: "rev", rev: normal },
+      }),
+    ).toEqual(["main.ts"]);
+    expect(
+      await listPaths({
+        cwd,
+        base: { kind: "rev", rev: `${merge}^1` },
+        head: { kind: "rev", rev: merge },
+      }),
+    ).toEqual(["feature.ts"]);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("file lines come from the endpoint's own revision, not the working file", async () => {
+  const { cwd, git, cleanup } = await makeRepo("diff-file-lines-");
+  try {
+    await writeFile(join(cwd, "x.ts"), "one\ntwo\nthree\nfour\n");
+    git("add", ".");
+    git("commit", "-m", "base");
+    const base = git("rev-parse", "HEAD");
+    await writeFile(join(cwd, "x.ts"), "one\nTWO\nthree\nfour\n");
+    git("add", "x.ts");
+    await writeFile(join(cwd, "x.ts"), "one\nTWO\nTHREE\nfour\n");
+    const read = (
+      endpoint: Parameters<typeof readDiffFileLines>[0]["endpoint"],
+      range = { startLine: 2, endLine: 3 },
+    ) => readDiffFileLines({ cwd, endpoint, path: "x.ts", ...range });
+
+    expect(await read({ kind: "rev", rev: base })).toEqual(["two", "three"]);
+    expect(await read({ kind: "index" })).toEqual(["TWO", "three"]);
+    expect(await read({ kind: "worktree" })).toEqual(["TWO", "THREE"]);
+    expect(await read({ kind: "empty" })).toEqual([]);
+    expect(await read({ kind: "worktree" }, { startLine: 4, endLine: 9 })).toEqual(["four"]);
+    await expect(
+      readDiffFileLines({
+        cwd,
+        endpoint: { kind: "worktree" },
+        path: "../x.ts",
+        startLine: 1,
+        endLine: 2,
+      }),
+    ).rejects.toThrow("Invalid path");
+  } finally {
+    await cleanup();
   }
 });

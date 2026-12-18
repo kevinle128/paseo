@@ -1,6 +1,7 @@
 import type { Query, QueryClient } from "@tanstack/react-query";
 import { normalizeWorkspacePath } from "@/utils/workspace-identity";
 import { prPanePipelineQueryKind, prPaneTimelineQueryKind } from "./pull-request-panel/query-keys";
+import type { WorkingDiffComparison } from "./working-diff-comparison/state";
 
 function canonicalCheckoutCwd(cwd: string): string {
   return normalizeWorkspacePath(cwd) ?? cwd;
@@ -29,7 +30,7 @@ export function checkoutStatusQueryKey(serverId: string, cwd: string) {
 export function checkoutDiffQueryKey(
   serverId: string,
   cwd: string,
-  mode: "uncommitted" | "base" | "all",
+  mode: WorkingDiffComparison,
   baseRef?: string,
   ignoreWhitespace?: boolean,
 ) {

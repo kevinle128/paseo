@@ -1,3 +1,4 @@
+import { unmodifiedLinesBeforeHunk } from "@/utils/diff-layout";
 import { fileAtDocumentOffset, fragmentWidthForRange } from "./model";
 import type {
   DiffCell,
@@ -47,6 +48,23 @@ export function hitTestDiffDocument(input: {
     },
     graphemeOffset: graphemeOffsetAtPoint(point),
   };
+}
+
+/** The "N unmodified lines" bar under a hit, which the user can expand. */
+export function unmodifiedBarAtHit(
+  model: DiffDocumentModel,
+  hit: DiffHit | null,
+): { path: string; hunkIndex: number } | null {
+  if (hit?.kind !== "cell") return null;
+  const row = model.rows[hit.position.rowIndex];
+  if (row?.kind !== "line") return null;
+  const cell = row.cells[hit.position.cellIndex];
+  const section = model.files[row.fileIndex];
+  if (!cell || cell.type !== "header" || !section) return null;
+  const { hunkIndex } = cell.sourceIdentity;
+  return unmodifiedLinesBeforeHunk(section.file, hunkIndex) > 0
+    ? { path: row.path, hunkIndex }
+    : null;
 }
 
 export function characterOffsetAtPoint(input: {

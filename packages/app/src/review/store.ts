@@ -248,7 +248,7 @@ export function buildReviewAttachmentSnapshot(
     type: "review",
     mimeType: "application/paseo-review",
     cwd: input.cwd,
-    mode: input.mode,
+    mode: reviewAttachmentMode(input.mode),
     baseRef: normalizeBaseRef(input.baseRef) || null,
     comments,
   };
@@ -297,6 +297,14 @@ export function useReviewDraftCommentsForAttachment(input: {
 
 export function useReviewCommentCount(key: string): number {
   return useReviewDraftStore((state) => state.drafts[key]?.length ?? 0);
+}
+
+// The review attachment names one of three modes. Pending-change scopes read as uncommitted
+// and a single commit reads as a comparison with its sha in `baseRef`.
+function reviewAttachmentMode(mode: ReviewDraftMode): ReviewAttachment["mode"] {
+  if (mode === "staged" || mode === "unstaged") return "uncommitted";
+  if (mode === "commit" || mode === "rootCommit") return "base";
+  return mode;
 }
 
 export function useReviewAttachmentSnapshot(input: {

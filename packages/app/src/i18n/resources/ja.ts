@@ -1169,6 +1169,7 @@ export const ja: TranslationResources = {
         unstaged: "未ステージ",
         staged: "ステージ済み",
         scopeUpdateHost: "このホストを更新すると、淡色表示のスコープを使えます。",
+        noCommits: "コミットなし",
         unmodifiedLine: "変更なしの {{count}} 行",
         unmodifiedLines: "変更なしの {{count}} 行",
         compareBranch: {

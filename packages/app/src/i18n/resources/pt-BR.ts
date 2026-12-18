@@ -1179,6 +1179,7 @@ export const ptBR: TranslationResources = {
         unstaged: "Fora do stage",
         staged: "No stage",
         scopeUpdateHost: "Atualize este host para usar os escopos esmaecidos.",
+        noCommits: "Nenhum commit",
         unmodifiedLine: "{{count}} linha sem alteração",
         unmodifiedLines: "{{count}} linhas sem alteração",
         compareBranch: {
