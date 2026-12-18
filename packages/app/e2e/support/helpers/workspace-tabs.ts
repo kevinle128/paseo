@@ -145,7 +145,8 @@ export async function openFilesPanel(page: Page): Promise<void> {
 /** Presses the + button of the Side panel, which opens its New tab launcher. */
 export async function openSidePanelNewTab(page: Page): Promise<void> {
   const explorer = await ensureExplorerSidebar(page);
-  await explorer.getByRole("button", { name: "New tab", exact: true }).click();
+  // By testID: a New tab already open in the rail is also a button named "New tab".
+  await explorer.getByTestId("workspace-new-tab-button").first().click();
   await expect(visibleTestId(page, "workspace-new-tab-panel").first()).toBeVisible({
     timeout: 10_000,
   });

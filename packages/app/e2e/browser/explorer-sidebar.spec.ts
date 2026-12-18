@@ -209,9 +209,7 @@ test("Explorer keeps Files and Changes close actions in the context menu", async
   }
 });
 
-test("moves agents into Explorer and keeps the shared Agent launcher available", async ({
-  page,
-}, testInfo) => {
+test("refuses to drop an agent tab into the Side panel", async ({ page }, testInfo) => {
   const workspace = await seedWorkspace({ repoPrefix: "explorer-agent-drag-" });
   try {
     await gotoWorkspace(page, workspace.workspaceId);
@@ -227,9 +225,10 @@ test("moves agents into Explorer and keeps the shared Agent launcher available",
     const main = page.getByTestId("workspace-pane-main");
     await expect(main.getByTestId(`workspace-tab-agent_${agent.id}`)).toBeVisible();
     await dragTabIntoExplorer(page, `agent_${agent.id}`);
-    await expect(explorer.getByTestId(`workspace-tab-agent_${agent.id}`)).toBeVisible();
-    await expect(main.getByTestId(`workspace-tab-agent_${agent.id}`)).toHaveCount(0);
-    await testInfo.attach("agent-in-explorer", {
+    // Agent tabs belong to the Main panel; the drop is refused and the tab stays put.
+    await expect(main.getByTestId(`workspace-tab-agent_${agent.id}`)).toBeVisible();
+    await expect(explorer.getByTestId(`workspace-tab-agent_${agent.id}`)).toHaveCount(0);
+    await testInfo.attach("agent-stays-in-main", {
       body: await page.screenshot(),
       contentType: "image/png",
     });

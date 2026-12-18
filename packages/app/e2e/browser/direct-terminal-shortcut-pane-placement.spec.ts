@@ -86,9 +86,16 @@ async function expectPanesKeepTabRails(page: Page, panes: Locator[]) {
   ).toHaveCount(0);
 }
 
-async function launchTerminalFromPaneRail(page: Page, pane: Locator) {
+// Terminals always open in the Side panel, whichever Main pane asked for them.
+async function launchTerminalInSidePanel(page: Page, pane: Locator) {
   await launchFromSidePanel(page, /^Terminal/);
-  await expect(pane.getByTestId("terminal-surface")).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page
+      .getByTestId("workspace-explorer-sidebar")
+      .filter({ visible: true })
+      .getByTestId("terminal-surface"),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(pane.getByTestId("terminal-surface")).toHaveCount(0);
 }
 
 async function maximizeAndRestorePane(pane: Locator) {
@@ -96,14 +103,14 @@ async function maximizeAndRestorePane(pane: Locator) {
   await pane.getByTestId("workspace-restore-pane").click();
 }
 
-test("narrow split panes keep their tab rails and launches stay in the owning pane", async ({
+test("narrow split panes keep their tab rails and terminals open in the Side panel", async ({
   page,
 }) => {
   const workspace = await seedWorkspace({ repoPrefix: "narrow-split-launch-" });
   try {
     const { originalPane, otherPane } = await prepareNarrowSplit(page, workspace.workspaceId);
     await expectPanesKeepTabRails(page, [originalPane, otherPane]);
-    await launchTerminalFromPaneRail(page, originalPane);
+    await launchTerminalInSidePanel(page, originalPane);
     await expect(otherPane.getByTestId("workspace-new-tab-panel")).toBeVisible();
     await maximizeAndRestorePane(originalPane);
     await expect(otherPane).toBeVisible();
