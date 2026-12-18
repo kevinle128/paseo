@@ -1,4 +1,5 @@
-import { lstat, readFile, realpath } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { DiffEndpoint } from "@getpaseo/protocol/messages";
 import { readGitFileContentAtRef } from "../../utils/git-file-contents.js";
@@ -16,6 +17,42 @@ export interface FileLinesInput {
   path: string;
   startLine: number;
   endLine: number;
+}
+
+const READ_CHUNK_BYTES = 64 * 1024;
+
+/**
+ * Reads the checked file through one handle. The caller's checks run on pathnames, so a file or
+ * parent swapped in between could lead elsewhere: the handle must still be the contained file,
+ * and the byte ceiling applies to what is read, not to the size seen before opening.
+ */
+async function readContainedFile(input: {
+  realRoot: string;
+  realFile: string;
+  path: string;
+}): Promise<string | null> {
+  const handle = await open(input.realFile, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile()) return null;
+    const [now, nowReal] = await Promise.all([lstat(input.realFile), realpath(input.realFile)]);
+    if (now.dev !== opened.dev || now.ino !== opened.ino) return null;
+    if (!isPathInsideRoot(input.realRoot, nowReal)) return null;
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for (;;) {
+      const buffer = Buffer.alloc(READ_CHUNK_BYTES);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+      if (total > MAX_WORKTREE_FILE_BYTES)
+        throw new DiffReadError("INVALID_COMPARE", `File too large: ${input.path}`);
+      chunks.push(buffer.subarray(0, bytesRead));
+    }
+    return Buffer.concat(chunks, total).toString("utf8");
+  } finally {
+    await handle.close();
+  }
 }
 
 // The index is read with `git show :path`, which never writes it.
@@ -43,9 +80,11 @@ async function readEndpointContent(input: FileLinesInput): Promise<string | null
     if (!isPathInsideRoot(realRoot, realFile)) return null;
     if (stats.size > MAX_WORKTREE_FILE_BYTES)
       throw new DiffReadError("INVALID_COMPARE", `File too large: ${path}`);
-    return await readFile(absolutePath, "utf8");
+    return await readContainedFile({ realRoot, realFile, path });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    const code = (error as NodeJS.ErrnoException).code;
+    // ELOOP: the file became a symlink after the checks; O_NOFOLLOW refuses it.
+    if (code === "ENOENT" || code === "ELOOP") return null;
     throw error;
   }
 }

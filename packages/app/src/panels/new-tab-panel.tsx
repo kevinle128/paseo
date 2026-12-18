@@ -148,7 +148,8 @@ function LauncherSearch({
   const client = useSessionStore((state) => state.sessions[serverId]?.client ?? null);
   const cwd = useWorkspaceDirectory(serverId, workspaceId);
   const queryRef = useRef("");
-  // Each search, and unmounting the launcher, supersedes any lookup still in flight.
+  // Each search, each edit of the query, and unmounting the launcher supersede any lookup
+  // still in flight.
   const searchGenerationRef = useRef(0);
   useEffect(() => {
     const generation = searchGenerationRef;
@@ -157,6 +158,7 @@ function LauncherSearch({
     };
   }, []);
   const handleChangeText = useCallback((text: string) => {
+    if (text !== queryRef.current) searchGenerationRef.current += 1;
     queryRef.current = text;
   }, []);
 
