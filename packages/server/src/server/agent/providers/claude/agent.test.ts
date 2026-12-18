@@ -1586,10 +1586,11 @@ describe("ClaudeAgentSession features", () => {
   test("cancels a turn start interrupted while it waits for per-turn context", async () => {
     const { queryFactory, queryMock } = createQueryMock();
     const sent: SDKUserMessage[] = [];
+    async function collectSentMessages(prompt: AsyncIterable<SDKUserMessage>) {
+      for await (const message of prompt) sent.push(message);
+    }
     queryFactory.mockImplementation((input: { prompt: AsyncIterable<SDKUserMessage> }) => {
-      void (async () => {
-        for await (const message of input.prompt) sent.push(message);
-      })();
+      void collectSentMessages(input.prompt);
       return queryMock;
     });
     const session = await new ClaudeAgentClient({

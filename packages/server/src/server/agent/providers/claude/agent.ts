@@ -2923,17 +2923,21 @@ class ClaudeAgentSession implements AgentSession {
     return result;
   }
 
-  async startTurn(
-    prompt: AgentPromptInput,
-    options?: AgentRunOptions,
-  ): Promise<{ turnId: string }> {
-    await this.ensureHistoryReady();
+  private assertCanStartTurn(): void {
     if (this.closed) {
       throw new Error("Claude session is closed");
     }
     if (this.activeForegroundTurnId || this.pendingTurnStart) {
       throw new Error("A foreground turn is already active");
     }
+  }
+
+  async startTurn(
+    prompt: AgentPromptInput,
+    options?: AgentRunOptions,
+  ): Promise<{ turnId: string }> {
+    await this.ensureHistoryReady();
+    this.assertCanStartTurn();
     let userContext: string | undefined;
     if (!this.hasTypedSlashCommand(prompt)) {
       // Stop rejects the wait at once, so a slow hook neither holds the start nor blocks the next one.
