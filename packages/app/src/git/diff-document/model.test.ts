@@ -12,6 +12,8 @@ import {
 } from "./model";
 import type { BuildDiffDocumentModelInput, DiffCell, TextMeasurer } from "./types";
 
+const unmodifiedLabel = (count: number) => `${count} unmodified lines`;
+
 const measurer: TextMeasurer = { measure: (text) => Array.from(text).length * 10 };
 
 function file(path = "src/a.ts"): ParsedDiffFile {
@@ -65,7 +67,7 @@ function input(overrides: Partial<BuildDiffDocumentModelInput> = {}): BuildDiffD
       statusWarning: "orange",
       syntax: {},
     },
-    labels: { binary: "Binary", tooLarge: "Too large" },
+    labels: { binary: "Binary", tooLarge: "Too large", unmodifiedLines: unmodifiedLabel },
     ...overrides,
   };
 }
@@ -190,6 +192,48 @@ describe("diff document model", () => {
       materializationWindow: { top: FILE_HEADER_HEIGHT, height: 54 },
     });
     expect(advancedCharacters).toBe(0);
+  });
+
+  it.each(["unified", "split"] as const)(
+    "shows the lines skipped between hunks as a bar in %s layout",
+    (layout) => {
+      const source = file("gap.ts");
+      source.hunks = [
+        {
+          oldStart: 10,
+          oldCount: 2,
+          newStart: 10,
+          newCount: 2,
+          lines: [
+            { type: "header", content: "@@ -10,2 +10,2 @@" },
+            { type: "context", content: "before" },
+            { type: "add", content: "added" },
+          ],
+        },
+        {
+          oldStart: 40,
+          oldCount: 1,
+          newStart: 41,
+          newCount: 1,
+          lines: [
+            { type: "header", content: "@@ -40 +41 @@" },
+            { type: "context", content: "after" },
+          ],
+        },
+      ];
+      const model = buildDiffDocumentModel(input({ files: [source], layout }));
+      const headers = model.rows.flatMap((row) =>
+        row.kind === "line" && row.cells[0]?.type === "header" ? [row.cells[0].content] : [],
+      );
+      // Old lines 1-9 sit above the first hunk; old lines 12-39 sit between the hunks.
+      expect(headers).toEqual(["9 unmodified lines", "28 unmodified lines"]);
+    },
+  );
+
+  it("keeps the raw hunk header when a hunk starts at the top of the file", () => {
+    const model = buildDiffDocumentModel(input());
+    const header = model.rows.find((row) => row.kind === "line" && row.cells[0]?.type === "header");
+    expect(header).toMatchObject({ cells: [{ content: "@@ -1 +1 @@" }] });
   });
 
   it("does not imperatively scroll for a no-op relayout", () => {

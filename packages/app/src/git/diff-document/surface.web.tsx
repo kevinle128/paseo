@@ -14,6 +14,7 @@ import { useStableEvent } from "@/hooks/use-stable-event";
 import { InlineReviewAddButton, InlineReviewThread } from "@/review";
 import { copyToClipboard } from "@/utils/copy-to-clipboard";
 import type { ReviewableDiffTarget } from "@/utils/diff-layout";
+import { diffDocumentLabels } from "./labels";
 import { DocumentFileHeader } from "./document-file-header";
 import {
   diffInteractionWindowTop,
@@ -206,10 +207,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
       measureText: measurement,
       palette: props.palette,
       reviewActions,
-      labels: {
-        binary: t("workspace.git.diff.binaryFile"),
-        tooLarge: t("workspace.git.diff.tooLarge"),
-      },
+      labels: diffDocumentLabels(t),
       materializationWindow: diffMaterializationWindow(fileWindowTop, viewport.height),
       materializationAnchor: previousModelRef.current
         ? captureScrollAnchor(previousModelRef.current, scrollTopRef.current)

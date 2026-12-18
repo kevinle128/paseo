@@ -13,8 +13,8 @@ import {
 } from "@/git/pull-request-panel/query-keys";
 import {
   resetWorkingDiffComparisons,
-  resolveWorkingDiffComparison,
-  selectWorkingDiffComparison,
+  resolveWorkingDiffScope,
+  selectWorkingDiffScope,
 } from "@/git/working-diff-comparison";
 import { draftAgentCommandsQueryKey } from "@/agent-commands/cache";
 import {
@@ -92,12 +92,8 @@ function checkoutStatusUpdate(
   };
 }
 
-function selectBaseComparison(): void {
-  selectWorkingDiffComparison({
-    serverId,
-    cwd,
-    comparison: "base",
-  });
+function selectUncommittedScope(): void {
+  selectWorkingDiffScope({ serverId, cwd, scope: "uncommitted" });
 }
 
 function createQueryClient(): QueryClient {
@@ -132,12 +128,12 @@ describe("fetchCheckoutStatus", () => {
   });
 
   it("keeps a manual working-diff comparison when the fetched dirty state flips", async () => {
-    selectBaseComparison();
+    selectUncommittedScope();
     const client = { getCheckoutStatus: vi.fn(async () => checkoutStatus({ isDirty: false })) };
 
     await fetchCheckoutStatus({ client, serverId, cwd });
 
-    expect(resolveWorkingDiffComparison({ serverId, cwd })).toBe("base");
+    expect(resolveWorkingDiffScope({ serverId, cwd })).toBe("uncommitted");
   });
 });
 
@@ -557,23 +553,23 @@ describe("applyCheckoutStatusUpdateFromEvent", () => {
     ).toBe("unauthenticated");
   });
 
-  it.each(["base", "uncommitted"] as const)(
+  it.each(["branch", "uncommitted"] as const)(
     "keeps %s selected across dirty and clean pushes",
-    (comparison) => {
+    (scope) => {
       const queryClient = createQueryClient();
-      selectWorkingDiffComparison({ serverId, cwd, comparison });
+      selectWorkingDiffScope({ serverId, cwd, scope });
       applyCheckoutStatusUpdateFromEvent({
         queryClient,
         serverId,
         message: checkoutStatusUpdate(checkoutStatus({ isDirty: true })),
       });
-      expect(resolveWorkingDiffComparison({ serverId, cwd })).toBe(comparison);
+      expect(resolveWorkingDiffScope({ serverId, cwd })).toBe(scope);
       applyCheckoutStatusUpdateFromEvent({
         queryClient,
         serverId,
         message: checkoutStatusUpdate(checkoutStatus({ isDirty: false })),
       });
-      expect(resolveWorkingDiffComparison({ serverId, cwd })).toBe(comparison);
+      expect(resolveWorkingDiffScope({ serverId, cwd })).toBe(scope);
     },
   );
 

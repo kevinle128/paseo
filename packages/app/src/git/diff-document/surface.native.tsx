@@ -22,6 +22,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { InlineReviewThread } from "@/review";
 import { useKeyboardShift } from "@/keyboard/shift";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
+import { diffDocumentLabels } from "./labels";
 import { DocumentFileHeader } from "./document-file-header";
 import {
   diffInteractionWindowTop,
@@ -163,10 +164,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
       measureText: measurement,
       palette: props.palette,
       reviewActions,
-      labels: {
-        binary: t("workspace.git.diff.binaryFile"),
-        tooLarge: t("workspace.git.diff.tooLarge"),
-      },
+      labels: diffDocumentLabels(t),
       materializationWindow: diffMaterializationWindow(fileWindowTop, viewport.height),
       materializationAnchor: previousModelRef.current
         ? captureScrollAnchor(previousModelRef.current, scrollTop.get())

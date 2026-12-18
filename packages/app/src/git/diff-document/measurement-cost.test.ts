@@ -85,7 +85,11 @@ function shapedCharactersFor(options: { lineCount: number; lineLength: number })
       statusWarning: "orange",
       syntax: {},
     },
-    labels: { binary: "Binary", tooLarge: "Too large" },
+    labels: {
+      binary: "Binary",
+      tooLarge: "Too large",
+      unmodifiedLines: (count) => `${count} unmodified lines`,
+    },
   };
   buildDiffDocumentModel(input);
   return stats.shapedCharacters;

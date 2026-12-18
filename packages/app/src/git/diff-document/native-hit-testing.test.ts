@@ -114,7 +114,11 @@ function build(layout: "unified" | "split") {
       statusWarning: "orange",
       syntax: {},
     },
-    labels: { binary: "Binary", tooLarge: "Too large" },
+    labels: {
+      binary: "Binary",
+      tooLarge: "Too large",
+      unmodifiedLines: (count) => `${count} unmodified lines`,
+    },
   };
   return buildDiffDocumentModel(input);
 }

@@ -8,6 +8,8 @@ import type {
   TextMeasurer,
 } from "./types";
 
+const unmodifiedLabel = (count: number) => `${count} unmodified lines`;
+
 const palette: DiffPalette = {
   surface: "#000",
   headerSurface: "#111",
@@ -72,7 +74,7 @@ function modelInput(
     typography: { family: "monospace", size: 12, lineHeight: 18 },
     measureText,
     palette,
-    labels: { binary: "Binary", tooLarge: "Too large" },
+    labels: { binary: "Binary", tooLarge: "Too large", unmodifiedLines: unmodifiedLabel },
     ...overrides,
   };
 }
@@ -204,7 +206,7 @@ describe("diff document workspace cache", () => {
     const first = cache.buildModel(modelInput(files, measureText));
     const second = cache.buildModel(
       modelInput(files, measureText, {
-        labels: { binary: "Binary blob", tooLarge: "Too large" },
+        labels: { binary: "Binary blob", tooLarge: "Too large", unmodifiedLines: unmodifiedLabel },
       }),
     );
 

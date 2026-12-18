@@ -184,6 +184,13 @@ export interface TextMeasurer {
   measureWidth?(graphemes: readonly string[]): number;
 }
 
+export interface DiffDocumentLabels {
+  binary: string;
+  tooLarge: string;
+  /** The text of the bar that stands for lines the diff leaves out between two hunks. */
+  unmodifiedLines: (count: number) => string;
+}
+
 export interface BuildDiffDocumentModelInput {
   files: readonly ParsedDiffFile[];
   collapsedFilePaths: ReadonlySet<string>;
@@ -194,7 +201,7 @@ export interface BuildDiffDocumentModelInput {
   measureText: TextMeasurer;
   palette: DiffPalette;
   reviewActions?: InlineReviewActions;
-  labels: { binary: string; tooLarge: string };
+  labels: DiffDocumentLabels;
   materializationWindow?: { top: number; height: number };
   /** Also measure the anchored row so relayout can restore its exact fragment. */
   materializationAnchor?: DiffScrollAnchor | null;

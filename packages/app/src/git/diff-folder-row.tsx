@@ -169,6 +169,7 @@ export function DiffFolderRow({
             </Text>
           </View>
           <View style={styles.right}>
+            <View style={styles.changedDot} testID={testID ? `${testID}-changed-dot` : undefined} />
             <DiffStat
               additions={additions}
               deletions={deletions}
@@ -214,6 +215,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
     alignItems: "center",
     flexShrink: 0,
     gap: theme.spacing[1],
+  },
+  changedDot: {
+    width: 6,
+    height: 6,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.palette.blue[400],
   },
   folderName: {
     fontSize: theme.fontSize.base,

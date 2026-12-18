@@ -3,6 +3,7 @@ import {
   buildReviewableDiffTargetKey,
   buildSplitDiffRows,
   buildUnifiedDiffLines,
+  unmodifiedLinesBeforeHunk,
 } from "./diff-layout";
 import type { ParsedDiffFile } from "@/git/use-diff-query";
 import type { ReviewableDiffTarget } from "./diff-layout";
@@ -325,5 +326,68 @@ describe("buildUnifiedDiffLines", () => {
       lineType: "add",
       content: "inserted",
     });
+  });
+});
+
+describe("unmodifiedLinesBeforeHunk", () => {
+  function fileWithHunks(hunks: Array<[oldStart: number, oldCount: number]>): ParsedDiffFile {
+    return {
+      path: "a.ts",
+      isNew: false,
+      isDeleted: false,
+      additions: 0,
+      deletions: 0,
+      hunks: hunks.map(([oldStart, oldCount]) => ({
+        oldStart,
+        oldCount,
+        newStart: oldStart,
+        newCount: oldCount,
+        lines: [],
+      })),
+    };
+  }
+
+  it("counts the old lines above the first hunk", () => {
+    expect(unmodifiedLinesBeforeHunk(fileWithHunks([[10, 3]]), 0)).toBe(9);
+    expect(unmodifiedLinesBeforeHunk(fileWithHunks([[1, 3]]), 0)).toBe(0);
+  });
+
+  it("counts the old lines between two hunks", () => {
+    expect(
+      unmodifiedLinesBeforeHunk(
+        fileWithHunks([
+          [10, 3],
+          [20, 2],
+        ]),
+        1,
+      ),
+    ).toBe(7);
+    expect(
+      unmodifiedLinesBeforeHunk(
+        fileWithHunks([
+          [10, 3],
+          [13, 2],
+        ]),
+        1,
+      ),
+    ).toBe(0);
+  });
+
+  it("treats a hunk without old lines as sitting after the line it names", () => {
+    expect(unmodifiedLinesBeforeHunk(fileWithHunks([[5, 0]]), 0)).toBe(5);
+    expect(unmodifiedLinesBeforeHunk(fileWithHunks([[0, 0]]), 0)).toBe(0);
+    expect(
+      unmodifiedLinesBeforeHunk(
+        fileWithHunks([
+          [5, 0],
+          [9, 2],
+        ]),
+        1,
+      ),
+    ).toBe(3);
+  });
+
+  it("returns zero for a missing hunk", () => {
+    expect(unmodifiedLinesBeforeHunk(fileWithHunks([]), 0)).toBe(0);
   });
 });

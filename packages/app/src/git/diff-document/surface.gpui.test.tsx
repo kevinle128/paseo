@@ -75,10 +75,13 @@ function renderSurface(overrides: Partial<DiffSurfaceProps> = {}): string {
 }
 
 describe("GPUI DiffSurface", () => {
-  it("renders hunk headers and added, removed, and context lines with their line numbers", () => {
+  it("renders the skipped-lines bar and added, removed, and context lines with their line numbers", () => {
     const markup = renderSurface();
 
-    expect(markup).toContain("@@ -10,2 +10,2 @@ export function greet()");
+    // The hunk starts at old line 10, so the bar stands for the lines above it. The test has no
+    // translations loaded, so the label is its key.
+    expect(markup).toContain("workspace.git.diff.unmodifiedLines");
+    expect(markup).not.toContain("@@ -10,2 +10,2 @@");
     expect(markup).toContain("const greeting = prefix;");
     expect(markup).toContain("hello");
     expect(markup).toContain("hi");

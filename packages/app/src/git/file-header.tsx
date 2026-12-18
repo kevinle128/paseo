@@ -116,11 +116,17 @@ function fileHeaderContainerStyle(showsBodyState: boolean) {
   return styles.documentContainer;
 }
 
-function fileHeaderNameStyle(showsBodyState: boolean, isHovered: boolean) {
+function fileHeaderNameStyle(
+  showsBodyState: boolean,
+  isHovered: boolean,
+  change: "added" | "deleted" | "modified",
+) {
   if (showsBodyState) return styles.name;
   return [
     styles.name,
     workspaceTreeRowStyles.name,
+    change === "added" ? styles.nameAdded : null,
+    change === "modified" ? styles.nameModified : null,
     isHovered ? workspaceTreeRowStyles.nameHovered : null,
   ];
 }
@@ -239,7 +245,7 @@ export const FileHeader = memo(function FileHeader({
     [bodyVisible, isSelected, showsBodyState],
   );
   const fileName = fileNameForPath(file.path);
-  const nameStyle = fileHeaderNameStyle(showsBodyState, hover.isHovered);
+  const nameStyle = fileHeaderNameStyle(showsBodyState, hover.isHovered, fileChange(file));
   const changeIcon = <FileChangeIcon change={fileChange(file)} />;
   const content = (
     <View
@@ -431,6 +437,8 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 0,
     userSelect: "none",
   },
+  nameAdded: { color: theme.colors.statusSuccess },
+  nameModified: { color: theme.colors.palette.blue[500] },
   directory: {
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.normal,

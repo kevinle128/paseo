@@ -29,30 +29,34 @@ const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 const ThemedGitBranch = withUnistyles(GitBranch);
 const mutedColor = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
-function refLabel(ref: string): string {
+export function refLabel(ref: string): string {
   return ref.replace(/^refs\/(heads|remotes)\//, "");
 }
 
-export function WorkspaceBaseBranchPicker({
+export function useWorkspaceBaseBranchSupported(serverId: string): boolean {
+  // COMPAT(workspaceBaseBranch): added after v0.11.2, remove gate after 2027-10-14.
+  return useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.workspaceBaseBranch === true,
+  );
+}
+
+/** The exact refs a checkout can use as a base, filtered by the daemon. */
+export function useBaseBranchRefs({
   serverId,
-  workspaceId,
   cwd,
-  baseRef,
-  hasRemote,
-}: Props) {
+  query,
+  enabled,
+}: {
+  serverId: string;
+  cwd: string;
+  query: string;
+  enabled: boolean;
+}) {
   const { t } = useTranslation();
   const client = useHostRuntimeClient(serverId);
   const connected = useHostRuntimeIsConnected(serverId);
-  // COMPAT(workspaceBaseBranch): added after v0.11.2, remove gate after 2027-10-14.
-  const supported = useSessionStore(
-    (state) => state.sessions[serverId]?.serverInfo?.features?.workspaceBaseBranch === true,
-  );
-  const queryClient = useQueryClient();
-  const anchorRef = useRef<View>(null);
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const query = useDebouncedValue(search, 200);
-  const branches = useFetchQuery({
+  const supported = useWorkspaceBaseBranchSupported(serverId);
+  return useFetchQuery({
     queryKey: ["workspaceBaseBranches", serverId, cwd, query],
     queryFn: async () => {
       if (!client) throw new Error(t("common.errors.daemonClientUnavailable"));
@@ -65,11 +69,30 @@ export function WorkspaceBaseBranchPicker({
       if (result.error) throw new Error(result.error);
       return result.branches;
     },
-    enabled: open && supported && connected && Boolean(client),
+    enabled: enabled && supported && connected && Boolean(client),
     retry: false,
     dataShape: "value",
     staleTimeMs: 0,
   });
+}
+
+export function WorkspaceBaseBranchPicker({
+  serverId,
+  workspaceId,
+  cwd,
+  baseRef,
+  hasRemote,
+}: Props) {
+  const { t } = useTranslation();
+  const client = useHostRuntimeClient(serverId);
+  const connected = useHostRuntimeIsConnected(serverId);
+  const supported = useWorkspaceBaseBranchSupported(serverId);
+  const queryClient = useQueryClient();
+  const anchorRef = useRef<View>(null);
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const query = useDebouncedValue(search, 200);
+  const branches = useBaseBranchRefs({ serverId, cwd, query, enabled: open });
   const mutation = useMutation({
     mutationFn: async (ref: string) => {
       if (!client || !workspaceId) throw new Error(t("common.errors.daemonClientUnavailable"));

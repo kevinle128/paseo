@@ -123,6 +123,20 @@ function getHunkHeader(hunk: ParsedDiffFile["hunks"][number]): string {
   return headerLine?.content ?? "@@";
 }
 
+/** First old-file line a hunk covers. A hunk with no old lines names the line it follows. */
+function hunkFirstOldLine(hunk: ParsedDiffFile["hunks"][number]): number {
+  return hunk.oldCount === 0 ? hunk.oldStart + 1 : hunk.oldStart;
+}
+
+/** Old-file lines the diff skips between the previous hunk (or the file start) and this hunk. */
+export function unmodifiedLinesBeforeHunk(file: ParsedDiffFile, hunkIndex: number): number {
+  const hunk = file.hunks[hunkIndex];
+  if (!hunk) return 0;
+  const previous = file.hunks[hunkIndex - 1];
+  const previousEnd = previous ? hunkFirstOldLine(previous) + previous.oldCount : 1;
+  return Math.max(0, hunkFirstOldLine(hunk) - previousEnd);
+}
+
 export function buildNumberedDiffHunks(file: ParsedDiffFile): NumberedDiffHunk[] {
   const numberedHunks: NumberedDiffHunk[] = [];
   for (const [hunkIndex, hunk] of file.hunks.entries()) {

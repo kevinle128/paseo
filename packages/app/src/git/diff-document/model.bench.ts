@@ -18,6 +18,8 @@ import {
 } from "./text-measurement";
 import type { BuildDiffDocumentModelInput, TextMeasurer } from "./types";
 
+const unmodifiedLabel = (count: number) => `${count} unmodified lines`;
+
 // The pure layout work the diff surface does when a diff opens or line wrap is
 // toggled, without a browser or Skia. Counts are the backend-independent cost
 // owners (how many strings a shaper has to see), timings are the JS overhead
@@ -195,7 +197,7 @@ function input(
       statusWarning: "orange",
       syntax: {},
     },
-    labels: { binary: "Binary", tooLarge: "Too large" },
+    labels: { binary: "Binary", tooLarge: "Too large", unmodifiedLines: unmodifiedLabel },
     // What the surfaces pass at scrollTop 0: five viewports tall.
     materializationWindow: { top: 0, height: options.viewport.height * 5 },
   };

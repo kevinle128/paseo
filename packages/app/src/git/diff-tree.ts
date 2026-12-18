@@ -72,6 +72,12 @@ function sortTree(node: DiffTreeDirNode): void {
   }
 }
 
+/** Files whose path contains the query, ignoring case. A blank query keeps every file. */
+export function filterDiffFiles<T extends { path: string }>(files: T[], query: string): T[] {
+  const needle = query.trim().toLowerCase();
+  return needle ? files.filter((file) => file.path.toLowerCase().includes(needle)) : files;
+}
+
 /** Build the (uncompressed) directory tree. Returns the virtual root (dirPath ""). */
 export function buildDiffTree(files: DiffFileHeader[]): DiffTreeDirNode {
   const root: DiffTreeDirNode = { kind: "dir", dirPath: "", name: "", children: [] };
