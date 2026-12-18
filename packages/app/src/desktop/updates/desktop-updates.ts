@@ -237,6 +237,15 @@ export function formatVersionWithPrefix(version: string | null | undefined): str
   return value.startsWith("v") ? value : `v${value}`;
 }
 
+// The desktop shell reports its full build version (a fork build is `0.20.2-mf.9`); the bundled
+// app package.json only has the base version. Show the shell's when it is known.
+export function pickDisplayAppVersion(
+  desktopVersion: string | null | undefined,
+  bundleVersion: string | null,
+): string | null {
+  return desktopVersion?.trim() || bundleVersion;
+}
+
 export function buildMacAppleSiliconDownloadUrl(version: string | null | undefined): string | null {
   const normalizedVersion = normalizeVersionForComparison(version);
   if (!normalizedVersion) {
