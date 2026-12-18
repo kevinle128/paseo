@@ -123,7 +123,7 @@ const manifests = {
   },
   draft: {
     kind: "draft",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["main"],
     showCloseButton: true,
     singleton: false,
     oneTabPerInstance: false,
@@ -133,7 +133,7 @@ const manifests = {
   },
   agent: {
     kind: "agent",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["main"],
     showCloseButton: true,
     singleton: false,
     oneTabPerInstance: true,
@@ -149,7 +149,7 @@ const manifests = {
   },
   provider_subagent: {
     kind: "provider_subagent",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["main"],
     showCloseButton: true,
     singleton: false,
     oneTabPerInstance: false,
@@ -164,7 +164,7 @@ const manifests = {
   },
   terminal: {
     kind: "terminal",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["explorer"],
     showCloseButton: true,
     singleton: false,
     oneTabPerInstance: true,
@@ -179,7 +179,7 @@ const manifests = {
   },
   browser: {
     kind: "browser",
-    supportedHosts: ["main"],
+    supportedHosts: ["explorer"],
     showCloseButton: true,
     singleton: false,
     oneTabPerInstance: true,
@@ -195,7 +195,7 @@ const manifests = {
   changes_tree: {
     kind: "changes_tree",
     supportedHosts: ["explorer"],
-    showCloseButton: false,
+    showCloseButton: true,
     singleton: true,
     oneTabPerInstance: true,
     compactSheet: null,
@@ -210,7 +210,7 @@ const manifests = {
   files: {
     kind: "files",
     supportedHosts: ["explorer"],
-    showCloseButton: false,
+    showCloseButton: true,
     singleton: true,
     oneTabPerInstance: true,
     compactSheet: null,
@@ -225,7 +225,7 @@ const manifests = {
   },
   pull_request: {
     kind: "pull_request",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["explorer"],
     showCloseButton: true,
     singleton: false,
     oneTabPerInstance: false,
@@ -240,7 +240,7 @@ const manifests = {
   },
   file: {
     kind: "file",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["explorer"],
     showCloseButton: true,
     singleton: false,
     oneTabPerInstance: false,
@@ -259,7 +259,7 @@ const manifests = {
   },
   working_diff: {
     kind: "working_diff",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["explorer"],
     showCloseButton: true,
     singleton: false,
     oneTabPerInstance: false,
@@ -303,7 +303,7 @@ const manifests = {
   },
   commit_diff: {
     kind: "commit_diff",
-    supportedHosts: ["main", "explorer"],
+    supportedHosts: ["explorer"],
     showCloseButton: true,
     singleton: false,
     oneTabPerInstance: false,

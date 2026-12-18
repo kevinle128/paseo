@@ -442,18 +442,17 @@ describe("closing an agent tab", () => {
 
 describe("closing a pane", () => {
   function openSidePane(): { paneId: string; tabIds: string[] } {
-    open({ kind: "file", path: "src/stays.ts" });
+    seedAgent("stays");
+    open({ kind: "agent", agentId: "stays" });
     const paneId = useWorkspaceLayoutStore
       .getState()
       .splitPaneEmpty(WORKSPACE_KEY, { targetPaneId: "main", position: "right" });
     if (!paneId) throw new Error("Pane did not split");
     seedAgent("a1");
+    seedAgent("a2");
     return {
       paneId,
-      tabIds: [
-        open({ kind: "agent", agentId: "a1" }),
-        open({ kind: "terminal", terminalId: "t1" }),
-      ],
+      tabIds: [open({ kind: "agent", agentId: "a1" }), open({ kind: "agent", agentId: "a2" })],
     };
   }
 
@@ -470,7 +469,7 @@ describe("closing a pane", () => {
     await expect(closePane(WORKSPACE_KEY, paneId)).resolves.toBe(true);
 
     expect(dialog.prompts).toHaveLength(1);
-    expect(daemon.requests).toEqual([["closeItems", { agentIds: ["a1"], terminalIds: ["t1"] }]]);
+    expect(daemon.requests).toEqual([["closeItems", { agentIds: ["a1", "a2"], terminalIds: [] }]]);
     expect(paneIds()).not.toContain(paneId);
     for (const tabId of tabIds) expect(openTabIds()).not.toContain(tabId);
   });

@@ -18,7 +18,6 @@ import { getPanelRegistration } from "@/panels/panel-registry";
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
 import { RenderProfile } from "@/utils/render-profiler";
 import type { WorkspaceFileOpenRequest } from "@/workspace/file-open";
-import type { OpenInSidePaneSource } from "@/workspace-tabs/open-beside";
 import type { PaneHost } from "@/panels/panel-manifest";
 
 export interface WorkspacePaneContentModel {
@@ -34,11 +33,7 @@ export interface BuildWorkspacePaneContentModelInput {
   host: PaneHost;
   panelRevision?: number;
   onOpenTab: (target: WorkspaceTabDescriptor["target"]) => void;
-  onOpenPreferredTarget: (
-    target: WorkspaceTabDescriptor["target"],
-    source: OpenInSidePaneSource,
-  ) => void;
-  onOpenTargetToSide?: (target: WorkspaceTabDescriptor["target"]) => void;
+  onOpenPreferredTarget: (target: WorkspaceTabDescriptor["target"]) => void;
   onCloseCurrentTab: () => void;
   onRetargetCurrentTab: (target: WorkspaceTabDescriptor["target"]) => void;
   onSetCurrentTabState: (state: WorkspaceTabDescriptor["state"]) => void;
@@ -54,7 +49,6 @@ export function buildWorkspacePaneContentModel({
   panelRevision,
   onOpenTab,
   onOpenPreferredTarget,
-  onOpenTargetToSide,
   onCloseCurrentTab,
   onRetargetCurrentTab,
   onSetCurrentTabState,
@@ -76,7 +70,6 @@ export function buildWorkspacePaneContentModel({
       panelRevision,
       openTab: onOpenTab,
       openPreferredTarget: onOpenPreferredTarget,
-      openTargetToSide: onOpenTargetToSide,
       closeCurrentTab: onCloseCurrentTab,
       retargetCurrentTab: onRetargetCurrentTab,
       setCurrentTabState: onSetCurrentTabState,
@@ -127,7 +120,6 @@ export function WorkspacePaneContent({
   const { Component, key, paneContextValue } = content;
   const openTab = useStableEvent(paneContextValue.openTab);
   const openPreferredTarget = useStableEvent(paneContextValue.openPreferredTarget);
-  const openTargetToSide = useStableEvent(paneContextValue.openTargetToSide ?? (() => undefined));
   const closeCurrentTab = useStableEvent(paneContextValue.closeCurrentTab);
   const retargetCurrentTab = useStableEvent(paneContextValue.retargetCurrentTab);
   const setCurrentTabState = useStableEvent(paneContextValue.setCurrentTabState);
@@ -144,7 +136,6 @@ export function WorkspacePaneContent({
       panelRevision: paneContextValue.panelRevision,
       openTab,
       openPreferredTarget,
-      openTargetToSide: paneContextValue.openTargetToSide ? openTargetToSide : undefined,
       closeCurrentTab,
       retargetCurrentTab,
       setCurrentTabState,
@@ -157,7 +148,6 @@ export function WorkspacePaneContent({
       openImportSheet,
       openTab,
       openPreferredTarget,
-      openTargetToSide,
       paneContextValue.serverId,
       paneContextValue.panelRevision,
       paneContextValue.tabId,
@@ -165,7 +155,6 @@ export function WorkspacePaneContent({
       paneContextValue.state,
       paneContextValue.workspaceId,
       paneContextValue.host,
-      paneContextValue.openTargetToSide,
       retargetCurrentTab,
       setCurrentTabState,
     ],

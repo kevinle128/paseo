@@ -276,18 +276,16 @@ function expectGroup(node: SplitNode): Extract<SplitNode, { kind: "group" }> {
 }
 
 describe("workspace-layout-store helpers", () => {
-  it("seeds Files and Changes in the default Explorer sidebar", () => {
+  it("starts the default Explorer sidebar empty and hidden", () => {
     const layout = createWorkspaceLayoutWithExplorerSidebar();
     const tabs = collectAllTabs(layout.root);
 
-    expect(tabs.map((tab) => tab.target)).toEqual([
-      { kind: "new_tab" },
-      { kind: "files" },
-      { kind: "changes_tree" },
-    ]);
-    expect(findPaneById(layout.root, "explorer")?.focusedTabId).toBe(
-      tabs.find((tab) => tab.target.kind === "changes_tree")?.tabId,
-    );
+    expect(tabs.map((tab) => tab.target)).toEqual([{ kind: "new_tab" }]);
+    expect(findPaneById(layout.root, "explorer")).toMatchObject({
+      tabIds: [],
+      focusedTabId: null,
+      hidden: true,
+    });
   });
 
   it("discards persisted New tabs and restores each empty pane with a fresh identity", async () => {
@@ -308,11 +306,7 @@ describe("workspace-layout-store helpers", () => {
     await restored.persist.rehydrate();
 
     const restoredTabs = collectAllTabs(restored.getState().layoutByWorkspace.workspace.root);
-    expect(restoredTabs.map((tab) => tab.target)).toEqual([
-      { kind: "new_tab" },
-      { kind: "files" },
-      { kind: "changes_tree" },
-    ]);
+    expect(restoredTabs.map((tab) => tab.target)).toEqual([{ kind: "new_tab" }]);
     const restoredNewTab = restoredTabs.find((tab) => tab.target.kind === "new_tab");
     expect(restoredNewTab).toBeTruthy();
     expect(persistedIds.has(restoredNewTab?.tabId ?? "")).toBe(false);
@@ -390,6 +384,34 @@ describe("workspace-layout-store helpers", () => {
 
     expect(getFocusedBrowserId({ root, focusedPaneId: "left" })).toBe("browser-a-id");
     expect(getFocusedBrowserId({ root, focusedPaneId: "right" })).toBe("browser-b-id");
+  });
+
+  it("reports the Side panel's browser when the focused pane has none", () => {
+    const root: SplitNode = {
+      kind: "group",
+      group: {
+        id: "group-root",
+        direction: "horizontal",
+        sizes: [0.78, 0.22],
+        children: [
+          createPane({
+            id: "main",
+            tabIds: ["agent-a"],
+            focusedTabId: "agent-a",
+            targetsByTabId: { "agent-a": { kind: "agent", agentId: "agent-a" } },
+          }),
+          createPane({
+            id: "explorer",
+            tabIds: ["browser-a"],
+            focusedTabId: "browser-a",
+            targetsByTabId: { "browser-a": { kind: "browser", browserId: "browser-a-id" } },
+          }),
+        ],
+      },
+    };
+
+    expect(getFocusedBrowserId({ root, focusedPaneId: "main" })).toBeNull();
+    expect(getFocusedBrowserId({ root, focusedPaneId: "main" }, "explorer")).toBe("browser-a-id");
   });
 
   it("returns null when the focused pane active tab is not a browser", () => {
@@ -480,7 +502,7 @@ describe("workspace-layout-store version 2 migration", () => {
                   id: "existing-side",
                   tabIds: ["existing-side-file"],
                   targetsByTabId: {
-                    "existing-side-file": { kind: "file", path: "/repo/already-beside.ts" },
+                    "existing-side-file": { kind: "agent", agentId: "already-beside" },
                   },
                 }),
               ],
@@ -535,17 +557,16 @@ describe("workspace-layout-store version 2 migration", () => {
 
     const tabsById = new Map(collectAllTabs(layout.root).map((tab) => [tab.tabId, tab]));
     const explorerPane = findPaneById(layout.root, explorerPaneId);
-    expect(explorerPane?.tabIds.map((tabId) => tabsById.get(tabId)?.target)).toEqual([
-      { kind: "files" },
-      { kind: "changes_tree" },
-    ]);
+    expect(explorerPane?.tabIds).toEqual([]);
 
     const sidePane = findPaneById(layout.root, sidePaneId);
     expect(sidePane?.hidden).not.toBe(true);
-    expect(sidePane?.tabIds).toEqual(expected.sideTabIds ?? ["legacy-file", "legacy-agent"]);
-    expect(tabsById.get("legacy-file")).toMatchObject({
-      target: { kind: "file", path: "/repo/preserved.ts" },
-      state: preservedFileState,
+    // Tool tabs cannot live in a Main pane, so the legacy file tab is dropped; agents stay.
+    expect(sidePane?.tabIds).toEqual(expected.sideTabIds ?? ["legacy-agent"]);
+    expect(tabsById.has("legacy-file")).toBe(false);
+    expect(tabsById.get("legacy-agent")?.target).toEqual({
+      kind: "agent",
+      agentId: "preserved-agent",
     });
     expect(sidePaneId).toBe(expected.sidePaneId ?? sidePaneId);
     expect(collectAllPanes(layout.root).map((pane) => pane.id)).toEqual(["main", sidePaneId]);
@@ -577,7 +598,7 @@ describe("workspace-layout-store version 2 migration", () => {
 
     expectMigratedLayout(restored, {
       sidePaneId: "existing-side",
-      sideTabIds: ["existing-side-file", "legacy-file", "legacy-agent"],
+      sideTabIds: ["existing-side-file", "legacy-agent"],
     });
   });
 
@@ -616,7 +637,7 @@ describe("workspace-layout-store version 2 migration", () => {
     }
     const addedTabId = migrated.getState().openTab({
       workspaceKey,
-      target: { kind: "agent", agentId: "added-after-migration" },
+      target: { kind: "file", path: "/repo/added-after-migration.ts" },
       intent: "new",
       placement: { mode: "pane", paneId: explorerPaneId },
     });
@@ -1177,7 +1198,7 @@ describe("workspace-layout-store actions", () => {
     store.focusTab(workspaceKey, child);
     store.closeTab(workspaceKey, child);
     expect(
-      findPaneById(workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey].root, "main")
+      findPaneById(workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey].root, "explorer")
         ?.focusedTabId,
     ).toBe(replacement);
   });
@@ -1297,13 +1318,53 @@ describe("workspace-layout-store actions", () => {
     workspaceLayoutStore.setState({ layoutByWorkspace: { [workspaceKey]: initialLayout } });
     const newTabId = findPaneById(initialLayout.root, "main")?.focusedTabId as string;
 
-    const resultTabId = store.replaceTab(workspaceKey, newTabId, { kind: "files" });
+    const resultTabId = store.replaceTab(workspaceKey, newTabId, {
+      kind: "draft",
+      draftId: "launcher-draft",
+    });
 
     expect(resultTabId).toBe(newTabId);
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
     expect(findPaneById(layout.root, "main")?.tabIds).toEqual([newTabId]);
     expect(collectAllTabs(layout.root).find((tab) => tab.tabId === newTabId)?.target).toEqual({
-      kind: "files",
+      kind: "draft",
+      draftId: "launcher-draft",
+    });
+  });
+
+  it("refuses to retarget a Main pane's New tab to a Side panel kind", () => {
+    const workspaceKey = createWorkspaceKey();
+    const store = workspaceLayoutStore.getState();
+    const initialLayout = createWorkspaceLayoutWithExplorerSidebar();
+    workspaceLayoutStore.setState({ layoutByWorkspace: { [workspaceKey]: initialLayout } });
+    const newTabId = findPaneById(initialLayout.root, "main")?.focusedTabId as string;
+
+    expect(store.replaceTab(workspaceKey, newTabId, { kind: "files" })).toBeNull();
+
+    const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+    expect(collectAllTabs(layout.root).find((tab) => tab.tabId === newTabId)?.target).toEqual({
+      kind: "new_tab",
+    });
+  });
+
+  it("refuses to retarget a Side panel terminal to an agent", () => {
+    const workspaceKey = createWorkspaceKey();
+    const store = workspaceLayoutStore.getState();
+    const terminalTabId = store.openTab({
+      workspaceKey,
+      target: { kind: "terminal", terminalId: "term-1" },
+      intent: "reveal",
+    }) as string;
+
+    expect(
+      store.replaceTab(workspaceKey, terminalTabId, { kind: "agent", agentId: "agent-1" }),
+    ).toBeNull();
+
+    const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+    expect(findPaneContainingTab(layout.root, terminalTabId)?.id).toBe("explorer");
+    expect(collectAllTabs(layout.root).find((tab) => tab.tabId === terminalTabId)?.target).toEqual({
+      kind: "terminal",
+      terminalId: "term-1",
     });
   });
 
@@ -1399,9 +1460,9 @@ describe("workspace-layout-store actions", () => {
       const layout = state.layoutByWorkspace[workspaceKey];
       expect(collectAllPanes(layout.root).map((pane) => pane.id)).toEqual(["main"]);
       expect(layout.focusedPaneId).toBe("main");
-      expect(findPaneById(layout.root, explorerId)).toEqual(
-        saved.kind === "pane" ? saved.pane : null,
-      );
+      // The draft moves from the saved Explorer to Main; the tool tab stays.
+      expect(findPaneById(layout.root, explorerId)?.tabIds).toEqual(["files"]);
+      expect(findPaneById(layout.root, "main")?.tabIds).toEqual(["draft_saved"]);
       expect(state.explorerSidebarPaneIdByWorkspace[workspaceKey]).toBe(explorerId);
       const snapshot = {
         agentsHydrated: true,
@@ -1472,12 +1533,64 @@ describe("workspace-layout-store actions", () => {
     const explorerPane = findPaneById(layout.root, explorerSidebarPaneId);
     expect(explorerPane?.hidden).toBe(true);
     const tabsById = new Map(collectAllTabs(layout.root).map((tab) => [tab.tabId, tab]));
-    expect(explorerPane?.tabIds.map((tabId) => tabsById.get(tabId)?.target)).toEqual([
-      { kind: "files" },
-      { kind: "changes_tree" },
-    ]);
+    expect(explorerPane?.tabIds.map((tabId) => tabsById.get(tabId)?.target)).toEqual([]);
     expect(restored.getState().splitSizesByWorkspace).toEqual({});
     await expect(AsyncStorage.getItem("workspace-layout-state")).resolves.not.toBeNull();
+  });
+
+  it("moves saved agent tabs out of Explorer and removes saved tool tabs from Main on load", async () => {
+    const workspaceKey = createWorkspaceKey();
+    const root: SplitNode = {
+      kind: "group",
+      group: {
+        id: "root",
+        direction: "horizontal",
+        sizes: [0.6, 0.4],
+        children: [
+          createPane({
+            id: "main",
+            tabIds: ["agent_main", "terminal_old", "file_old"],
+            focusedTabId: "agent_main",
+            targetsByTabId: {
+              agent_main: { kind: "agent", agentId: "main" },
+              terminal_old: { kind: "terminal", terminalId: "old" },
+              file_old: { kind: "file", path: "/repo/old.ts" },
+            },
+          }),
+          createPane({
+            id: "explorer",
+            tabIds: ["agent_side", "file_kept"],
+            focusedTabId: "agent_side",
+            hidden: true,
+            targetsByTabId: {
+              agent_side: { kind: "agent", agentId: "side" },
+              file_kept: { kind: "file", path: "/repo/kept.ts" },
+            },
+          }),
+        ],
+      },
+    };
+    await AsyncStorage.setItem(
+      "workspace-layout-state",
+      JSON.stringify({
+        version: 2,
+        state: {
+          layoutByWorkspace: { [workspaceKey]: { root, focusedPaneId: "main" } },
+          explorerPaneIdByWorkspace: { [workspaceKey]: "explorer" },
+        },
+      }),
+    );
+    const restored = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+
+    await restored.persist.rehydrate();
+
+    const layout = restored.getState().layoutByWorkspace[workspaceKey];
+    expect(findPaneById(layout.root, "main")?.tabIds).toEqual(["agent_main", "agent_side"]);
+    expect(findPaneById(layout.root, "explorer")?.tabIds).toEqual(["file_kept"]);
+
+    const again = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+    await again.persist.rehydrate();
+    expect(again.getState().layoutByWorkspace[workspaceKey]).toEqual(layout);
   });
 
   it("restores a layout saved before the Side panel rename, PR bookkeeping and all", async () => {
@@ -1547,7 +1660,6 @@ describe("workspace-layout-store actions", () => {
       "agent",
       "agent",
       "files",
-      "changes_tree",
       "pull_request",
     ]);
     expect(state.explorerSidebarPaneIdByWorkspace[workspaceKey]).toBe(explorerSidebarPaneId);
@@ -1584,7 +1696,7 @@ describe("workspace-layout-store actions", () => {
       const persisted = await AsyncStorage.getItem("workspace-layout-state");
       expect(persisted).not.toBeNull();
       const root = JSON.parse(persisted ?? "{}").state.layoutByWorkspace[workspaceKey].root;
-      expect(collectTabIds(root)).toEqual([first, second, "files", "changes_tree"]);
+      expect(collectTabIds(root)).toEqual([first, second]);
     });
 
     const restored = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
@@ -1726,7 +1838,38 @@ describe("workspace-layout-store actions", () => {
     expect(layout.focusedPaneId).toBe("secondary");
   });
 
-  it("keeps ambient browser opens out of the focused explorer pane", () => {
+  it("never lands an agent in Explorer while no Main pane exists", () => {
+    const workspaceKey = createWorkspaceKey();
+    const store = workspaceLayoutStore.getState();
+    workspaceLayoutStore.setState((state) => ({
+      layoutByWorkspace: {
+        ...state.layoutByWorkspace,
+        [workspaceKey]: normalizeLayout({
+          root: createPane({ id: "explorer", tabIds: [] }),
+          focusedPaneId: "explorer",
+        }),
+      },
+      explorerSidebarPaneIdByWorkspace: {
+        ...state.explorerSidebarPaneIdByWorkspace,
+        [workspaceKey]: "explorer",
+      },
+    }));
+
+    const agentTabId = store.openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-1" },
+      intent: "reveal",
+      placement: { mode: "pane", paneId: "explorer" },
+    });
+
+    const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+    if (agentTabId) {
+      expect(findPaneContainingTab(layout.root, agentTabId)?.id).not.toBe("explorer");
+    }
+    expect(findPaneById(layout.root, "explorer")?.tabIds).toEqual([]);
+  });
+
+  it("opens browser tabs in the Side panel while Main has focus", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
     store.openTab({
@@ -1746,8 +1889,81 @@ describe("workspace-layout-store actions", () => {
     });
 
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
-    expect(findPaneContainingTab(layout.root, browserTabId as string)?.id).toBe("main");
+    expect(findPaneContainingTab(layout.root, browserTabId as string)?.id).toBe("explorer");
+  });
+
+  it.each([
+    { name: "browser", target: { kind: "browser", browserId: "browser-hidden" } },
+    { name: "terminal", target: { kind: "terminal", terminalId: "terminal-hidden" } },
+  ] as const)("shows a hidden Side panel when a $name opens interactively", ({ target }) => {
+    const workspaceKey = createWorkspaceKey();
+    const store = workspaceLayoutStore.getState();
+    store.openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-1" },
+      intent: "reveal",
+    });
+    const explorerHidden = () =>
+      findPaneById(workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey].root, "explorer")
+        ?.hidden === true;
+    expect(explorerHidden()).toBe(true);
+
+    const tabId = store.openTab({
+      workspaceKey,
+      target,
+      intent: "reveal",
+      placement: FOCUSED_PANE_PLACEMENT,
+    });
+
+    const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+    expect(findPaneContainingTab(layout.root, tabId as string)?.id).toBe("explorer");
+    expect(explorerHidden()).toBe(false);
     expect(layout.focusedPaneId).toBe("main");
+  });
+
+  it("keeps the Side panel hidden when a tool tab opens in the background", () => {
+    const workspaceKey = createWorkspaceKey();
+    const store = workspaceLayoutStore.getState();
+    store.openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-1" },
+      intent: "reveal",
+    });
+
+    const tabId = store.openTab({
+      workspaceKey,
+      target: { kind: "browser", browserId: "browser-bg" },
+      intent: "background",
+    });
+
+    const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+    expect(findPaneContainingTab(layout.root, tabId as string)?.id).toBe("explorer");
+    expect(findPaneById(layout.root, "explorer")?.hidden).toBe(true);
+  });
+
+  it("leaves an existing Side panel tab in place when a Main pane is requested for it", () => {
+    const workspaceKey = createWorkspaceKey();
+    const store = workspaceLayoutStore.getState();
+    store.openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-1" },
+      intent: "reveal",
+    });
+    const tabId = store.openTab({
+      workspaceKey,
+      target: { kind: "terminal", terminalId: "terminal-keep" },
+      intent: "reveal",
+    });
+
+    store.openTab({
+      workspaceKey,
+      target: { kind: "terminal", terminalId: "terminal-keep" },
+      intent: "reveal",
+      placement: { mode: "pane", paneId: "main" },
+    });
+
+    const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+    expect(findPaneContainingTab(layout.root, tabId as string)?.id).toBe("explorer");
   });
 
   it("keeps ambient draft opens out of the focused explorer pane", () => {
@@ -1792,7 +2008,7 @@ describe("workspace-layout-store actions", () => {
     expect(layout.focusedPaneId).toBe("main");
   });
 
-  it("keeps focused placement in main because Explorer is not workspace focus", () => {
+  it("routes a terminal opened with focused placement to the Side panel", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
     store.openTab({
@@ -1810,8 +2026,7 @@ describe("workspace-layout-store actions", () => {
     });
 
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
-    expect(findPaneContainingTab(layout.root, terminalTabId as string)?.id).toBe("main");
-    expect(layout.focusedPaneId).toBe("main");
+    expect(findPaneContainingTab(layout.root, terminalTabId as string)?.id).toBe("explorer");
   });
 
   it("keeps an existing user-created entity tab in its original pane", () => {
@@ -1835,9 +2050,8 @@ describe("workspace-layout-store actions", () => {
     });
 
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
-    expect(findPaneContainingTab(layout.root, terminalTabId as string)?.id).toBe("main");
+    expect(findPaneContainingTab(layout.root, terminalTabId as string)?.id).toBe("explorer");
     expect(findPaneById(layout.root, "main")).toBeTruthy();
-    expect(layout.focusedPaneId).toBe("main");
   });
 
   it("defers terminal reconciliation while a user terminal is being created", () => {
@@ -1868,7 +2082,7 @@ describe("workspace-layout-store actions", () => {
     });
 
     layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
-    expect(findPaneContainingTab(layout.root, "terminal_terminal-1")?.id).toBe("main");
+    expect(findPaneContainingTab(layout.root, "terminal_terminal-1")?.id).toBe("explorer");
   });
 
   it("keeps non-entity tabs in the focused explorer pane", () => {
@@ -1891,7 +2105,7 @@ describe("workspace-layout-store actions", () => {
     expect(findPaneContainingTab(layout.root, filesTabId as string)?.id).toBe("explorer");
   });
 
-  it("keeps an agent where the user moved it in Explorer", () => {
+  it("refuses to move an agent into Explorer", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
     const agentTabId = store.openTab({
@@ -1901,16 +2115,9 @@ describe("workspace-layout-store actions", () => {
     });
     store.showExplorerSidebar(workspaceKey);
     store.moveTabToPane(workspaceKey, agentTabId as string, "explorer");
-    store.focusPane(workspaceKey, "main");
-
-    store.openTab({
-      workspaceKey: workspaceKey,
-      target: { kind: "agent", agentId: "agent-1" },
-      intent: "reveal",
-    });
 
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
-    expect(findPaneContainingTab(layout.root, agentTabId as string)?.id).toBe("explorer");
+    expect(findPaneContainingTab(layout.root, agentTabId as string)?.id).toBe("main");
     expect(layout.focusedPaneId).toBe("main");
   });
 
@@ -2154,16 +2361,16 @@ describe("workspace-layout-store actions", () => {
     const firstTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/a.ts",
+        kind: "agent",
+        agentId: "a",
       },
       intent: "reveal",
     });
     const secondTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/b.ts",
+        kind: "agent",
+        agentId: "b",
       },
       intent: "reveal",
     });
@@ -2179,21 +2386,18 @@ describe("workspace-layout-store actions", () => {
     const duplicateTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/b.ts",
+        kind: "agent",
+        agentId: "b",
       },
       intent: "reveal",
     });
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
 
-    expect(firstTabId).toBe("file_/repo/worktree/a.ts");
-    expect(secondTabId).toBe("file_/repo/worktree/b.ts");
+    expect(firstTabId).toBe("agent_a");
+    expect(secondTabId).toBe("agent_b");
     expect(duplicateTabId).toBe(secondTabId);
     expect(layout.focusedPaneId).toBe("pane_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
-    expect(collectContentTabs(layout.root).map((tab) => tab.tabId)).toEqual([
-      "file_/repo/worktree/a.ts",
-      "file_/repo/worktree/b.ts",
-    ]);
+    expect(collectContentTabs(layout.root).map((tab) => tab.tabId)).toEqual(["agent_a", "agent_b"]);
   });
 
   it("updates an existing file tab when opening the same path at a new line range", () => {
@@ -2271,24 +2475,24 @@ describe("workspace-layout-store actions", () => {
     const firstTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/a.ts",
+        kind: "agent",
+        agentId: "a",
       },
       intent: "reveal",
     });
     const secondTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/b.ts",
+        kind: "agent",
+        agentId: "b",
       },
       intent: "reveal",
     });
     const duplicateTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/a.ts",
+        kind: "agent",
+        agentId: "a",
       },
       intent: "background",
     });
@@ -2504,7 +2708,7 @@ describe("workspace-layout-store actions", () => {
 
     store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/a.ts" },
+      target: { kind: "agent", agentId: "a" },
       intent: "reveal",
     });
     const newPaneId = store.splitPaneEmpty(workspaceKey, {
@@ -2524,12 +2728,12 @@ describe("workspace-layout-store actions", () => {
     expect(newPaneId).toBe("pane_77777777-7777-7777-7777-777777777777");
     expect(draftTabId).toBe("draft-split");
     expect(layout.focusedPaneId).toBe(newPaneId);
-    expect(findPaneById(layout.root, "main")?.tabIds).toEqual(["file_/repo/worktree/a.ts"]);
+    expect(findPaneById(layout.root, "main")?.tabIds).toEqual(["agent_a"]);
     expect(findPaneById(layout.root, newPaneId)?.tabIds).toEqual([draftTabId!]);
     expect(findPaneById(layout.root, newPaneId)?.focusedTabId).toBe(draftTabId);
   });
 
-  it("hides and shows Explorer without changing its default tabs or split sizes", () => {
+  it("hides and shows Explorer without changing its tabs or split sizes", () => {
     useWorkspaceLayoutIds("88888888-8888-8888-8888-888888888888");
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
@@ -2540,11 +2744,11 @@ describe("workspace-layout-store actions", () => {
       intent: "reveal",
     });
     const paneId = store.showExplorerSidebar(workspaceKey)!;
-    store.openTab({
+    const diffTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: { kind: "working_diff" },
       intent: "reveal",
-    });
+    })!;
     const sizes = expectGroup(workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey].root)
       .group.sizes;
 
@@ -2552,7 +2756,7 @@ describe("workspace-layout-store actions", () => {
     let layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
     expect(findPaneById(layout.root, paneId)).toMatchObject({
       hidden: true,
-      tabIds: ["files", "changes_tree"],
+      tabIds: [diffTabId],
     });
     expect(expectGroup(layout.root).group.sizes).toEqual(sizes);
     expect(layout.focusedPaneId).toBe("main");
@@ -2560,7 +2764,7 @@ describe("workspace-layout-store actions", () => {
     store.showExplorerSidebar(workspaceKey);
     layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
     expect(findPaneById(layout.root, paneId)).toMatchObject({
-      tabIds: ["files", "changes_tree"],
+      tabIds: [diffTabId],
     });
     expect(findPaneById(layout.root, paneId)?.hidden).toBeUndefined();
     expect(expectGroup(layout.root).group.sizes).toEqual(sizes);
@@ -2574,16 +2778,16 @@ describe("workspace-layout-store actions", () => {
     const fileTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/a.ts",
+        kind: "agent",
+        agentId: "a",
       },
       intent: "reveal",
     });
     const terminalTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "terminal",
-        terminalId: "term-1",
+        kind: "agent",
+        agentId: "b",
       },
       intent: "reveal",
     });
@@ -2611,7 +2815,7 @@ describe("workspace-layout-store actions", () => {
 
     store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/a.ts" },
+      target: { kind: "agent", agentId: "a" },
       intent: "reveal",
     });
     const targetTabId = store.openTab({
@@ -2624,11 +2828,11 @@ describe("workspace-layout-store actions", () => {
     })!;
     const paneId = store.showExplorerSidebar(workspaceKey)!;
     store.moveTabToPane(workspaceKey, targetTabId, paneId);
-    store.openTab({
+    const diffTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: { kind: "working_diff" },
       intent: "reveal",
-    });
+    })!;
     store.focusPane(workspaceKey, "main");
     const group = expectGroup(
       workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey].root,
@@ -2644,7 +2848,7 @@ describe("workspace-layout-store actions", () => {
     expect(layout.focusedPaneId).toBe("main");
     expect(findPaneById(layout.root, paneId)).toMatchObject({
       focusedTabId: targetTabId,
-      tabIds: ["files", "changes_tree", targetTabId],
+      tabIds: [targetTabId, diffTabId],
     });
     expect(findPaneById(layout.root, paneId)?.hidden).toBeUndefined();
     expect(expectGroup(layout.root).group.sizes).toEqual(group.sizes);
@@ -2701,8 +2905,8 @@ describe("workspace-layout-store actions", () => {
       intent: "reveal",
     });
     const nextTabId = store.replaceTab(workspaceKey, draftTabId!, {
-      kind: "file",
-      path: "/repo/worktree/retargeted.ts",
+      kind: "agent",
+      agentId: "retargeted",
     });
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
 
@@ -2712,7 +2916,7 @@ describe("workspace-layout-store actions", () => {
     expect(collectContentTabs(layout.root)).toEqual([
       {
         tabId: draftTabId!,
-        target: { kind: "file", path: "/repo/worktree/retargeted.ts" },
+        target: { kind: "agent", agentId: "retargeted" },
         createdAt: expect.any(Number),
       },
     ]);
@@ -2756,8 +2960,8 @@ describe("workspace-layout-store actions", () => {
     const existingFileTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/existing.ts",
+        kind: "agent",
+        agentId: "existing",
       },
       intent: "reveal",
     });
@@ -2781,17 +2985,19 @@ describe("workspace-layout-store actions", () => {
     });
 
     const nextTabId = store.replaceTab(workspaceKey, secondDraftTabId!, {
-      kind: "file",
-      path: "/repo/worktree/existing.ts",
+      kind: "agent",
+      agentId: "existing",
     });
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
 
-    expect(existingFileTabId).toBe("file_/repo/worktree/existing.ts");
+    expect(existingFileTabId).toBe("agent_existing");
     expect(draftTabId).toBe("draft-dup");
     expect(splitPaneId).toBe("pane_55555555-5555-5555-5555-555555555555");
     expect(nextTabId).not.toBe(existingFileTabId);
     expect(collectContentTabs(layout.root)).toHaveLength(3);
-    expect(collectAllTabs(layout.root).filter((tab) => tab.target.kind === "file")).toHaveLength(2);
+    expect(collectAllTabs(layout.root).filter((tab) => tab.target.kind === "agent")).toHaveLength(
+      2,
+    );
   });
 
   it("replaceTab keeps a pane-local replacement beside an existing matching target", () => {
@@ -2840,24 +3046,24 @@ describe("workspace-layout-store actions", () => {
     const firstTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/a.ts",
+        kind: "agent",
+        agentId: "a",
       },
       intent: "reveal",
     });
     const secondTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/b.ts",
+        kind: "agent",
+        agentId: "b",
       },
       intent: "reveal",
     });
     const thirdTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/c.ts",
+        kind: "agent",
+        agentId: "c",
       },
       intent: "reveal",
     });
@@ -2872,17 +3078,17 @@ describe("workspace-layout-store actions", () => {
       tabs: [
         {
           tabId: thirdTabId,
-          target: { kind: "file", path: "/repo/worktree/c.ts" },
+          target: { kind: "agent", agentId: "c" },
           createdAt: expect.any(Number),
         },
         {
           tabId: firstTabId,
-          target: { kind: "file", path: "/repo/worktree/a.ts" },
+          target: { kind: "agent", agentId: "a" },
           createdAt: expect.any(Number),
         },
         {
           tabId: secondTabId,
-          target: { kind: "file", path: "/repo/worktree/b.ts" },
+          target: { kind: "agent", agentId: "b" },
           createdAt: expect.any(Number),
         },
       ],
@@ -2896,30 +3102,30 @@ describe("workspace-layout-store actions", () => {
 
     store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/a.ts" },
+      target: { kind: "agent", agentId: "a" },
       intent: "reveal",
     });
     store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/b.ts",
+        kind: "agent",
+        agentId: "b",
       },
       intent: "reveal",
     });
     const thirdTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/c.ts",
+        kind: "agent",
+        agentId: "c",
       },
       intent: "reveal",
     });
     const fourthTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/d.ts",
+        kind: "agent",
+        agentId: "d",
       },
       intent: "reveal",
     });
@@ -2943,12 +3149,12 @@ describe("workspace-layout-store actions", () => {
       tabs: [
         {
           tabId: fourthTabId,
-          target: { kind: "file", path: "/repo/worktree/d.ts" },
+          target: { kind: "agent", agentId: "d" },
           createdAt: expect.any(Number),
         },
         {
           tabId: thirdTabId,
-          target: { kind: "file", path: "/repo/worktree/c.ts" },
+          target: { kind: "agent", agentId: "c" },
           createdAt: expect.any(Number),
         },
       ],
@@ -2962,14 +3168,14 @@ describe("workspace-layout-store actions", () => {
 
     store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/a.ts" },
+      target: { kind: "agent", agentId: "a" },
       intent: "reveal",
     });
     const secondTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/b.ts",
+        kind: "agent",
+        agentId: "b",
       },
       intent: "reveal",
     });
@@ -3018,14 +3224,14 @@ describe("workspace-layout-store actions", () => {
 
     store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/a.ts" },
+      target: { kind: "agent", agentId: "a" },
       intent: "reveal",
     });
     const secondTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/b.ts",
+        kind: "agent",
+        agentId: "b",
       },
       intent: "reveal",
     });
@@ -3059,27 +3265,27 @@ describe("workspace-layout-store actions", () => {
     const store = workspaceLayoutStore.getState();
     const a = store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/a.ts" },
+      target: { kind: "agent", agentId: "a" },
       intent: "reveal",
     });
     const b = store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/b.ts" },
+      target: { kind: "agent", agentId: "b" },
       intent: "reveal",
     });
     const c = store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/c.ts" },
+      target: { kind: "agent", agentId: "c" },
       intent: "reveal",
     });
     const d = store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/d.ts" },
+      target: { kind: "agent", agentId: "d" },
       intent: "reveal",
     });
     const e = store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/e.ts" },
+      target: { kind: "agent", agentId: "e" },
       intent: "reveal",
     });
 
@@ -3122,7 +3328,7 @@ describe("workspace-layout-store actions", () => {
       (name) =>
         store.openTab({
           workspaceKey,
-          target: { kind: "file", path: `/repo/worktree/${name}.ts` },
+          target: { kind: "agent", agentId: name },
           intent: "reveal",
         })!,
     );
@@ -3170,16 +3376,16 @@ describe("workspace-layout-store actions", () => {
     const leftTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/a.ts",
+        kind: "agent",
+        agentId: "a",
       },
       intent: "reveal",
     });
     const rightTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/b.ts",
+        kind: "agent",
+        agentId: "b",
       },
       intent: "reveal",
     });
@@ -3194,10 +3400,7 @@ describe("workspace-layout-store actions", () => {
 
     expect(layout.focusedPaneId).toBe(splitPaneId);
     expect(collectAllPanes(layout.root).map((pane) => pane.id)).toEqual([splitPaneId!]);
-    expect(findPaneById(layout.root, splitPaneId)?.tabIds).toEqual([
-      "file_/repo/worktree/b.ts",
-      "file_/repo/worktree/a.ts",
-    ]);
+    expect(findPaneById(layout.root, splitPaneId)?.tabIds).toEqual(["agent_b", "agent_a"]);
   });
 
   it("moving a pane's sole New tab closes that pane instead of moving the tab", () => {
@@ -3205,7 +3408,7 @@ describe("workspace-layout-store actions", () => {
     const store = workspaceLayoutStore.getState();
     const fileTabId = store.openTab({
       workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/a.ts" },
+      target: { kind: "agent", agentId: "a" },
       intent: "reveal",
     }) as string;
     const splitPaneId = store.splitPaneEmpty(workspaceKey, {
@@ -3223,27 +3426,27 @@ describe("workspace-layout-store actions", () => {
     expect(collectAllTabs(layout.root).some((tab) => tab.tabId === newTabId)).toBe(false);
   });
 
-  it("does not move Explorer-only default tabs into main", () => {
+  it("refuses to move Side panel tabs into main", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
-    const fileTabId = store.openTab({
+    const agentTabId = store.openTab({
       workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/a.ts" },
+      target: { kind: "agent", agentId: "agent-1" },
+      intent: "reveal",
+    }) as string;
+    const diffTabId = store.openTab({
+      workspaceKey,
+      target: { kind: "working_diff" },
       intent: "reveal",
     }) as string;
     const explorerSidebarPaneId = store.showExplorerSidebar(workspaceKey) as string;
-    const before = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
-    const changesTabId = findPaneById(before.root, explorerSidebarPaneId)?.focusedTabId as string;
 
-    store.moveTabToPane(workspaceKey, changesTabId, "main");
+    store.moveTabToPane(workspaceKey, diffTabId, "main");
 
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
     expect(findPaneById(layout.root, explorerSidebarPaneId)?.hidden).toBeUndefined();
-    expect(findPaneById(layout.root, "main")?.tabIds).toEqual([fileTabId]);
-    expect(findPaneById(layout.root, explorerSidebarPaneId)?.tabIds).toEqual([
-      "files",
-      "changes_tree",
-    ]);
+    expect(findPaneById(layout.root, "main")?.tabIds).toEqual([agentTabId]);
+    expect(findPaneById(layout.root, explorerSidebarPaneId)?.tabIds).toEqual([diffTabId]);
   });
 
   it("closeTab cascades group unwrapping when an inner split collapses to a single pane", () => {
@@ -3258,22 +3461,22 @@ describe("workspace-layout-store actions", () => {
 
     store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/a.ts" },
+      target: { kind: "agent", agentId: "a" },
       intent: "reveal",
     });
     const secondTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/b.ts",
+        kind: "agent",
+        agentId: "b",
       },
       intent: "reveal",
     });
     const thirdTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/c.ts",
+        kind: "agent",
+        agentId: "c",
       },
       intent: "reveal",
     });
@@ -3294,8 +3497,8 @@ describe("workspace-layout-store actions", () => {
     expect(paneBId).toBe("pane_78787878-7878-7878-7878-787878787878");
     expect(paneCId).toBe("pane_89898989-8989-8989-8989-898989898989");
     expect(layout.focusedPaneId).toBe(paneCId);
-    expect(findPaneById(layout.root, "main")?.tabIds).toEqual(["file_/repo/worktree/a.ts"]);
-    expect(findPaneById(layout.root, paneCId)?.tabIds).toEqual(["file_/repo/worktree/c.ts"]);
+    expect(findPaneById(layout.root, "main")?.tabIds).toEqual(["agent_a"]);
+    expect(findPaneById(layout.root, paneCId)?.tabIds).toEqual(["agent_c"]);
     expect(findPaneById(layout.root, "explorer")?.hidden).toBe(true);
   });
 
@@ -3306,14 +3509,14 @@ describe("workspace-layout-store actions", () => {
 
     store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/a.ts" },
+      target: { kind: "agent", agentId: "a" },
       intent: "reveal",
     });
     const secondTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/b.ts",
+        kind: "agent",
+        agentId: "b",
       },
       intent: "reveal",
     });
@@ -3327,8 +3530,8 @@ describe("workspace-layout-store actions", () => {
     const duplicateTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: {
-        kind: "file",
-        path: "/repo/worktree/b.ts",
+        kind: "agent",
+        agentId: "b",
       },
       intent: "reveal",
     });
@@ -3337,10 +3540,7 @@ describe("workspace-layout-store actions", () => {
     expect(splitPaneId).toBe("pane_abababab-abab-abab-abab-abababababab");
     expect(duplicateTabId).toBe(secondTabId);
     expect(layout.focusedPaneId).toBe(splitPaneId);
-    expect(collectContentTabs(layout.root).map((tab) => tab.tabId)).toEqual([
-      "file_/repo/worktree/a.ts",
-      "file_/repo/worktree/b.ts",
-    ]);
+    expect(collectContentTabs(layout.root).map((tab) => tab.tabId)).toEqual(["agent_a", "agent_b"]);
   });
 
   it("persists working diff tabs while stripping commit diff tabs", () => {
@@ -3384,8 +3584,6 @@ describe("workspace-layout-store actions", () => {
         kind: "working_diff",
         focusPath: "src/a.ts",
       },
-      { kind: "files" },
-      { kind: "changes_tree" },
     ]);
   });
 
@@ -3525,17 +3723,17 @@ describe("workspace-layout-store actions", () => {
 
     const a = store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/a.ts" },
+      target: { kind: "agent", agentId: "a" },
       intent: "reveal",
     });
     const b = store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/b.ts" },
+      target: { kind: "agent", agentId: "b" },
       intent: "reveal",
     });
     const c = store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/c.ts" },
+      target: { kind: "agent", agentId: "c" },
       intent: "reveal",
     });
 
@@ -3764,6 +3962,7 @@ describe("workspace-layout-store actions", () => {
       },
     }));
 
+    workspaceLayoutStore.getState().showExplorerSidebar(workspaceKey);
     workspaceLayoutStore.getState().reconcileTabs(workspaceKey, {
       agentsHydrated: true,
       terminalsHydrated: true,
@@ -3896,11 +4095,7 @@ describe("workspace-layout-store actions", () => {
 
     const initialized = workspaceLayoutStore.getState();
     const layout = initialized.layoutByWorkspace[workspaceKey];
-    expect(collectAllTabs(layout.root).map((tab) => tab.target)).toEqual([
-      { kind: "new_tab" },
-      { kind: "files" },
-      { kind: "changes_tree" },
-    ]);
+    expect(collectAllTabs(layout.root).map((tab) => tab.target)).toEqual([{ kind: "new_tab" }]);
     expect(layout.focusedPaneId).toBe("main");
 
     store.reconcileTabs(workspaceKey, snapshot);
@@ -4128,7 +4323,7 @@ describe("workspace-layout-store actions", () => {
     const tabs = contentTabs(workspaceLayoutStore.getState().getWorkspaceTabs(workspaceKey));
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
     expect(tabs.map((tab) => tab.tabId)).toEqual(["terminal_term-script", "terminal_term-manual"]);
-    expect(findPaneById(layout.root, layout.focusedPaneId)?.focusedTabId).toBe(scriptTabId);
+    expect(findPaneById(layout.root, "explorer")?.focusedTabId).toBe(scriptTabId);
   });
 
   it("reconcileTabs does not auto-open live non-standalone terminals", () => {
@@ -4360,7 +4555,7 @@ describe("workspace-layout-store actions", () => {
     store.hideAgent(workspaceKey, "agent-1");
     const tabId = store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/worktree/a.ts" },
+      target: { kind: "draft", draftId: "draft-a" },
       intent: "reveal",
     });
     store.replaceTab(workspaceKey, tabId!, { kind: "agent", agentId: "agent-1" });
@@ -4369,12 +4564,17 @@ describe("workspace-layout-store actions", () => {
     expect(state.hiddenAgentIdsByWorkspace[workspaceKey]).toBeUndefined();
   });
 
-  it("closePane removes an emptied main pane and moves focus to the surviving pane", () => {
+  it("closing the last agent tab of main removes it while a split Main pane exists", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
     const keptTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: { kind: "agent", agentId: "kept" },
+      intent: "reveal",
+    });
+    const strandedTabId = store.openTab({
+      workspaceKey: workspaceKey,
+      target: { kind: "agent", agentId: "stranded" },
       intent: "reveal",
     });
     useWorkspaceLayoutIds("split", "group-1");
@@ -4383,24 +4583,13 @@ describe("workspace-layout-store actions", () => {
       targetPaneId: "main",
       position: "right",
     });
-    const strandedTabId = store.openTab({
-      workspaceKey: workspaceKey,
-      target: {
-        kind: "agent",
-        agentId: "stranded",
-      },
-      intent: "reveal",
-    });
-    store.moveTabToPane(workspaceKey, strandedTabId as string, "main");
-    store.closeTab(workspaceKey, strandedTabId as string);
-    expect(
-      findPaneById(workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey].root, "main"),
-    ).toBeTruthy();
 
-    store.closePane(workspaceKey, "main");
+    store.closeTab(workspaceKey, strandedTabId as string);
 
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+    expect(findPaneById(layout.root, "main")).toBeNull();
     expect(collectAllPanes(layout.root).map((pane) => pane.id)).toEqual([splitPaneId]);
+    expect(findPaneById(layout.root, splitPaneId)?.tabIds).toEqual([keptTabId]);
     expect(layout.focusedPaneId).toBe(splitPaneId);
   });
 
@@ -4475,7 +4664,7 @@ describe("workspace-layout-store actions", () => {
     ).toBeUndefined();
   });
 
-  it("closing Files leaves Changes available in Explorer", () => {
+  it("closing one Side panel tab leaves the other visible", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
     store.openTab({
@@ -4490,21 +4679,27 @@ describe("workspace-layout-store actions", () => {
       intent: "reveal",
       placement: { mode: "pane", paneId },
     }) as string;
+    store.openTab({
+      workspaceKey: workspaceKey,
+      target: { kind: "changes_tree" },
+      intent: "reveal",
+      placement: { mode: "pane", paneId },
+    });
 
     store.closeTab(workspaceKey, filesTabId);
 
     let layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
-    const hiddenPane = findPaneById(layout.root, paneId);
-    expect(hiddenPane?.hidden).toBeUndefined();
-    expect(hiddenPane?.tabIds).toHaveLength(1);
+    const sidePane = findPaneById(layout.root, paneId);
+    expect(sidePane?.hidden).toBeUndefined();
+    expect(sidePane?.tabIds).toHaveLength(1);
     expect(
-      collectAllTabs(layout.root).find((tab) => tab.tabId === hiddenPane?.focusedTabId)?.target,
+      collectAllTabs(layout.root).find((tab) => tab.tabId === sidePane?.focusedTabId)?.target,
     ).toEqual({ kind: "changes_tree" });
     expect(collectAllPanes(layout.root).map((pane) => pane.id)).toEqual(["main", paneId]);
 
     expect(store.showExplorerSidebar(workspaceKey)).toBe(paneId);
     layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
-    expect(findPaneById(layout.root, paneId)?.tabIds).toEqual(hiddenPane?.tabIds);
+    expect(findPaneById(layout.root, paneId)?.tabIds).toEqual(sidePane?.tabIds);
     expect(findPaneById(layout.root, paneId)?.hidden).toBeUndefined();
   });
 
@@ -4525,6 +4720,12 @@ describe("workspace-layout-store actions", () => {
     }) as string;
     store.openTab({
       workspaceKey: workspaceKey,
+      target: { kind: "changes_tree" },
+      intent: "reveal",
+      placement: { mode: "pane", paneId },
+    });
+    store.openTab({
+      workspaceKey: workspaceKey,
       target: { kind: "working_diff" },
       intent: "reveal",
       placement: { mode: "pane", paneId },
@@ -4537,7 +4738,7 @@ describe("workspace-layout-store actions", () => {
     expect(findPaneById(layout.root, paneId)?.tabIds).toEqual(["changes_tree", "working_diff"]);
   });
 
-  it("closing Files keeps Changes on screen without removing the final ordinary pane", () => {
+  it("closing the last Side panel tab hides the panel and adds no New tab", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
     store.openTab({
@@ -4552,22 +4753,19 @@ describe("workspace-layout-store actions", () => {
       intent: "reveal",
       placement: { mode: "pane", paneId },
     }) as string;
-    store.closePane(workspaceKey, "main");
 
     store.closeTab(workspaceKey, filesTabId);
 
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
-    expect(collectAllPanes(layout.root).map((pane) => pane.id)).toEqual(["main", paneId]);
+    const sidePane = findPaneById(layout.root, paneId);
+    expect(sidePane?.tabIds).toEqual([]);
+    expect(sidePane?.hidden).toBe(true);
+    expect(collectAllPanes(layout.root).map((pane) => pane.id)).toEqual(["main"]);
+    expect(collectAllTabs(layout.root).some((tab) => tab.target.kind === "new_tab")).toBe(false);
     expect(findPaneById(layout.root, "main")?.tabIds).toHaveLength(1);
-    const finalPane = findPaneById(layout.root, paneId);
-    expect(finalPane?.tabIds).toHaveLength(1);
-    expect(
-      collectAllTabs(layout.root).find((tab) => tab.tabId === finalPane?.focusedTabId)?.target,
-    ).toEqual({ kind: "changes_tree" });
-    expect(findPaneById(layout.root, paneId)?.hidden).toBeUndefined();
   });
 
-  it("an explicit pane-local open moves an existing tab into that pane", () => {
+  it("a Main pane placement does not pull an existing Side panel tab into Main", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
     store.openTab({
@@ -4593,41 +4791,44 @@ describe("workspace-layout-store actions", () => {
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
     expect(reopened).toBe(changesTabId);
     expect(collectAllTabs(layout.root).filter((tab) => tab.tabId === changesTabId)).toHaveLength(1);
-    expect(findPaneContainingTab(layout.root, changesTabId as string)?.id).toBe("main");
-    expect(layout.focusedPaneId).toBe("main");
-    expect(findPaneById(layout.root, "main")?.focusedTabId).toBe(changesTabId);
+    expect(findPaneContainingTab(layout.root, changesTabId as string)?.id).toBe(
+      explorerSidebarPaneId,
+    );
   });
 
   it("a preferred open focuses an existing tab where the user left it", () => {
+    useWorkspaceLayoutIds("preferred-split");
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
-    store.openTab({
+    const leftTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: { kind: "agent", agentId: "agent-1" },
       intent: "reveal",
-    });
-    const explorerSidebarPaneId = store.showExplorerSidebar(workspaceKey) as string;
-    const fileTabId = store.openTab({
-      workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/a.ts" },
-      intent: "reveal",
-      placement: { mode: "prefer", paneId: explorerSidebarPaneId },
     }) as string;
-    store.moveTabToPane(workspaceKey, fileTabId, "main");
+    const movedTabId = store.openTab({
+      workspaceKey: workspaceKey,
+      target: { kind: "agent", agentId: "agent-2" },
+      intent: "reveal",
+    }) as string;
+    const otherPaneId = store.splitPane(workspaceKey, {
+      tabId: movedTabId,
+      targetPaneId: "main",
+      position: "right",
+    }) as string;
 
     const reopened = store.openTab({
       workspaceKey: workspaceKey,
-      target: { kind: "file", path: "/repo/a.ts" },
+      target: { kind: "agent", agentId: "agent-1" },
       intent: "reveal",
-      placement: { mode: "prefer", paneId: explorerSidebarPaneId },
+      placement: { mode: "prefer", paneId: otherPaneId },
     });
 
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
-    expect(reopened).toBe(fileTabId);
-    expect(findPaneContainingTab(layout.root, fileTabId)?.id).toBe("main");
+    expect(reopened).toBe(leftTabId);
+    expect(findPaneContainingTab(layout.root, leftTabId)?.id).toBe("main");
     expect(layout.focusedPaneId).toBe("main");
   });
-  it("leaves the default tabs in Explorer when content is claimed by main", () => {
+  it("keeps Side panel tabs in place when a Main placement is requested for them", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
     store.openTab({
@@ -4636,6 +4837,12 @@ describe("workspace-layout-store actions", () => {
       intent: "reveal",
     });
     const paneId = store.showExplorerSidebar(workspaceKey) as string;
+    const filesTabId = store.openTab({
+      workspaceKey: workspaceKey,
+      target: { kind: "files" },
+      intent: "reveal",
+      placement: { mode: "pane", paneId },
+    }) as string;
     const changesTabId = store.openTab({
       workspaceKey: workspaceKey,
       target: { kind: "working_diff" },
@@ -4651,9 +4858,7 @@ describe("workspace-layout-store actions", () => {
     });
 
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
-    expect(findPaneContainingTab(layout.root, changesTabId)?.id).toBe("main");
-    const sidePane = findPaneById(layout.root, paneId);
-    expect(sidePane?.tabIds).toEqual(["files", "changes_tree"]);
+    expect(findPaneById(layout.root, paneId)?.tabIds).toEqual([filesTabId, changesTabId]);
     expect(findPaneById(layout.root, paneId)?.hidden).toBeUndefined();
   });
   it("keeps the final ordinary pane when Explorer is visible", () => {
@@ -4748,7 +4953,7 @@ describe("compact workspace sheet", () => {
     store.getState().setLayoutMode("compact");
     store.getState().openTab({
       workspaceKey,
-      target: { kind: "terminal", terminalId: "term-1" },
+      target: { kind: "agent", agentId: "seed-agent" },
       intent: "reveal",
     });
     return store;
@@ -4774,6 +4979,14 @@ describe("compact workspace sheet", () => {
     const layout = store.getState().layoutByWorkspace[workspaceKey];
     const tabsById = new Map(collectAllTabs(layout.root).map((tab) => [tab.tabId, tab]));
     return (findPaneById(layout.root, "main")?.tabIds ?? []).map(
+      (tabId) => tabsById.get(tabId)?.target.kind ?? "missing",
+    );
+  }
+
+  function explorerKinds(store: ReturnType<typeof createCompactStore>): string[] {
+    const layout = store.getState().layoutByWorkspace[workspaceKey];
+    const tabsById = new Map(collectAllTabs(layout.root).map((tab) => [tab.tabId, tab]));
+    return (findPaneById(layout.root, "explorer")?.tabIds ?? []).map(
       (tabId) => tabsById.get(tabId)?.target.kind ?? "missing",
     );
   }
@@ -4890,7 +5103,7 @@ describe("compact workspace sheet", () => {
       .openTab({ workspaceKey, target: nextTarget, intent: "reveal" });
 
     expect(sheetTargets(store)).toEqual([fileTarget, nextTarget]);
-    expect(tabKinds(store)).toEqual(["terminal"]);
+    expect(tabKinds(store)).toEqual(["agent"]);
 
     store.getState().closeTab(workspaceKey, nextTabId ?? "");
     expect(sheetTargets(store)).toEqual([fileTarget]);
@@ -4907,7 +5120,7 @@ describe("compact workspace sheet", () => {
     store.getState().closeTab(workspaceKey, fileTabId ?? "");
 
     expect(sheetTargets(store)).toEqual([nextTarget]);
-    expect(tabKinds(store)).toEqual(["terminal"]);
+    expect(tabKinds(store)).toEqual(["agent"]);
   });
 
   it("uncovers a covered sheet by dropping the sheets above it", () => {
@@ -4935,9 +5148,10 @@ describe("compact workspace sheet", () => {
     store.getState().openTabInFront(workspaceKey, requireTopSheet(store));
 
     expect(sheetTargets(store)).toEqual([]);
-    expect(tabKinds(store)).toEqual(["terminal", "file"]);
+    expect(tabKinds(store)).toEqual(["agent"]);
+    expect(explorerKinds(store)).toEqual(["file"]);
     const layout = store.getState().layoutByWorkspace[workspaceKey];
-    expect(findPaneById(layout.root, "main")?.focusedTabId).toBe(nextTabId);
+    expect(findPaneById(layout.root, "explorer")?.focusedTabId).toBe(nextTabId);
   });
 
   it("closes the sheet when a tab target is revealed, and keeps it for background opens", () => {
@@ -4950,17 +5164,18 @@ describe("compact workspace sheet", () => {
       intent: "background",
     });
     expect(topSheet(store)?.tab.target).toEqual(fileTarget);
-    expect(tabKinds(store)).toEqual(["terminal", "file"]);
+    expect(tabKinds(store)).toEqual(["agent"]);
+    expect(explorerKinds(store)).toEqual(["file"]);
 
     store.getState().openTab({
       workspaceKey,
-      target: { kind: "terminal", terminalId: "term-2" },
+      target: { kind: "agent", agentId: "agent-2" },
       intent: "reveal",
     });
     expect(topSheet(store)).toBeUndefined();
   });
 
-  it("moves the sheet tab into the focused pane with the same tab id and state", () => {
+  it("moves the sheet tab into the Side panel with the same tab id and state", () => {
     const store = createCompactStore();
     const sheetTabId = store
       .getState()
@@ -4974,7 +5189,7 @@ describe("compact workspace sheet", () => {
     expect(topSheet(store)).toBeUndefined();
     const layout = store.getState().layoutByWorkspace[workspaceKey];
     const pane = findPaneContainingTab(layout.root, sheetTabId);
-    expect(pane?.id).toBe(layout.focusedPaneId);
+    expect(pane?.id).toBe("explorer");
     expect(pane?.focusedTabId).toBe(sheetTabId);
     expect(collectAllTabs(layout.root).find((tab) => tab.tabId === sheetTabId)?.state).toEqual({
       scrollTop: 120,
@@ -4994,7 +5209,7 @@ describe("compact workspace sheet", () => {
 
     store.getState().closeTab(workspaceKey, sheetTabId);
     expect(topSheet(store)).toBeUndefined();
-    expect(tabKinds(store)).toEqual(["terminal"]);
+    expect(tabKinds(store)).toEqual(["agent"]);
   });
 
   it("suspends pane focus while the sheet covers the panes", () => {
@@ -5017,7 +5232,8 @@ describe("compact workspace sheet", () => {
     store.getState().openTab({ workspaceKey, target: fileTarget, intent: "reveal" });
 
     expect(store.getState().sheetsByWorkspace).toEqual({});
-    expect(tabKinds(store)).toEqual(["terminal", "file"]);
+    expect(tabKinds(store)).toEqual(["agent"]);
+    expect(explorerKinds(store)).toEqual(["file"]);
   });
 
   it("keeps every stacked sheet as a tab when the layout widens, focusing the top one", () => {
@@ -5030,7 +5246,8 @@ describe("compact workspace sheet", () => {
     store.getState().setLayoutMode("split-panes");
 
     expect(store.getState().sheetsByWorkspace).toEqual({});
-    expect(tabKinds(store)).toEqual(["terminal", "file", "file"]);
+    expect(tabKinds(store)).toEqual(["agent"]);
+    expect(explorerKinds(store)).toEqual(["file", "file"]);
     const layout = store.getState().layoutByWorkspace[workspaceKey];
     expect(findPaneContainingTab(layout.root, sheetTabId ?? "")?.focusedTabId).toBe(sheetTabId);
   });
@@ -5069,7 +5286,7 @@ describe("compact workspace sheet", () => {
         .openTab({ workspaceKey, target: { kind: "agent", agentId }, intent: "reveal" });
     }
     expect(topSheet(store)).toBeUndefined();
-    expect(tabKinds(store)).toEqual(["terminal", "agent", "agent"]);
+    expect(tabKinds(store)).toEqual(["agent", "agent", "agent"]);
   });
 
   it("describes the sheet a reveal would show without opening it, and opens it as a tab", () => {
@@ -5140,6 +5357,7 @@ describe("compact workspace sheet", () => {
       { id: "root", parentAgentId: null, workspaceId: "sheet-ws" },
       { id: "child", parentAgentId: "root", workspaceId: "sheet-ws" },
       { id: "second-root", parentAgentId: null, workspaceId: "sheet-ws" },
+      { id: "third-root", parentAgentId: null, workspaceId: "sheet-ws" },
     ]);
     const store = createCompactStore();
     const rootTabId = store
@@ -5153,15 +5371,15 @@ describe("compact workspace sheet", () => {
         parentTabId: rootTabId ?? undefined,
       }) ?? undefined;
 
-    const terminalTabId = store.getState().openTab({
+    const thirdRootTabId = store.getState().openTab({
       workspaceKey,
-      target: { kind: "terminal", terminalId: "term-1" },
+      target: { kind: "agent", agentId: "third-root" },
       intent: "reveal",
       parentTabId: openChildSheet(),
     });
     expect(topSheet(store)).toBeUndefined();
     let layout = store.getState().layoutByWorkspace[workspaceKey];
-    expect(findPaneById(layout.root, "main")?.focusedTabId).toBe(terminalTabId);
+    expect(findPaneById(layout.root, "main")?.focusedTabId).toBe(thirdRootTabId);
 
     const secondRootTabId = store.getState().openTab({
       workspaceKey,
@@ -5173,7 +5391,7 @@ describe("compact workspace sheet", () => {
     layout = store.getState().layoutByWorkspace[workspaceKey];
     expect(findPaneById(layout.root, "main")?.focusedTabId).toBe(secondRootTabId);
     expect(layout.parentTabIdByTabId?.[secondRootTabId ?? ""]).toBe(rootTabId);
-    expect(tabKinds(store)).toEqual(["terminal", "agent", "agent"]);
+    expect(tabKinds(store)).toEqual(["agent", "agent", "agent", "agent"]);
   });
 
   describe("unsaved sheet work", () => {
@@ -5260,7 +5478,7 @@ describe("compact workspace sheet", () => {
 
       const terminalTabId = store.getState().openTab({
         workspaceKey,
-        target: { kind: "terminal", terminalId: "term-2" },
+        target: { kind: "agent", agentId: "agent-2" },
         intent: "reveal",
       });
 
@@ -5272,7 +5490,7 @@ describe("compact workspace sheet", () => {
       const store = createCompactStore();
       const secondTabId = store.getState().openTab({
         workspaceKey,
-        target: { kind: "terminal", terminalId: "term-2" },
+        target: { kind: "agent", agentId: "agent-2" },
         intent: "reveal",
       });
       const firstTabId = store.getState().getWorkspaceTabs(workspaceKey)[0]?.tabId ?? "";
@@ -5288,14 +5506,14 @@ describe("compact workspace sheet", () => {
 
       store.getState().closeTab(workspaceKey, modifiedSheetTabId);
       expect(sheetTabId(store)).toBeNull();
-      expect(tabKinds(store)).toEqual(["terminal", "terminal"]);
+      expect(tabKinds(store)).toEqual(["agent", "agent"]);
     });
 
     it("closes an unmodified sheet when another tab is chosen", () => {
       const store = createCompactStore();
       const secondTabId = store.getState().openTab({
         workspaceKey,
-        target: { kind: "terminal", terminalId: "term-2" },
+        target: { kind: "agent", agentId: "agent-2" },
         intent: "reveal",
       });
       const firstTabId = store.getState().getWorkspaceTabs(workspaceKey)[0]?.tabId ?? "";
@@ -5309,7 +5527,7 @@ describe("compact workspace sheet", () => {
       store.getState().selectTabInPane(workspaceKey, "main", secondTabId ?? "");
       expect(sheetTabId(store)).toBeNull();
       expect(focusedTabId(store)).toBe(secondTabId);
-      expect(tabKinds(store)).toEqual(["terminal", "terminal"]);
+      expect(tabKinds(store)).toEqual(["agent", "agent"]);
     });
   });
 
@@ -5481,15 +5699,15 @@ describe("compact workspace sheet", () => {
       .openTab({ workspaceKey, target: fileTarget, intent: "reveal" });
 
     const replacedTabId = store.getState().replaceTab(workspaceKey, sheetTabId ?? "", {
-      kind: "terminal",
-      terminalId: "term-2",
+      kind: "agent",
+      agentId: "agent-2",
     });
 
     expect(topSheet(store)).toBeUndefined();
     expect(replacedTabId).toBe(sheetTabId);
     const layout = store.getState().layoutByWorkspace[workspaceKey];
     expect(findPaneById(layout.root, "main")?.focusedTabId).toBe(sheetTabId);
-    expect(tabKinds(store)).toEqual(["terminal", "terminal"]);
+    expect(tabKinds(store)).toEqual(["agent", "agent"]);
   });
 
   it("honors an explicit Explorer pane destination on compact layouts", () => {
@@ -5524,7 +5742,7 @@ describe("compact workspace sheet", () => {
     store.getState().closeTab(workspaceKey, sheetTabId ?? "");
     stop();
 
-    expect(received).toEqual([[], ["child"], []]);
+    expect(received).toEqual([["seed-agent"], ["child", "seed-agent"], ["seed-agent"]]);
   });
 });
 
@@ -5615,10 +5833,10 @@ describe("tab departure focus policy", () => {
       target: { kind: "agent", agentId: "agent-b" },
       intent: "reveal",
     })!;
-    // Open FILE while B is active (parentTabId = B) to prove focus recency wins over birth parent.
+    // Open a third chat while B is active (parentTabId = B) to prove focus recency wins over birth parent.
     const tabFile = store.getState().openTab({
       workspaceKey,
-      target: { kind: "file", path: "/repo/notes.md" },
+      target: { kind: "agent", agentId: "agent-c" },
       intent: "reveal",
       parentTabId: tabB,
     })!;
@@ -5655,7 +5873,7 @@ describe("tab departure focus policy", () => {
     })!;
     const tabFile = store.getState().openTab({
       workspaceKey,
-      target: { kind: "file", path: "/repo/notes.md" },
+      target: { kind: "agent", agentId: "agent-c" },
       intent: "reveal",
     })!;
     const sidePaneId = store.getState().splitPaneEmpty(workspaceKey, {
@@ -5687,7 +5905,7 @@ describe("tab departure focus policy", () => {
       target: { kind: "agent", agentId: "agent-b" },
       intent: "reveal",
     });
-    const fileTarget = { kind: "file", path: "/repo/notes.md" } as const;
+    const fileTarget = { kind: "agent", agentId: "agent-c" } as const;
     const tabFile = store.getState().openTab({
       workspaceKey,
       target: fileTarget,

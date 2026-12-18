@@ -3,6 +3,7 @@ import { Buffer } from "buffer";
 import { AppState } from "react-native";
 import { isNative } from "@/constants/platform";
 import { observeOpenWorkspaceAgentIds } from "@/stores/workspace-layout-store";
+import { killOrphanedTerminals } from "@/workspace-tabs/orphaned-terminals";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useClientActivity } from "@/hooks/use-client-activity";
@@ -385,6 +386,10 @@ function SessionProviderInternal({ children, serverId, client }: SessionProvider
   useEffect(() => {
     viewedTimelineSyncRef.current?.setConnected(isConnected);
   }, [isConnected]);
+
+  useEffect(() => {
+    if (isConnected) void killOrphanedTerminals(serverId, client);
+  }, [client, isConnected, serverId]);
 
   // Daemon message handlers - directly update Zustand store
   useEffect(() => {

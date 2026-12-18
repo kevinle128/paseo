@@ -301,7 +301,7 @@ describe("translation resources", () => {
       "newWorkspace.launch.submit",
       "desktop.daemon.lifecycle.stopTitle",
       "desktop.daemon.lifecycle.stopMessage",
-      "settings.layout.openInSidePane.sources.chatFiles.description",
+      "settings.layout.openInSidePane.sources.serviceUrls.label",
       "settings.plugins.logs.errorTitle",
       "settings.host.skills.unsupported",
       "importSession.chooseHostTitle",

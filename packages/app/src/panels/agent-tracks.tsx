@@ -7,7 +7,6 @@ import { AgentTaskList } from "@/composer/task-list";
 import { ComposerTrackBar } from "@/composer/tracks";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { usePaneContext } from "@/panels/pane-context";
-import { useSettings } from "@/hooks/use-settings";
 import { PluginComposerPillItems, PluginComposerPills } from "@/plugins";
 import { useSessionStore } from "@/stores/session-store";
 import {
@@ -22,7 +21,7 @@ import { SubagentsTrack } from "@/subagents/track";
 import type { TodoEntry } from "@/types/stream";
 import { navigateToAgent } from "@/utils/navigate-to-agent";
 import { buildWorkspaceTabPersistenceKey, type WorkspaceTabTarget } from "@/workspace-tabs/model";
-import { openPreferredWorkspaceTarget } from "@/workspace-tabs/open-beside";
+import { openWorkspaceTarget } from "@/workspace-tabs/open-beside";
 import { openComposerChanges } from "@/workspace-tabs/open-supporting-view";
 
 /**
@@ -63,7 +62,6 @@ export const AgentTracks = memo(function AgentTracks({
     [serverId, agentId],
   );
   const isCompact = useIsCompactFormFactor();
-  const openInSidePane = useSettings((settings) => settings.openInSidePane);
   const workspaceKey = buildWorkspaceTabPersistenceKey({ serverId, workspaceId });
   const canDetachSubagents = useSessionStore(
     (state) => state.sessions[serverId]?.serverInfo?.features?.agentDetach === true,
@@ -72,15 +70,9 @@ export const AgentTracks = memo(function AgentTracks({
   const detachSubagent = useDetachSubagent();
   const openSubagentTarget = useCallback(
     (target: WorkspaceTabTarget) => {
-      openPreferredWorkspaceTarget({
-        workspaceKey,
-        target,
-        source: "subagents",
-        preferences: openInSidePane,
-        parentTabId: tabId,
-      });
+      openWorkspaceTarget({ workspaceKey, target, parentTabId: tabId });
     },
-    [openInSidePane, tabId, workspaceKey],
+    [tabId, workspaceKey],
   );
   const handleOpenSubagent = useCallback(
     ({ serverId: targetServerId, agentId: subagentId }: AgentAddress) => {
@@ -117,9 +109,8 @@ export const AgentTracks = memo(function AgentTracks({
     openComposerChanges({
       isCompact,
       workspaceKey,
-      preferences: openInSidePane,
     });
-  }, [isCompact, openInSidePane, workspaceKey]);
+  }, [isCompact, workspaceKey]);
 
   return (
     <ComposerTrackBar trackViewportRef={trackViewportRef}>

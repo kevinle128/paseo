@@ -293,10 +293,7 @@ describe("reading the layout", () => {
     expect(state.focusedTabId).toBe(state.panes[0].activeTabId);
     expect(state.tabs.map(({ panelId, paneId }) => ({ panelId, paneId }))).toEqual([
       { panelId: "paseo/new_tab", paneId: "main" },
-      { panelId: "paseo/files", paneId: "explorer" },
-      { panelId: "paseo/changes", paneId: "explorer" },
     ]);
-    expect(tab(layout, state.tabs[1].id).locations).toEqual(["explorer"]);
   });
 
   it("lists the Explorer as a pane while it is visible", () => {
@@ -526,7 +523,7 @@ describe.each(MODES)("placing a tab in the %s layout", (mode) => {
     layout.open({ panelId: "notes" }, { placement: split });
     expect(drawnSizes()).toEqual(evenly([third, third, third]));
 
-    const { tabId } = layout.open(file("src/a.ts"));
+    const { tabId } = layout.open({ panelId: "other/board" });
     layout.move(tabId, split);
     const quarter = expect.closeTo(1 / 4);
     expect(drawnSizes()).toEqual(evenly([quarter, quarter, quarter, quarter]));
@@ -613,10 +610,9 @@ describe("placements the layout cannot satisfy", () => {
 
   it("keeps Paseo's own panels where they are registered to be", () => {
     const layout = handle();
-    const filesTab = layout.get().tabs.find((open) => open.panelId === "paseo/files");
+    const filesId = layout.open({ panelId: "paseo/files" }).tabId;
     const browser = layout.open({ panelId: "paseo/browser", params: { browserId: "b1" } });
 
-    const filesId = filesTab?.id as string;
     expect(() => layout.move(filesId, { type: "pane", paneId: "main" })).toThrow(
       'Panel "paseo/files" does not allow a main pane',
     );
@@ -625,9 +621,13 @@ describe("placements the layout cannot satisfy", () => {
     );
     // "focused" is the default placement, which falls back to where the panel can be.
     expect(layout.move(filesId, { type: "focused" }).paneId).toBe("explorer");
-    expect(() => layout.move(browser.tabId, { type: "explorer" })).toThrow(
-      'Panel "paseo/browser" does not allow the Explorer',
+    expect(() => layout.move(browser.tabId, { type: "pane", paneId: "main" })).toThrow(
+      'Panel "paseo/browser" does not allow a main pane',
     );
+    expect(() => layout.open(file("src/a.ts"), { placement: { type: "beside" } })).toThrow(
+      'Panel "paseo/file" does not allow a main pane',
+    );
+    expect(layout.move(browser.tabId, { type: "explorer" }).paneId).toBe("explorer");
   });
 
   it("allows the Explorer once the plugin registers the panel for it and reloads", () => {
@@ -648,10 +648,10 @@ describe("placements the layout cannot satisfy", () => {
 describe("opening", () => {
   it("shows the open tab instead of adding a second one, wherever it was asked to go", () => {
     const layout = handle();
-    const first = layout.open(file("src/a.ts"));
-    layout.open(file("src/b.ts"));
+    const first = layout.open({ panelId: "overview" });
+    layout.open({ panelId: "notes" });
 
-    const again = layout.open(file("src/a.ts"), { placement: { type: "beside" } });
+    const again = layout.open({ panelId: "overview" }, { placement: { type: "beside" } });
 
     expect(again).toEqual(first);
     expect(mainPaneIds(layout)).toEqual(["main"]);
@@ -676,16 +676,22 @@ describe("opening", () => {
 
   it("leaves focus where it is in the background", () => {
     const layout = handle();
-    const shown = layout.open(file("src/a.ts"));
+    const shown = layout.open({ panelId: "overview" });
 
-    const beside = layout.open(file("src/b.ts"), {
-      placement: { type: "beside" },
-      intent: "background",
-    });
-    const split = layout.open(file("src/c.ts"), {
-      placement: { type: "split", paneId: "main", side: "bottom" },
-      intent: "background",
-    });
+    const beside = layout.open(
+      { panelId: "notes" },
+      {
+        placement: { type: "beside" },
+        intent: "background",
+      },
+    );
+    const split = layout.open(
+      { panelId: "other/board" },
+      {
+        placement: { type: "split", paneId: "main", side: "bottom" },
+        intent: "background",
+      },
+    );
     const hidden = layout.open({ panelId: "tree" }, { intent: "background" });
 
     expect(beside.paneId).not.toBe("main");
@@ -717,18 +723,34 @@ describe("opening", () => {
     ).toEqual(terminal);
   });
 
-  it("opens a file as a sheet on a compact layout", () => {
+  it("opens a subagent as a sheet on a compact layout", () => {
+    setMode("compact");
+    const layout = handle();
+    const subagent = (): PluginPanelTarget => ({
+      panelId: "paseo/subagent",
+      params: { parentAgentId: "a1", subagentId: "s1" },
+    });
+
+    const location = layout.open(subagent());
+
+    expect(location.paneId).toBeNull();
+    expect(tab(layout, location.tabId).paneId).toBeNull();
+    expect(layout.get().focusedTabId).toBe(location.tabId);
+    expect(layout.open(subagent(), { intent: "background" })).toEqual(location);
+
+    expect(layout.move(location.tabId, { type: "focused" }).paneId).toBe("main");
+    expect(layout.get().tabs.filter((open) => open.panelId === "paseo/subagent")).toHaveLength(1);
+  });
+
+  it("opens a file in the Explorer on a compact layout", () => {
     setMode("compact");
     const layout = handle();
 
     const location = layout.open(file("src/a.ts"));
 
-    expect(location.paneId).toBeNull();
-    expect(tab(layout, location.tabId).paneId).toBeNull();
-    expect(layout.get().focusedTabId).toBe(location.tabId);
+    expect(location.paneId).toBe("explorer");
+    expect(tab(layout, location.tabId).paneId).toBe("explorer");
     expect(layout.open(file("src/a.ts"), { intent: "background" })).toEqual(location);
-
-    expect(layout.move(location.tabId, { type: "focused" }).paneId).toBe("main");
     expect(layout.get().tabs.filter((open) => open.panelId === "paseo/file")).toHaveLength(1);
   });
 });
@@ -836,8 +858,8 @@ describe("panels", () => {
 describe("focusing and closing", () => {
   it("focuses a tab and ignores one that is not open", () => {
     const layout = handle();
-    const first = layout.open(file("src/a.ts"));
-    layout.open(file("src/b.ts"));
+    const first = layout.open({ panelId: "overview" });
+    layout.open({ panelId: "notes" });
 
     layout.focus(first.tabId);
     expect(layout.get().focusedTabId).toBe(first.tabId);
@@ -885,7 +907,7 @@ describe("focusing and closing", () => {
     dialog.answer = true;
     try {
       const layout = handle();
-      const side = layout.open(file("src/a.ts"), { placement: { type: "beside" } });
+      const side = layout.open({ panelId: "notes" }, { placement: { type: "beside" } });
 
       layout.closePane(side.paneId as string);
 
@@ -899,6 +921,7 @@ describe("focusing and closing", () => {
 
   it("puts the Explorer away rather than closing its tabs", () => {
     const layout = handle();
+    layout.open({ panelId: "paseo/files" });
     layout.explorer.show();
 
     layout.closePane("explorer");

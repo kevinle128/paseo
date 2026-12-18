@@ -1,17 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceLayout } from "@/stores/workspace-layout-store";
-import { createDefaultLayout } from "@/stores/workspace-layout-store";
-import { FOCUSED_PANE_PLACEMENT, openTabInLayoutFocused } from "@/stores/workspace-layout-actions";
+import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { resolveBrowserNewTabRequest, type BrowserNewTabRequest } from ".";
 
 function createLayoutWithBrowser(browserId: string): WorkspaceLayout {
-  return openTabInLayoutFocused({
-    layout: createDefaultLayout(),
+  const workspaceKey = `server:workspace-${browserId}`;
+  useWorkspaceLayoutStore.getState().openTab({
+    workspaceKey,
     target: { kind: "browser", browserId },
-    now: 1,
-    placement: FOCUSED_PANE_PLACEMENT,
-    explorerSidebarPaneId: null,
-  })!.layout;
+    intent: "reveal",
+  });
+  return useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey]!;
 }
 
 describe("browser new-tab requests", () => {

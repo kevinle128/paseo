@@ -84,11 +84,7 @@ import {
   toggleExplorerSidebar,
   useIsExplorerSidebarOpen,
 } from "@/workspace-tabs/explorer-sidebar";
-import {
-  openPreferredWorkspacePreview,
-  openPreferredWorkspaceTarget,
-  openWorkspaceTargetBeside,
-} from "@/workspace-tabs/open-beside";
+import { openWorkspacePreview, openWorkspaceTarget } from "@/workspace-tabs/open-beside";
 import { openWorkspacePullRequest } from "@/workspace-tabs/open-supporting-view";
 import { traceInstant } from "@/performance/native-trace";
 import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
@@ -112,7 +108,6 @@ import {
   type WorkspaceTab,
   type WorkspaceTabTarget,
 } from "@/workspace-tabs/model";
-import { useSettings } from "@/hooks/use-settings";
 import { type ActionDeclined, type ActionInvocation, useActionHandler } from "@/actions";
 import { useCreateFlowStore } from "@/stores/create-flow-store";
 import { normalizeWorkspaceTabTarget, workspaceTabTargetsEqual } from "@/workspace-tabs/identity";
@@ -312,13 +307,13 @@ function decodeSegment(value: string): string {
 
 function useSyncWorkspaceActiveBrowser(input: {
   workspaceLayout: WorkspaceLayout | null;
-
+  explorerSidebarPaneId: string | null;
   serverId: string;
   workspaceId: string;
 }) {
   const focusedBrowserId = useMemo(
-    () => getFocusedBrowserId(input.workspaceLayout),
-    [input.workspaceLayout],
+    () => getFocusedBrowserId(input.workspaceLayout, input.explorerSidebarPaneId),
+    [input.workspaceLayout, input.explorerSidebarPaneId],
   );
 
   useEffect(() => {
@@ -1022,25 +1017,6 @@ function resolveCommandCenterPanelTarget(target: WorkspacePanelTarget): Workspac
   }
 }
 
-function useLastMainPane(input: {
-  workspaceKey: string | null;
-  layout: WorkspaceLayout | null;
-  explorerSidebarPaneId: string | null;
-}) {
-  const lastMainPaneRef = useRef<{ workspaceKey: string | null; paneId: string | null }>({
-    workspaceKey: null,
-    paneId: null,
-  });
-  if (lastMainPaneRef.current.workspaceKey !== input.workspaceKey) {
-    lastMainPaneRef.current = { workspaceKey: input.workspaceKey, paneId: null };
-  }
-  const focusedPaneId = input.layout?.focusedPaneId ?? null;
-  if (focusedPaneId && focusedPaneId !== input.explorerSidebarPaneId) {
-    lastMainPaneRef.current.paneId = focusedPaneId;
-  }
-  return lastMainPaneRef;
-}
-
 /** The docked explorer beside the center column takes the top-right window-chrome corner. */
 function DesktopCenterColumnChrome({
   explorerOpen,
@@ -1386,12 +1362,6 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
   const paneFocusSuspended = useWorkspaceLayoutStore((state) =>
     persistenceKey ? selectPaneFocusSuspended(state, persistenceKey) : false,
   );
-  const lastMainPaneRef = useLastMainPane({
-    workspaceKey: persistenceKey,
-    layout: workspaceLayout,
-    explorerSidebarPaneId,
-  });
-  const lastMainPaneId = lastMainPaneRef.current.paneId;
   const hasHydratedWorkspaceLayoutStore = useWorkspaceLayoutStoreHydrated();
   const workspaceSetupStatus = getWorkspaceSetupStatus(workspaceDescriptor);
   const claimFailedSetupSurface = useWorkspaceSetupStore((state) => state.claimFailedSetupSurface);
@@ -1412,7 +1382,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
   });
   useSyncWorkspaceActiveBrowser({
     workspaceLayout,
-
+    explorerSidebarPaneId,
     serverId: normalizedServerId,
     workspaceId: normalizedWorkspaceId,
   });
@@ -1421,8 +1391,6 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       openTab({ workspaceKey, target, intent: "background", placement }),
     [openTab],
   );
-  const openInSidePane = useSettings((settings) => settings.openInSidePane);
-  const pullRequestOpenLocation = useSettings((settings) => settings.pullRequestOpenLocation);
   const selectWorkspaceTabInPane = useWorkspaceLayoutStore((state) => state.selectTabInPane);
   const sheets = useWorkspaceLayoutStore((state) =>
     persistenceKey ? (state.sheetsByWorkspace[persistenceKey] ?? NO_SHEETS) : NO_SHEETS,
@@ -1757,15 +1725,13 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
         return;
       }
 
-      openPreferredWorkspaceTarget({
+      openWorkspaceTarget({
         workspaceKey: persistenceKey,
         target: createWorkspaceFileTabTarget(location),
-        source: "chatFiles",
-        preferences: openInSidePane,
         parentTabId: input.parentTabId,
       });
     },
-    [openInSidePane, persistenceKey],
+    [persistenceKey],
   );
 
   const handleOpenWorkspaceFileFromPane = useStableEvent(function handleOpenWorkspaceFileFromPane({
@@ -1782,17 +1748,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
     if (focusPaneBeforeOpen && paneId && persistenceKey) {
       focusWorkspacePane(persistenceKey, paneId);
     }
-    if (request.disposition === "side") {
-      const location = normalizeWorkspaceFileLocation(request.location);
-      if (!location || !persistenceKey) return;
-      openWorkspaceTargetBeside({
-        workspaceKey: persistenceKey,
-        target: createWorkspaceFileTabTarget(location),
-        parentTabId,
-      });
-      return;
-    }
-    if (request.disposition === "preferred") {
+    if (request.disposition === "preferred" || request.disposition === "side") {
       handleOpenPreferredAssistantFile({
         location: request.location,
         parentTabId,
@@ -2197,21 +2153,14 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
           return;
         }
         if (panel.target === "pull-request") {
-          openWorkspacePullRequest({
-            isCompact: isMobile,
-            workspaceKey: persistenceKey,
-            destination: pullRequestOpenLocation,
-          });
+          openWorkspacePullRequest({ isCompact: isMobile, workspaceKey: persistenceKey });
           return;
         }
         openWorkspaceTabFocused(persistenceKey, target, FOCUSED_PANE_PLACEMENT);
         return;
       }
       if (panel.placement === "side-pane") {
-        openWorkspaceTargetBeside({
-          workspaceKey: persistenceKey,
-          target,
-        });
+        openWorkspaceTarget({ workspaceKey: persistenceKey, target });
         return;
       }
       const focusedPaneId = focusedPaneTabState.pane?.id;
@@ -2222,13 +2171,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       );
       return;
     },
-    [
-      focusedPaneTabState.pane?.id,
-      isMobile,
-      openWorkspaceTabFocused,
-      persistenceKey,
-      pullRequestOpenLocation,
-    ],
+    [focusedPaneTabState.pane?.id, isMobile, openWorkspaceTabFocused, persistenceKey],
   );
 
   const handleWorkspaceCurrentTabMetadataAction = useCallback(
@@ -2646,32 +2589,15 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
             navigateToTabId(tabId);
           }
         },
-        onOpenPreferredTarget: (target, source) => {
+        onOpenPreferredTarget: (target) => {
           if (!persistenceKey) return;
-          openPreferredWorkspacePreview({
+          openWorkspacePreview({
             workspaceKey: persistenceKey,
             serverId: normalizedServerId,
             workspaceId: normalizedWorkspaceId,
-            explorerSidebarPaneId,
-            lastMainPaneId,
             target,
-            source,
-            preferences: openInSidePane,
           });
         },
-        onOpenTargetToSide:
-          canRenderDesktopPaneSplits &&
-          input.paneId !== null &&
-          input.paneId === explorerSidebarPaneId
-            ? (target) => {
-                if (!persistenceKey) return;
-                openWorkspaceTargetBeside({
-                  workspaceKey: persistenceKey,
-                  target,
-                  parentTabId: input.tab.tabId,
-                });
-              }
-            : undefined,
         onCloseCurrentTab:
           input.onCloseCurrentTab ??
           (() => {
@@ -2705,15 +2631,12 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       navigateToTabId,
       normalizedServerId,
       normalizedWorkspaceId,
-      canRenderDesktopPaneSplits,
       openImportSheet,
-      openInSidePane,
       revealWorkspaceChildTab,
       persistenceKey,
       replaceWorkspaceTabTarget,
       setWorkspaceTabState,
       explorerSidebarPaneId,
-      lastMainPaneId,
     ],
   );
   const focusedPaneId = useMemo(

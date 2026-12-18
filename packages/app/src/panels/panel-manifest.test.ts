@@ -7,15 +7,28 @@ import {
 } from "@/panels/panel-manifest";
 
 describe("panel manifest", () => {
-  it("answers host support without React panel registration", () => {
-    expect(panelSupportsHost("agent", "main")).toBe(true);
-    expect(panelSupportsHost("agent", "explorer")).toBe(true);
-    expect(panelSupportsHost("file", "explorer")).toBe(true);
-    expect(panelSupportsHost("working_diff", "explorer")).toBe(true);
+  it("keeps agent kinds in the Main panel and every other kind in the Side panel", () => {
+    for (const kind of ["agent", "provider_subagent", "draft", "setup"] as const) {
+      expect(panelSupportsHost(kind, "main")).toBe(true);
+      expect(panelSupportsHost(kind, "explorer")).toBe(false);
+    }
+    for (const kind of [
+      "terminal",
+      "browser",
+      "changes_tree",
+      "files",
+      "file",
+      "working_diff",
+      "pull_request",
+      "commit_diff",
+    ] as const) {
+      expect(panelSupportsHost(kind, "explorer")).toBe(true);
+      expect(panelSupportsHost(kind, "main")).toBe(false);
+    }
+    expect(panelSupportsHost("new_tab", "main")).toBe(true);
     expect(panelSupportsHost("new_tab", "explorer")).toBe(true);
-    expect(panelSupportsHost("files", "explorer")).toBe(true);
-    expect(panelSupportsHost("files", "main")).toBe(false);
-    expect(panelSupportsHost("setup", "explorer")).toBe(false);
+    expect(panelSupportsHost("plugin", "main")).toBe(true);
+    expect(panelSupportsHost("plugin", "explorer")).toBe(true);
   });
 
   it("supports the sheet exactly for kinds with a compact sheet rule", () => {
@@ -27,8 +40,8 @@ describe("panel manifest", () => {
   });
 
   it("lets navigation tabs hide their close button without losing their close action", () => {
-    expect(getPanelManifest("files").showCloseButton).toBe(false);
-    expect(getPanelManifest("changes_tree").showCloseButton).toBe(false);
+    expect(getPanelManifest("files").showCloseButton).toBe(true);
+    expect(getPanelManifest("changes_tree").showCloseButton).toBe(true);
     expect(getPanelManifest("agent").showCloseButton).toBe(true);
     expect(getPanelManifest("terminal").showCloseButton).toBe(true);
     expect(getPanelManifest("file").showCloseButton).toBe(true);

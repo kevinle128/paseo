@@ -1,37 +1,23 @@
 import { supportsDesktopPaneSplits } from "@/constants/layout";
 import { revealWorkspaceTab } from "./navigation";
 import {
-  collectAllPanes,
   collectAllTabs,
   createWorkspaceLayoutWithExplorerSidebar,
-  DEFAULT_PANE_ID,
   findPaneContainingTab,
   resolveExplorerSidebarPaneId,
   useWorkspaceLayoutStore,
 } from "@/stores/workspace-layout-store";
-import type { OpenInSidePanePreferences, PullRequestOpenLocation } from "@/hooks/use-settings";
 import {
   isExplorerSidebarOpen,
   openExplorerSidebarView,
   type ExplorerSidebarView,
 } from "@/workspace-tabs/explorer-sidebar";
-import {
-  openPreferredWorkspaceTarget,
-  openWorkspaceTargetAtLocation,
-} from "@/workspace-tabs/open-beside";
+import { openWorkspaceTarget } from "@/workspace-tabs/open-beside";
 
 interface WorkspaceViewInput {
   isCompact: boolean;
   workspaceKey: string | null;
   supportsPaneSplits?: boolean;
-}
-
-interface OpenWorkspaceChangesInput extends WorkspaceViewInput {
-  preferences: OpenInSidePanePreferences;
-}
-
-interface OpenWorkspacePullRequestInput extends WorkspaceViewInput {
-  destination: PullRequestOpenLocation;
 }
 
 function supportingViewsBelongInExplorer(input: WorkspaceViewInput): boolean {
@@ -43,21 +29,19 @@ function openExplorerView(input: WorkspaceViewInput, view: ExplorerSidebarView):
 }
 
 /** Opens the workspace Changes view according to the current layout and diff preference. */
-export function openWorkspaceChanges(input: OpenWorkspaceChangesInput): string | null {
+export function openWorkspaceChanges(input: WorkspaceViewInput): string | null {
   if (supportingViewsBelongInExplorer(input)) {
     openExplorerView(input, "changes");
     return null;
   }
-  return openPreferredWorkspaceTarget({
+  return openWorkspaceTarget({
     workspaceKey: input.workspaceKey,
     target: { kind: "working_diff" },
-    source: "diffs",
-    preferences: input.preferences,
   });
 }
 
 /** Reveals Changes from the composer, then opens its diff on a subsequent desktop action. */
-export function openComposerChanges(input: OpenWorkspaceChangesInput): string | null {
+export function openComposerChanges(input: WorkspaceViewInput): string | null {
   if (supportingViewsBelongInExplorer(input) || isExplorerSidebarOpen(input)) {
     return openWorkspaceChanges(input);
   }
@@ -65,26 +49,17 @@ export function openComposerChanges(input: OpenWorkspaceChangesInput): string | 
   return null;
 }
 
-/** Opens the workspace pull request at its semantic destination. */
-export function openWorkspacePullRequest(input: OpenWorkspacePullRequestInput): string | null {
+/** Opens the workspace pull request in the Side panel. */
+export function openWorkspacePullRequest(input: WorkspaceViewInput): string | null {
   if (!input.workspaceKey) return null;
-  let tabId: string | null;
-  if (supportingViewsBelongInExplorer(input) || input.destination === "explorer") {
-    const store = useWorkspaceLayoutStore.getState();
-    const paneId = store.ensureExplorerSidebar(input.workspaceKey);
-    tabId = store.openTab({
-      workspaceKey: input.workspaceKey,
-      target: { kind: "pull_request" },
-      intent: "reveal",
-      placement: paneId ? { mode: "prefer", paneId } : undefined,
-    });
-  } else {
-    return openWorkspaceTargetAtLocation({
-      workspaceKey: input.workspaceKey,
-      target: { kind: "pull_request" },
-      location: input.destination,
-    });
-  }
+  const store = useWorkspaceLayoutStore.getState();
+  const paneId = store.ensureExplorerSidebar(input.workspaceKey);
+  const tabId = store.openTab({
+    workspaceKey: input.workspaceKey,
+    target: { kind: "pull_request" },
+    intent: "reveal",
+    placement: paneId ? { mode: "prefer", paneId } : undefined,
+  });
   revealWorkspaceTab(input.workspaceKey, tabId);
   return tabId;
 }
@@ -92,7 +67,6 @@ export function openWorkspacePullRequest(input: OpenWorkspacePullRequestInput): 
 /** Adds a detected desktop PR once without revealing or selecting its destination. */
 export function autoOpenWorkspacePullRequest(input: {
   workspaceKey: string | null;
-  destination: PullRequestOpenLocation;
 }): string | null {
   if (!input.workspaceKey) return null;
   const workspaceKey = input.workspaceKey;
@@ -104,28 +78,15 @@ export function autoOpenWorkspacePullRequest(input: {
     if (collectAllTabs(layout.root).some((tab) => tab.target.kind === "pull_request")) {
       return {};
     }
-    const explorerPaneId = resolveExplorerSidebarPaneId(
+    const paneId = resolveExplorerSidebarPaneId(
       layout,
       store.explorerSidebarPaneIdByWorkspace[workspaceKey],
     );
-    let paneId = explorerPaneId;
-    if (input.destination === "side") {
-      paneId = store.ensureSidePane(workspaceKey, { focus: false });
-    } else if (input.destination === "main") {
-      const panes = collectAllPanes(layout.root);
-      const mainPane =
-        panes.find((pane) => pane.id === DEFAULT_PANE_ID) ??
-        panes.find((pane) => pane.id !== explorerPaneId && !pane.hidden);
-      paneId = mainPane?.id ?? null;
-    }
-    const changes =
-      input.destination === "explorer"
-        ? collectAllTabs(layout.root).find(
-            (tab) =>
-              tab.target.kind === "changes_tree" &&
-              findPaneContainingTab(layout.root, tab.tabId)?.id === paneId,
-          )
-        : undefined;
+    const changes = collectAllTabs(layout.root).find(
+      (tab) =>
+        tab.target.kind === "changes_tree" &&
+        findPaneContainingTab(layout.root, tab.tabId)?.id === paneId,
+    );
     return {
       placement: paneId ? { mode: "prefer", paneId } : undefined,
       insertionPosition: changes ? { afterTabId: changes.tabId } : undefined,

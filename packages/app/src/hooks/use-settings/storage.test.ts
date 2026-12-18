@@ -401,35 +401,21 @@ describe("loadAppSettingsFromStorage", () => {
     });
   });
 
-  it("collapses legacy diff destinations into the former Explorer choice", async () => {
-    const deps = makeDeps({
-      storage: createInMemoryKeyValueStorage({
-        [APP_SETTINGS_KEY]: JSON.stringify({
-          openInSidePane: { explorerChanges: true, changesLinks: false },
-        }),
-      }),
-    });
-
-    const result = await loadAppSettingsFromStorage(deps);
-
-    expect(result.openInSidePane.diffs).toBe(true);
-    expect(result.openInSidePane).not.toHaveProperty("explorerChanges");
-    expect(result.openInSidePane).not.toHaveProperty("changesLinks");
-  });
-
-  it("defaults PRs to Explorer and preserves the legacy side choice", async () => {
-    const defaults = await loadAppSettingsFromStorage(makeDeps());
-    const legacySide = await loadAppSettingsFromStorage(
+  it("loads settings files that still hold the removed open-location preferences", async () => {
+    const result = await loadAppSettingsFromStorage(
       makeDeps({
         storage: createInMemoryKeyValueStorage({
-          [APP_SETTINGS_KEY]: JSON.stringify({ openInSidePane: { pullRequests: true } }),
+          [APP_SETTINGS_KEY]: JSON.stringify({
+            theme: "dark",
+            openInSidePane: { explorerFiles: true, pullRequests: true },
+            pullRequestOpenLocation: "main",
+          }),
         }),
       }),
     );
 
-    expect(defaults.pullRequestOpenLocation).toBe("explorer");
-    expect(legacySide.pullRequestOpenLocation).toBe("side");
-    expect(legacySide.openInSidePane).not.toHaveProperty("pullRequests");
+    expect(result.theme).toBe("dark");
+    expect(result.serviceUrlBehavior).toBe(DEFAULT_APP_SETTINGS.serviceUrlBehavior);
   });
 
   it("loads configured terminal scrollback lines from app settings", async () => {

@@ -56,7 +56,6 @@ function buildContent(tab: WorkspaceTabDescriptor) {
     host: "main",
     onOpenTab: vi.fn(),
     onOpenPreferredTarget: vi.fn(),
-    onOpenTargetToSide: vi.fn(),
     onCloseCurrentTab: vi.fn(),
     onRetargetCurrentTab: vi.fn(),
     onSetCurrentTabState: vi.fn(),

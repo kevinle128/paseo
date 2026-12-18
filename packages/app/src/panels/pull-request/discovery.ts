@@ -2,11 +2,7 @@ import { useEffect } from "react";
 import { useIsMobilePanelActive } from "@/mobile-panels/provider";
 import { shouldDiscoverPullRequest } from "./activity";
 import { useCheckoutPrStatusQuery } from "@/git/use-pr-status-query";
-import { useSettings } from "@/hooks/use-settings";
-import {
-  useWorkspaceLayoutStore,
-  useWorkspaceLayoutStoreHydrated,
-} from "@/stores/workspace-layout-store";
+import { useWorkspaceLayoutStoreHydrated } from "@/stores/workspace-layout-store";
 import { autoOpenWorkspacePullRequest } from "@/workspace-tabs/open-supporting-view";
 import { getPullRequestIdentity } from "./state";
 /** Workspace discovery remains independent from whether an ordinary PR tab exists. */
@@ -54,12 +50,9 @@ export function usePullRequestAutoAdd(input: {
   enabled: boolean;
 }): void {
   const hydrated = useWorkspaceLayoutStoreHydrated();
-  const preferredDestination = useSettings((settings) => settings.pullRequestOpenLocation);
-  const splitLayout = useWorkspaceLayoutStore((state) => state.layoutMode === "split-panes");
-  const destination = splitLayout ? preferredDestination : "explorer";
   useEffect(() => {
     if (hydrated && input.enabled && input.hasPullRequest) {
-      autoOpenWorkspacePullRequest({ workspaceKey: input.workspaceKey, destination });
+      autoOpenWorkspacePullRequest({ workspaceKey: input.workspaceKey });
     }
-  }, [hydrated, input.enabled, input.hasPullRequest, input.workspaceKey, destination]);
+  }, [hydrated, input.enabled, input.hasPullRequest, input.workspaceKey]);
 }

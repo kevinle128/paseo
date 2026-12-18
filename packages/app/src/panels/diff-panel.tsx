@@ -81,8 +81,7 @@ function PanelState({
 
 function ChangesPanel() {
   const { t } = useTranslation();
-  const { serverId, workspaceId, tabId, target, openPreferredTarget, openTargetToSide } =
-    usePaneContext();
+  const { serverId, workspaceId, tabId, target, openPreferredTarget } = usePaneContext();
   const [changesState, setChangesState] = usePanelState(changesStateSchema, defaultChangesState);
   const { preferences } = useChangesPreferences();
   const cwd = useWorkspaceDirectory(serverId, workspaceId);
@@ -96,22 +95,14 @@ function ChangesPanel() {
   const isCompact = useIsCompactFormFactor();
 
   const handleOpenFile = useCallback(
-    (path: string) => openPreferredTarget({ kind: "file", path }, isTree ? "diffs" : "diffFiles"),
-    [isTree, openPreferredTarget],
+    (path: string) => openPreferredTarget({ kind: "file", path }),
+    [openPreferredTarget],
   );
 
   const handleSelectDiffFile = useCallback(
     (path: string) =>
-      openPreferredTarget(
-        { kind: "working_diff", focusPath: path, focusRequestId: Date.now() },
-        "diffs",
-      ),
+      openPreferredTarget({ kind: "working_diff", focusPath: path, focusRequestId: Date.now() }),
     [openPreferredTarget],
-  );
-  const handleOpenDiffToSide = useCallback(
-    (path: string) =>
-      openTargetToSide?.({ kind: "working_diff", focusPath: path, focusRequestId: Date.now() }),
-    [openTargetToSide],
   );
 
   if (!cwd) {
@@ -140,7 +131,6 @@ function ChangesPanel() {
           focusRequestId={target.kind === "working_diff" ? target.focusRequestId : undefined}
           onSelectDiffFile={isTree ? handleSelectDiffFile : undefined}
           onOpenFile={handleOpenFile}
-          onOpenToSide={isTree && openTargetToSide ? handleOpenDiffToSide : undefined}
           onAddToChat={canAddToChat ? addFile : undefined}
           state={changesState}
           onStateChange={setChangesState}
