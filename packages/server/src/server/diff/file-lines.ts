@@ -31,7 +31,12 @@ async function readContainedFile(input: {
   realFile: string;
   path: string;
 }): Promise<string | null> {
-  const handle = await open(input.realFile, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  // O_NONBLOCK keeps a FIFO swapped in after the checks from blocking the open; the
+  // regular-file check on the handle then rejects it.
+  const handle = await open(
+    input.realFile,
+    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+  );
   try {
     const opened = await handle.stat();
     if (!opened.isFile()) return null;
