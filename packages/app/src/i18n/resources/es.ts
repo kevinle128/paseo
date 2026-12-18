@@ -1189,6 +1189,8 @@ export const es: TranslationResources = {
         unstaged: "Sin preparar",
         staged: "Preparado",
         scopeUpdateHost: "Actualiza este host para usar los ámbitos atenuados.",
+        emptyLastTurn: "Sin cambios en este turno",
+        noTurnSnapshot: "Sin instantánea para este turno",
         noCommits: "Sin commits",
         unmodifiedLine: "{{count}} línea sin modificar",
         unmodifiedLines: "{{count}} líneas sin modificar",

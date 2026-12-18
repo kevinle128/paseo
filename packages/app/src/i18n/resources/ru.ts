@@ -1174,6 +1174,8 @@ export const ru: TranslationResources = {
         unstaged: "Не в индексе",
         staged: "В индексе",
         scopeUpdateHost: "Обновите этот хост, чтобы использовать неактивные области.",
+        emptyLastTurn: "В этом ходе нет изменений",
+        noTurnSnapshot: "Для этого хода нет снимка",
         noCommits: "Нет коммитов",
         unmodifiedLine: "Неизменённых строк: {{count}}",
         unmodifiedLines: "Неизменённых строк: {{count}}",

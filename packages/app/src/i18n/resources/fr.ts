@@ -1181,6 +1181,8 @@ export const fr: TranslationResources = {
         unstaged: "Non indexé",
         staged: "Indexé",
         scopeUpdateHost: "Mettez à jour cet hôte pour utiliser les portées grisées.",
+        emptyLastTurn: "Aucun changement dans ce tour",
+        noTurnSnapshot: "Aucun instantané pour ce tour",
         noCommits: "Aucun commit",
         unmodifiedLine: "{{count}} ligne inchangée",
         unmodifiedLines: "{{count}} lignes inchangées",

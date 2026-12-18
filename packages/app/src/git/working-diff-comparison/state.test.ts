@@ -166,4 +166,38 @@ describe("working diff comparison", () => {
     expect(resolveWorkingDiffEndpoints({ mode: "all" })).toBeNull();
     expect(resolveWorkingDiffEndpoints({ mode: "commit" })).toBeNull();
   });
+
+  it("compares the turn snapshots of the selected agent, live while the turn runs", () => {
+    const finished = resolveWorkingDiffCompare({
+      scope: "lastTurn",
+      lastTurn: { agentId: "agent-1", running: false },
+    });
+    expect(finished).toEqual({ mode: "lastTurn", baseRef: "agent-1" });
+    expect(resolveWorkingDiffEndpoints(finished)).toEqual({
+      base: { kind: "rev", rev: "refs/paseo/turns/agent-1/start" },
+      head: { kind: "rev", rev: "refs/paseo/turns/agent-1/end" },
+      mergeBase: false,
+    });
+    const running = resolveWorkingDiffCompare({
+      scope: "lastTurn",
+      lastTurn: { agentId: "agent-1", running: true },
+    });
+    expect(running.mode).toBe("lastTurnLive");
+    expect(resolveWorkingDiffEndpoints(running)?.head).toEqual({ kind: "worktree" });
+  });
+
+  it("changes the compare when another agent is selected, and waits when none is", () => {
+    const first = resolveWorkingDiffCompare({
+      scope: "lastTurn",
+      lastTurn: { agentId: "agent-1", running: false },
+    });
+    const second = resolveWorkingDiffCompare({
+      scope: "lastTurn",
+      lastTurn: { agentId: "agent-2", running: false },
+    });
+    expect(second.baseRef).not.toBe(first.baseRef);
+    expect(
+      resolveWorkingDiffEndpoints(resolveWorkingDiffCompare({ scope: "lastTurn" })),
+    ).toBeNull();
+  });
 });

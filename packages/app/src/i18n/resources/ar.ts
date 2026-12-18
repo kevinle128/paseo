@@ -1155,6 +1155,8 @@ export const ar: TranslationResources = {
         unstaged: "غير مُجهَّز",
         staged: "مُجهَّز",
         scopeUpdateHost: "حدّث هذا المضيف لاستخدام النطاقات الباهتة.",
+        emptyLastTurn: "لا توجد تغييرات في هذا الدور",
+        noTurnSnapshot: "لا توجد لقطة لهذا الدور",
         noCommits: "لا توجد إيداعات",
         unmodifiedLine: "{{count}} سطر غير معدّل",
         unmodifiedLines: "{{count}} أسطر غير معدّلة",

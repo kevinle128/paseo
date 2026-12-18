@@ -66,7 +66,15 @@ export function useCheckoutDiffQuery({
   const scopesSupported = useSessionStore(
     (state) => state.sessions[serverId]?.serverInfo?.features?.diffScopes === true,
   );
-  const requiresUpdate = requiresDiffUpdate({ mode, allSupported, scopesSupported });
+  const lastTurnSupported = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.diffLastTurn === true,
+  );
+  const requiresUpdate = requiresDiffUpdate({
+    mode,
+    allSupported,
+    scopesSupported,
+    lastTurnSupported,
+  });
   const retainedPanelActive = useRetainedPanelActive();
   const queryEnabled = enabled && retainedPanelActive;
   const isConnected = useHostRuntimeIsConnected(serverId);

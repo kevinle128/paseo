@@ -1161,6 +1161,8 @@ export const viVN: TranslationResources = {
         unstaged: "Chưa stage",
         staged: "Đã stage",
         scopeUpdateHost: "Cập nhật máy chủ này để dùng các phạm vi bị mờ.",
+        emptyLastTurn: "Không có thay đổi trong lượt này",
+        noTurnSnapshot: "Không có ảnh chụp cho lượt này",
         noCommits: "Không có commit",
         unmodifiedLine: "{{count}} dòng không đổi",
         unmodifiedLines: "{{count}} dòng không đổi",

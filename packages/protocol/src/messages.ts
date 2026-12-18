@@ -4649,6 +4649,9 @@ export const ServerInfoStatusPayloadSchema = z
         // COMPAT(diffScopes): added in v0.21.0, remove gate after 2027-06-18.
         // Staged, Unstaged and whole-commit diffs plus diff.file_lines.get.request.
         diffScopes: z.boolean().optional(),
+        // COMPAT(diffLastTurn): added in v0.21.0, remove gate after 2027-06-18.
+        // Turn snapshot refs that `diff.subscribe` reads as `refs/paseo/turns/<agentId>/start|end`.
+        diffLastTurn: z.boolean().optional(),
         // COMPAT(agentProfiles): added in v0.3.2, remove gate after 2027-02-11.
         // An older daemon parses its persisted config strictly, so writing
         // agentProfiles to one is silently dropped. The client hides the feature

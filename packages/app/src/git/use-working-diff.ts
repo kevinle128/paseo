@@ -10,6 +10,9 @@ import {
   useReviewFeedback,
 } from "@/review";
 import { useSessionStore } from "@/stores/session-store";
+import { resolveFocusedChatTarget } from "@/composer/focused-chat-target";
+import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { diffEntryHeaders } from "./diff-snapshot";
 import { useCheckoutDiffQuery } from "@/git/use-diff-query";
 import { useCheckoutStatusQuery } from "@/git/use-status-query";
@@ -31,6 +34,28 @@ function resolveCheckoutBaseRef(
   modernDiff: boolean,
 ): string | undefined {
   return (modernDiff ? gitStatus?.comparisonBaseRef : gitStatus?.baseRef) ?? undefined;
+}
+
+/** Last Turn follows the agent selected in the focused Main pane. */
+function useLastTurnTarget(input: { serverId: string; workspaceId?: string }) {
+  const { serverId, workspaceId } = input;
+  const workspaceKey = workspaceId
+    ? buildWorkspaceTabPersistenceKey({ serverId, workspaceId })
+    : null;
+  const layout = useWorkspaceLayoutStore((state) =>
+    workspaceKey ? state.layoutByWorkspace[workspaceKey] : undefined,
+  );
+  const agentId = useMemo(
+    () => resolveFocusedChatTarget({ serverId, layout })?.agentId,
+    [layout, serverId],
+  );
+  const agent = useSessionStore((state) =>
+    agentId ? state.sessions[serverId]?.agents?.get(agentId) : undefined,
+  );
+  return {
+    target: agentId ? { agentId, running: agent?.status === "running" } : undefined,
+    agentTitle: agent?.title ?? null,
+  };
 }
 
 export function useWorkingDiff({
@@ -65,18 +90,25 @@ export function useWorkingDiff({
 
   const { scope, pickedBaseRef, commit, selectScope, selectBase, selectCommit } =
     useWorkingDiffComparison({ serverId, workspaceId, cwd });
+  // COMPAT(diffLastTurn): added in v0.21.0, remove after 2027-06-18.
+  const diffLastTurnSupported = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.diffLastTurn === true,
+  );
   // COMPAT(diffScopes): added in v0.21.0, remove after 2027-06-18 once host floor includes diff scopes.
   const diffScopesSupported = useSessionStore(
     (state) => state.sessions[serverId]?.serverInfo?.features?.diffScopes === true,
   );
+  const lastTurn = useLastTurnTarget({ serverId, workspaceId });
   const { mode: diffMode, baseRef: compareRef } = resolveWorkingDiffCompare({
     scope,
     pickedBaseRef,
     checkoutBaseRef,
     commit,
+    lastTurn: lastTurn.target,
   });
   // The branch the compare picker shows. A Committed scope compares a commit instead.
   const baseRef = pickedBaseRef ?? checkoutBaseRef;
+  const selectLastTurn = useCallback(() => selectScope("lastTurn"), [selectScope]);
   const selectUncommitted = useCallback(() => selectScope("uncommitted"), [selectScope]);
   const selectUnstaged = useCallback(() => selectScope("unstaged"), [selectScope]);
   const selectStaged = useCallback(() => selectScope("staged"), [selectScope]);
@@ -139,6 +171,9 @@ export function useWorkingDiff({
     diffMode,
     compareRef,
     diffScopesSupported,
+    diffLastTurnSupported,
+    lastTurnAgentTitle: lastTurn.agentTitle,
+    selectLastTurn,
     selectUncommitted,
     selectUnstaged,
     selectStaged,

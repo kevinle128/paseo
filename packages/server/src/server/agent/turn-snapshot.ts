@@ -1,0 +1,116 @@
+import type { Logger } from "pino";
+import { snapshotComparisonIndex } from "../../utils/checkout-git.js";
+import { runGitCommand } from "../../utils/run-git-command.js";
+
+/**
+ * A turn snapshot is a parentless commit of the working tree, including untracked files that
+ * `.gitignore` does not hide. Two refs per agent hold the snapshots of its latest turn, so a diff
+ * can compare the tree at the start of the turn with its end.
+ */
+const TURN_REFS = "refs/paseo/turns";
+const GIT_IDENTITY = {
+  GIT_AUTHOR_NAME: "Paseo",
+  GIT_AUTHOR_EMAIL: "paseo@localhost",
+  GIT_COMMITTER_NAME: "Paseo",
+  GIT_COMMITTER_EMAIL: "paseo@localhost",
+};
+
+export function turnSnapshotRef(agentId: string, side: "start" | "end"): string {
+  return `${TURN_REFS}/${agentId}/${side}`;
+}
+
+/**
+ * Writes the working tree as a commit and returns its sha, or null outside a git working tree.
+ * The real index and the stash stay untouched: files are added to a copy of the index.
+ */
+export async function captureTurnSnapshot(cwd: string): Promise<string | null> {
+  const inside = await runGitCommand(["rev-parse", "--is-inside-work-tree"], {
+    cwd,
+    acceptExitCodes: [0, 128],
+  });
+  if (inside.exitCode !== 0 || inside.stdout.trim() !== "true") return null;
+  const index = await snapshotComparisonIndex(cwd);
+  try {
+    const envOverlay = { GIT_INDEX_FILE: index.indexFile };
+    await runGitCommand(["add", "-A"], { cwd, envOverlay });
+    const tree = (await runGitCommand(["write-tree"], { cwd, envOverlay })).stdout.trim();
+    const commit = await runGitCommand(
+      ["-c", "commit.gpgsign=false", "commit-tree", tree, "-m", "paseo turn snapshot"],
+      { cwd, envOverlay: GIT_IDENTITY },
+    );
+    return commit.stdout.trim();
+  } finally {
+    await index.cleanup();
+  }
+}
+
+/** A new turn replaces the start snapshot and drops the end snapshot of the previous turn. */
+export async function publishTurnStart(cwd: string, agentId: string, sha: string): Promise<void> {
+  await runGitCommand(["update-ref", "--stdin"], {
+    cwd,
+    input:
+      `start\n` +
+      `update ${turnSnapshotRef(agentId, "start")} ${sha}\n` +
+      `delete ${turnSnapshotRef(agentId, "end")}\n` +
+      `commit\n`,
+  });
+}
+
+/**
+ * Writes the end snapshot only while the start ref still holds this turn's snapshot, so a turn
+ * that finishes late cannot overwrite the refs of a newer turn. Returns whether it wrote.
+ */
+export async function publishTurnEnd(
+  cwd: string,
+  agentId: string,
+  startSha: string,
+  endSha: string,
+): Promise<boolean> {
+  const result = await runGitCommand(["update-ref", "--stdin"], {
+    cwd,
+    input:
+      `start\n` +
+      `verify ${turnSnapshotRef(agentId, "start")} ${startSha}\n` +
+      `update ${turnSnapshotRef(agentId, "end")} ${endSha}\n` +
+      `prepare\n` +
+      `commit\n`,
+    acceptExitCodes: [0, 128],
+  });
+  return result.exitCode === 0;
+}
+
+export async function removeTurnSnapshots(cwd: string, agentId: string): Promise<void> {
+  await runGitCommand(["update-ref", "--stdin"], {
+    cwd,
+    input:
+      `start\n` +
+      `delete ${turnSnapshotRef(agentId, "start")}\n` +
+      `delete ${turnSnapshotRef(agentId, "end")}\n` +
+      `commit\n`,
+  });
+}
+
+/** Removes the refs of agents that no longer exist, in every repository the daemon knows. */
+export async function sweepTurnSnapshots(input: {
+  cwds: Iterable<string>;
+  isLive: (agentId: string) => boolean;
+  logger: Logger;
+}): Promise<void> {
+  for (const cwd of new Set(input.cwds)) {
+    try {
+      const listed = await runGitCommand(["for-each-ref", "--format=%(refname)", `${TURN_REFS}/`], {
+        cwd,
+        acceptExitCodes: [0, 128],
+      });
+      if (listed.exitCode !== 0) continue;
+      const orphans = new Set<string>();
+      for (const name of listed.stdout.split("\n")) {
+        const agentId = name.slice(TURN_REFS.length + 1).split("/")[0];
+        if (agentId && !input.isLive(agentId)) orphans.add(agentId);
+      }
+      for (const agentId of orphans) await removeTurnSnapshots(cwd, agentId);
+    } catch (err) {
+      input.logger.warn({ err, cwd }, "Could not sweep turn snapshots");
+    }
+  }
+}

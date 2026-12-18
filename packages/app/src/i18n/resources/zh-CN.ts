@@ -1147,6 +1147,8 @@ export const zhCN: TranslationResources = {
         unstaged: "未暂存",
         staged: "已暂存",
         scopeUpdateHost: "更新此主机以使用灰显的范围。",
+        emptyLastTurn: "此轮没有更改",
+        noTurnSnapshot: "此轮没有快照",
         noCommits: "没有提交",
         unmodifiedLine: "{{count}} 行未修改",
         unmodifiedLines: "{{count}} 行未修改",

@@ -1166,6 +1166,8 @@ export const en = {
         unstaged: "Unstaged",
         staged: "Staged",
         scopeUpdateHost: "Update this host to use the dimmed scopes.",
+        emptyLastTurn: "No changes in this turn",
+        noTurnSnapshot: "No snapshot for this turn",
         noCommits: "No commits",
         unmodifiedLine: "{{count}} unmodified line",
         unmodifiedLines: "{{count}} unmodified lines",

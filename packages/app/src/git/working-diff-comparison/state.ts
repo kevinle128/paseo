@@ -12,10 +12,18 @@ export type WorkingDiffComparison =
   | "staged"
   | "unstaged"
   | "commit"
-  | "rootCommit";
+  | "rootCommit"
+  | "lastTurn"
+  | "lastTurnLive";
 
 /** What the user picks in the Changes scope menu. Each scope resolves to one daemon compare. */
-export type WorkingDiffScope = "uncommitted" | "unstaged" | "staged" | "commit" | "branch";
+export type WorkingDiffScope =
+  | "lastTurn"
+  | "uncommitted"
+  | "unstaged"
+  | "staged"
+  | "commit"
+  | "branch";
 
 /** The commit a Committed scope shows. A root commit has no parent to compare against. */
 export interface WorkingDiffCommit {
@@ -28,9 +36,20 @@ export function requiresDiffScopes(mode: WorkingDiffComparison): boolean {
   return mode === "staged" || mode === "unstaged" || mode === "commit" || mode === "rootCommit";
 }
 
-/** Modes that need a ref in `baseRef` before the daemon can run them. */
+/** Modes that read the turn snapshot refs, which only a host that advertises `diffLastTurn` writes. */
+export function requiresDiffLastTurn(mode: WorkingDiffComparison): boolean {
+  return mode === "lastTurn" || mode === "lastTurnLive";
+}
+
+/** Modes that need a ref in `baseRef` before the daemon can run them. Last Turn carries the agent id. */
 export function requiresBaseRef(mode: WorkingDiffComparison): boolean {
-  return mode === "base" || mode === "all" || mode === "commit" || mode === "rootCommit";
+  return (
+    mode === "base" ||
+    mode === "all" ||
+    mode === "commit" ||
+    mode === "rootCommit" ||
+    requiresDiffLastTurn(mode)
+  );
 }
 
 export const DEFAULT_WORKING_DIFF_SCOPE: WorkingDiffScope = "branch";
@@ -132,9 +151,16 @@ export function resolveWorkingDiffCompare(input: {
   pickedBaseRef?: string;
   checkoutBaseRef?: string;
   commit?: WorkingDiffCommit;
+  /** The agent selected in the focused Main pane, and whether its turn is still running. */
+  lastTurn?: { agentId: string; running: boolean };
 }): { mode: WorkingDiffComparison; baseRef?: string } {
   const baseRef = input.pickedBaseRef ?? input.checkoutBaseRef;
   switch (input.scope) {
+    case "lastTurn":
+      return {
+        mode: input.lastTurn?.running ? "lastTurnLive" : "lastTurn",
+        baseRef: input.lastTurn?.agentId,
+      };
     case "uncommitted":
     case "unstaged":
     case "staged":
@@ -157,6 +183,10 @@ export function resolveWorkingDiffCompare(input: {
  * The index endpoint is read from a private snapshot on the daemon, so no scope writes the real index.
  * A merge commit compares against its first parent.
  */
+export function turnSnapshotRef(agentId: string, side: "start" | "end"): string {
+  return `refs/paseo/turns/${agentId}/${side}`;
+}
+
 export function resolveWorkingDiffEndpoints(input: {
   mode: WorkingDiffComparison;
   baseRef?: string;
@@ -186,6 +216,18 @@ export function resolveWorkingDiffEndpoints(input: {
       return {
         base: { kind: "rev", rev: `${baseRef}^1` },
         head: { kind: "rev", rev: baseRef as string },
+        mergeBase: false,
+      };
+    case "lastTurn":
+      return {
+        base: { kind: "rev", rev: turnSnapshotRef(baseRef as string, "start") },
+        head: { kind: "rev", rev: turnSnapshotRef(baseRef as string, "end") },
+        mergeBase: false,
+      };
+    case "lastTurnLive":
+      return {
+        base: { kind: "rev", rev: turnSnapshotRef(baseRef as string, "start") },
+        head: { kind: "worktree" },
         mergeBase: false,
       };
     case "rootCommit":

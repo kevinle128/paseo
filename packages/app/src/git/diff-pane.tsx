@@ -298,9 +298,14 @@ interface DiffScopeMenuProps {
   testIDPrefix?: string;
   /** The host advertises `diffScopes`. Without it the scopes it adds stay dimmed. */
   diffScopesSupported: boolean;
+  /** The host advertises `diffLastTurn`. Without it Last Turn stays dimmed. */
+  diffLastTurnSupported: boolean;
+  /** The agent whose latest turn Last Turn shows, named under the menu item. */
+  lastTurnAgentTitle: string | null;
   serverId: string;
   cwd: string;
   selectedCommitSha: string | null;
+  onSelectLastTurn: () => void;
   onSelectUncommitted: () => void;
   onSelectUnstaged: () => void;
   onSelectStaged: () => void;
@@ -316,9 +321,12 @@ export function DiffScopeMenu({
   branchDescription,
   testIDPrefix = "changes-diff",
   diffScopesSupported,
+  diffLastTurnSupported,
+  lastTurnAgentTitle,
   serverId,
   cwd,
   selectedCommitSha,
+  onSelectLastTurn,
   onSelectUncommitted,
   onSelectUnstaged,
   onSelectStaged,
@@ -327,6 +335,7 @@ export function DiffScopeMenu({
 }: DiffScopeMenuProps) {
   const { t } = useTranslation();
   const labels: Record<WorkingDiffScope, string> = {
+    lastTurn: t("workspace.git.diff.lastTurn"),
     uncommitted: t("workspace.git.diff.uncommitted"),
     unstaged: t("workspace.git.diff.unstaged"),
     staged: t("workspace.git.diff.staged"),
@@ -384,8 +393,14 @@ export function DiffScopeMenu({
         sheetTitle={t("workspace.git.diff.diffMode")}
         pages={pages}
       >
-        <DropdownMenuItem testID={`${testIDPrefix}-mode-last-turn`} disabled>
-          {t("workspace.git.diff.lastTurn")}
+        <DropdownMenuItem
+          testID={`${testIDPrefix}-mode-last-turn`}
+          disabled={!diffLastTurnSupported}
+          selected={scope === "lastTurn"}
+          description={lastTurnAgentTitle ?? undefined}
+          onSelect={onSelectLastTurn}
+        >
+          {labels.lastTurn}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
@@ -433,7 +448,7 @@ export function DiffScopeMenu({
         >
           {labels.branch}
         </DropdownMenuItem>
-        {diffScopesSupported ? null : (
+        {diffScopesSupported && diffLastTurnSupported ? null : (
           <DropdownMenuHint>{t("workspace.git.diff.scopeUpdateHost")}</DropdownMenuHint>
         )}
       </DropdownMenuContent>
@@ -583,9 +598,12 @@ interface ChangesComparisonToolbarModel {
   mode: ChangesToolbarMode;
   selectedDiffStat: { additions: number; deletions: number } | null;
   diffScopesSupported: boolean;
+  diffLastTurnSupported: boolean;
+  lastTurnAgentTitle: string | null;
   selectedCommitSha: string | null;
   onSelectBranch: () => void;
   onSelectCommit: (commit: WorkingDiffCommit) => void;
+  onSelectLastTurn: () => void;
   onSelectStaged: () => void;
   onSelectUncommitted: () => void;
   onSelectUnstaged: () => void;
@@ -613,9 +631,12 @@ interface BuildChangesHeaderModelInput {
   onOpenPullRequest: () => void;
   onSelectBase: (baseRef: string) => void;
   diffScopesSupported: boolean;
+  diffLastTurnSupported: boolean;
+  lastTurnAgentTitle: string | null;
   selectedCommitSha: string | null;
   onSelectBranch: () => void;
   onSelectCommit: (commit: WorkingDiffCommit) => void;
+  onSelectLastTurn: () => void;
   onSelectStaged: () => void;
   onSelectUncommitted: () => void;
   onSelectUnstaged: () => void;
@@ -657,9 +678,12 @@ function buildChangesHeaderModel(input: BuildChangesHeaderModelInput): {
       mode: input.mode,
       selectedDiffStat: input.selectedDiffStat,
       diffScopesSupported: input.diffScopesSupported,
+      diffLastTurnSupported: input.diffLastTurnSupported,
+      lastTurnAgentTitle: input.lastTurnAgentTitle,
       selectedCommitSha: input.selectedCommitSha,
       onSelectBranch: input.onSelectBranch,
       onSelectCommit: input.onSelectCommit,
+      onSelectLastTurn: input.onSelectLastTurn,
       onSelectStaged: input.onSelectStaged,
       onSelectUncommitted: input.onSelectUncommitted,
       onSelectUnstaged: input.onSelectUnstaged,
@@ -893,9 +917,12 @@ function ChangesComparisonToolbar({
           scope={model.scope}
           branchDescription={model.branchDescription}
           diffScopesSupported={model.diffScopesSupported}
+          diffLastTurnSupported={model.diffLastTurnSupported}
+          lastTurnAgentTitle={model.lastTurnAgentTitle}
           serverId={model.compare.serverId}
           cwd={model.compare.cwd}
           selectedCommitSha={model.selectedCommitSha}
+          onSelectLastTurn={model.onSelectLastTurn}
           onSelectUncommitted={model.onSelectUncommitted}
           onSelectUnstaged={model.onSelectUnstaged}
           onSelectStaged={model.onSelectStaged}
@@ -1440,6 +1467,17 @@ function computeChangesEmptyAction(input: {
   return null;
 }
 
+// A Last Turn compare fails only when the turn has no snapshot refs.
+function computeDiffErrorMessage(input: {
+  scope: WorkingDiffScope;
+  diffPayloadError: { message?: string } | null | undefined;
+  t: (key: string) => string;
+}): string | null {
+  if (!input.diffPayloadError) return null;
+  if (input.scope === "lastTurn") return input.t("workspace.git.diff.noTurnSnapshot");
+  return input.diffPayloadError.message ?? null;
+}
+
 function computePrErrorMessage(
   githubFeaturesEnabled: boolean,
   prPayloadError: { message?: string } | null | undefined,
@@ -1850,6 +1888,9 @@ export function ChangesSurface({
     diffMode,
     compareRef,
     diffScopesSupported,
+    diffLastTurnSupported,
+    lastTurnAgentTitle,
+    selectLastTurn: handleSelectLastTurn,
     selectUncommitted: handleSelectUncommitted,
     selectUnstaged: handleSelectUnstaged,
     selectStaged: handleSelectStaged,
@@ -2023,7 +2064,7 @@ export function ChangesSurface({
     () => updateCollapsedFilePaths([]),
     [updateCollapsedFilePaths],
   );
-  const diffErrorMessage = diffPayloadError?.message ?? null;
+  const diffErrorMessage = computeDiffErrorMessage({ scope, diffPayloadError, t });
   const prErrorMessage = computePrErrorMessage(githubFeaturesEnabled, prPayloadError);
   const baseRefLabel = useMemo(
     () => computeBaseRefLabel(baseRef, t("workspace.git.diff.base")),
@@ -2039,7 +2080,8 @@ export function ChangesSurface({
     () => computeBranchDiffDescription(branchLabel, baseRefLabel),
     [baseRefLabel, branchLabel],
   );
-  const emptyMessage = t("diffViewer.empty");
+  const emptyMessage =
+    scope === "lastTurn" ? t("workspace.git.diff.emptyLastTurn") : t("diffViewer.empty");
   const emptyAction = computeChangesEmptyAction({
     hideWhitespace: preferences.hideWhitespace,
     diffMode,
@@ -2173,9 +2215,12 @@ export function ChangesSurface({
         onOpenPullRequest: handleOpenPullRequest,
         onSelectBase: handleSelectBase,
         diffScopesSupported,
+        diffLastTurnSupported,
+        lastTurnAgentTitle,
         selectedCommitSha: scope === "commit" ? (compareRef ?? null) : null,
         onSelectBranch: handleSelectBranch,
         onSelectCommit: handleSelectCommit,
+        onSelectLastTurn: handleSelectLastTurn,
         onSelectStaged: handleSelectStaged,
         onSelectUncommitted: handleSelectUncommitted,
         onSelectUnstaged: handleSelectUnstaged,
@@ -2197,10 +2242,13 @@ export function ChangesSurface({
       handleSelectBase,
       handleSelectBranch,
       handleSelectCommit,
+      handleSelectLastTurn,
       handleSelectStaged,
       handleSelectUncommitted,
       handleSelectUnstaged,
       diffScopesSupported,
+      diffLastTurnSupported,
+      lastTurnAgentTitle,
       compareRef,
       isMobile,
       forge,

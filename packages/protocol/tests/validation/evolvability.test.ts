@@ -223,6 +223,22 @@ describe("diff scope additions", () => {
     }
   });
 
+  it("reads server info that advertises diffLastTurn", () => {
+    const envelope = {
+      type: "session",
+      message: {
+        type: "status",
+        payload: {
+          status: "server_info",
+          serverId: "server-1",
+          version: "0.21.0",
+          features: { diffScopes: true, diffLastTurn: true },
+        },
+      },
+    };
+    expect(WSOutboundMessageSchema.safeParse(envelope).success).toBe(true);
+  });
+
   it("validates the file-lines request for every endpoint kind and its response", () => {
     for (const endpoint of [
       { kind: "rev", rev: "HEAD" },

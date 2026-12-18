@@ -2,6 +2,7 @@ import type { DiffState, DiffEntry } from "@getpaseo/client";
 import type { DiffError, ParsedDiffFile } from "@getpaseo/protocol/messages";
 import {
   requiresBaseRef,
+  requiresDiffLastTurn,
   requiresDiffScopes,
   type WorkingDiffComparison,
 } from "./working-diff-comparison/state";
@@ -80,7 +81,9 @@ export function requiresDiffUpdate(input: {
   mode: WorkingDiffComparison;
   allSupported: boolean;
   scopesSupported: boolean;
+  lastTurnSupported: boolean;
 }): boolean {
+  if (requiresDiffLastTurn(input.mode)) return !input.lastTurnSupported;
   if (input.mode === "all") return !input.allSupported;
   return requiresDiffScopes(input.mode) && !input.scopesSupported;
 }

@@ -1162,6 +1162,8 @@ export const ko: TranslationResources = {
         unstaged: "스테이징 안 됨",
         staged: "스테이징됨",
         scopeUpdateHost: "흐리게 표시된 범위를 쓰려면 이 호스트를 업데이트하세요.",
+        emptyLastTurn: "이 턴에 변경 사항이 없습니다",
+        noTurnSnapshot: "이 턴의 스냅샷이 없습니다",
         noCommits: "커밋 없음",
         unmodifiedLine: "변경되지 않은 {{count}}줄",
         unmodifiedLines: "변경되지 않은 {{count}}줄",

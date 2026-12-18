@@ -420,6 +420,16 @@ Closing a tab on a **subagent** (any agent with `parentAgentId`) is **layout-onl
 
 The asymmetry is intentional: a subagent's persistent relationship lives in the parent's track. Same-workspace subagents are not auto-opened as tabs; the user opens one from that track when needed. A cross-workspace subagent is also auto-opened as a tab in its own workspace so opening that workspace does not appear empty. It remains in the parent's track until it is actually detached.
 
+## Turn snapshots
+
+The Changes panel's Last Turn scope compares the working tree at the start of an agent's latest turn with its end. The daemon records both as parentless commits under `refs/paseo/turns/<agentId>/start` and `.../end`. Each snapshot is a commit because the diff endpoints resolve `<ref>^{commit}`.
+
+- The start snapshot is taken before the provider's `startTurn`, so the first write of the turn is inside the window. A turn the provider starts on its own is snapshotted when the daemon learns of it; writes before that are missed.
+- A new turn replaces `start` and deletes `end` in one `git update-ref` transaction. The end snapshot is written only while `start` still holds that turn's snapshot, so a turn that finishes late cannot overwrite a newer turn.
+- A snapshot failure is logged and the turn runs. Last Turn then reports that the turn has no snapshot.
+- Archive, delete, and daemon start (for agents that no longer exist) remove the refs.
+- The snapshot adds files to a copy of the index, so it respects `.gitignore` and never touches the real index or stash. Normal `git push` does not send `refs/paseo/*`; `git push --mirror` does, and the objects hold changed tracked files and untracked, non-ignored files.
+
 ## Workspace activity
 
 Agent lifecycle status stays literal: a parent agent is `idle` when its own turn is idle, even if a child is running. Every status mark in the app (workspace tab, parent pill, subagents track, sidebar workspace row) shows that parent as running while any of its descendants is running or has background work, the same way it shows a parent with background work of its own; the mark never changes the lifecycle status.
