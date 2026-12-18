@@ -9,7 +9,7 @@ export function useDisplayAppVersion(): string | null {
     queryKey: ["desktop", "runtime-info"],
     queryFn: getDesktopRuntimeInfo,
     enabled: isElectronRuntime(),
-    staleTimeMs: Infinity,
+    immutableWhen: () => true,
     dataShape: "value",
     retry: false,
   });
