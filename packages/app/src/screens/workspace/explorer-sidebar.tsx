@@ -128,7 +128,6 @@ export function ExplorerSidebarDock({
               <View style={styles.tabRow}>
                 <WorkspaceDesktopTabsRow
                   host="explorer"
-                  launchPurpose="supporting"
                   isFocused={isWorkspaceFocused}
                   ownsKeyboardShortcuts={false}
                   setHoveredCloseTabKey={setHoveredCloseTabKey}

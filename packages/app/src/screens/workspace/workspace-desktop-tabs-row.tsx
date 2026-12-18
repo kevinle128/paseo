@@ -73,7 +73,6 @@ import {
 } from "@/screens/workspace/workspace-tab-menu";
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
 import type { PaneHost } from "@/panels/panel-manifest";
-import type { WorkspaceTabLaunchPurpose } from "@/workspace-tabs/launcher";
 import type { SurfaceBackdrop } from "@/styles/surface-backdrop";
 import {
   resolveWorkspaceTabChipBackdrop,
@@ -86,7 +85,6 @@ import { useWorkspacePinToggle, type WorkspacePinToggle } from "@/hooks/use-work
 import { useHeaderMaximizeDoubleClick } from "@/pinned-grid/use-header-maximize-double-click";
 import { useCompactTimeAgo } from "@/hooks/use-time-ago";
 import { formatCompactTimeAgoAsProse } from "@/utils/time";
-import { WorkspaceNewTabMenuContent } from "@/screens/workspace/workspace-new-tab-menu";
 import {
   paneContentToolbarIconSize,
   paneContentToolbarTrailingPadding,
@@ -232,77 +230,45 @@ function TabLabelMeasurement({
   );
 }
 
-type PanePanelKinds = readonly WorkspaceTabDescriptor["kind"][];
-
 interface WorkspaceNewTabButtonProps {
-  panePanelKinds: PanePanelKinds;
-  host: PaneHost;
-  launchPurpose: WorkspaceTabLaunchPurpose;
-  serverId: string;
-  paneId?: string;
+  onPress: () => void;
   shortcutKeys: ShortcutKey[][] | null;
   placement: "inline" | "toolbar";
 }
 
-function WorkspaceNewTabButton({
-  panePanelKinds,
-  host,
-  launchPurpose,
-  serverId,
-  paneId,
-  shortcutKeys,
-  placement,
-}: WorkspaceNewTabButtonProps) {
+function WorkspaceNewTabButton({ onPress, shortcutKeys, placement }: WorkspaceNewTabButtonProps) {
   const { t } = useTranslation();
-  const tooltipText = t("workspace.tabs.actions.newTab");
-  const menu = (
-    <DropdownMenu>
-      <ToolbarButton
-        kind="menu"
-        label={tooltipText}
-        shortcut={shortcutKeys}
-        testID="workspace-new-tab-button"
-        style={placement === "inline" ? styles.inlineNewTabButton : undefined}
-      >
-        <ThemedPlus size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />
-      </ToolbarButton>
-      <WorkspaceNewTabMenuContent
-        serverId={serverId}
-        purpose={launchPurpose}
-        host={host}
-        panePanelKinds={panePanelKinds}
-        paneId={paneId}
-      />
-    </DropdownMenu>
+  const button = (
+    <ToolbarButton
+      label={t("workspace.tabs.actions.newTab")}
+      shortcut={shortcutKeys}
+      testID="workspace-new-tab-button"
+      onPress={onPress}
+      style={placement === "inline" ? styles.inlineNewTabButton : undefined}
+    >
+      <ThemedPlus size={TAB_RAIL_GLYPH_SIZE} uniProps={extraMutedColorMapping} />
+    </ToolbarButton>
   );
 
-  return placement === "inline" ? <View style={styles.inlineAddButton}>{menu}</View> : menu;
+  return placement === "inline" ? <View style={styles.inlineAddButton}>{button}</View> : button;
 }
 
 function WorkspacePaneToolbarActions({
-  panePanelKinds,
-  host,
-  launchPurpose,
   showNewTabButton,
   showSplitActions,
   showMaximizeAction,
   paneMaximized,
-  serverId,
-  paneId,
+  onCreateNewTab,
   newTabShortcutKeys,
   onSplitRight,
   onSplitDown,
   onTogglePaneMaximized,
 }: {
-  panePanelKinds: PanePanelKinds;
-  host: PaneHost;
-  launchPurpose: WorkspaceTabLaunchPurpose;
   showNewTabButton: boolean;
   showSplitActions: boolean;
   showMaximizeAction: boolean;
   paneMaximized: boolean;
-  serverId: string;
-  paneId?: string;
+  onCreateNewTab: () => void;
   newTabShortcutKeys: ShortcutKey[][] | null;
   onSplitRight?: () => void;
   onSplitDown?: () => void;
@@ -335,12 +301,8 @@ function WorkspacePaneToolbarActions({
     <ToolbarControls style={styles.paneSplitActions}>
       {showNewTabButton ? (
         <WorkspaceNewTabButton
-          panePanelKinds={panePanelKinds}
-          host={host}
-          launchPurpose={launchPurpose}
           placement="toolbar"
-          serverId={serverId}
-          paneId={paneId}
+          onPress={onCreateNewTab}
           shortcutKeys={newTabShortcutKeys}
         />
       ) : null}
@@ -550,7 +512,6 @@ function sameWidths(left: number[], right: number[]): boolean {
 
 export interface WorkspaceDesktopTabsRowProps {
   host?: PaneHost;
-  launchPurpose?: WorkspaceTabLaunchPurpose;
   paneId?: string;
   isFocused?: boolean;
   ownsKeyboardShortcuts?: boolean;
@@ -1109,7 +1070,6 @@ export function WorkspaceDesktopTabsRow(props: WorkspaceDesktopTabsRowProps) {
 
 function ResolvedWorkspaceDesktopTabsRow({
   host = "main",
-  launchPurpose = "primary",
   paneId,
   isFocused = false,
   ownsKeyboardShortcuts = isFocused,
@@ -1186,8 +1146,6 @@ function ResolvedWorkspaceDesktopTabsRow({
     }),
     [exitFocusModeWidth, focusModeEnabled, showPaneMaximizeAction, showPaneSplitActions],
   );
-
-  const panePanelKinds = useMemo(() => tabs.map(({ tab }) => tab.kind), [tabs]);
 
   const fallbackTabLabels = useMemo(
     () => ({
@@ -1503,12 +1461,8 @@ function ResolvedWorkspaceDesktopTabsRow({
           />
           {!layout.requiresHorizontalScrollFallback ? (
             <WorkspaceNewTabButton
-              panePanelKinds={panePanelKinds}
-              host={host}
-              launchPurpose={launchPurpose}
               placement="inline"
-              serverId={normalizedServerId}
-              paneId={paneId}
+              onPress={createNewTab}
               shortcutKeys={newTabKeys}
             />
           ) : null}
@@ -1522,15 +1476,11 @@ function ResolvedWorkspaceDesktopTabsRow({
         />
       </View>
       <WorkspacePaneToolbarActions
-        panePanelKinds={panePanelKinds}
-        host={host}
-        launchPurpose={launchPurpose}
         showNewTabButton={layout.requiresHorizontalScrollFallback}
         showSplitActions={showPaneSplitActions}
         showMaximizeAction={showPaneMaximizeAction}
         paneMaximized={paneMaximized}
-        serverId={normalizedServerId}
-        paneId={paneId}
+        onCreateNewTab={createNewTab}
         newTabShortcutKeys={newTabKeys}
         onSplitRight={onSplitRight}
         onSplitDown={onSplitDown}

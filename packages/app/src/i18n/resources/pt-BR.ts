@@ -848,6 +848,14 @@ export const ptBR: TranslationResources = {
         toggle: "Alternar painel lateral",
         changes: "Alterações",
         files: "Arquivos",
+        showTabs: "Mostrar abas",
+        hideTabs: "Ocultar abas",
+        openTabs: "Abas abertas",
+      },
+      launcher: {
+        searchPlaceholder: "Pesquise arquivos ou digite uma URL",
+        sideChat: "Chat lateral",
+        comingSoon: "Em breve",
       },
       toasts: {
         copyFailed: "Falha ao copiar",

@@ -6,33 +6,26 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import { useRouter, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
 import Globe from "lucide-react-native/icons/globe";
+import MessageSquare from "lucide-react-native/icons/message-square";
 import SquarePen from "lucide-react-native/icons/square-pen";
 import SquareTerminal from "lucide-react-native/icons/square-terminal";
 import invariant from "tiny-invariant";
-import { useIsCompactFormFactor } from "@/constants/layout";
-import { useDaemonConfig } from "@/hooks/use-daemon-config";
+import { useToast } from "@/contexts/toast-context";
 import { pluginIconComponent } from "@/plugins/icons";
 import { useInstalledPlugins } from "@/plugins/registry";
 import type { InstalledPlugin } from "@/plugins/types";
 import { pluginPanelSupportsLocation } from "@/plugins/workspace-panels/locations";
 import { resolveParameterlessPluginPanelTarget } from "@/plugins/workspace-panels/resolution";
-import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
 import type { NewTabSelection } from "@/workspace-tabs/new-tab";
 import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
-import type { TerminalProfile } from "@getpaseo/protocol/messages";
-import { panelCanLaunchInPane, panelSupportsHost, type PaneHost } from "@/panels/panel-manifest";
+import { panelSupportsHost, type PaneHost } from "@/panels/panel-manifest";
 import {
   getPanelRegistration,
   type PanelIconProps,
   type PanelPresentation,
 } from "@/panels/panel-registry";
-import {
-  getTerminalProfileIcon,
-  resolveTerminalProfiles,
-} from "@getpaseo/protocol/terminal-profiles";
 import { getBuiltInLaunchOrder, type BuiltInLaunchItemId } from "./internal/catalog";
 
 export type WorkspaceTabLaunchPurpose = "primary" | "supporting";
@@ -53,21 +46,13 @@ export interface WorkspaceTabLaunchItem {
   id: string;
   label: string;
   Icon?: ComponentType<PanelIconProps>;
-  terminalIconKey?: string;
-  shortcutActionId?: string;
+  /** A second line under the label, for an item that is announced but not ready. */
+  caption?: string;
   disabled: boolean;
-  panelKind: WorkspaceTabTarget["kind"];
+  /** The panel this item opens, or null when it opens none. */
+  panelKind: WorkspaceTabTarget["kind"] | null;
   launch: (destination: WorkspaceTabLaunchDestination) => void;
 }
-
-export interface WorkspaceTabLaunchGroup {
-  id: "tabs" | "terminal-profiles";
-  label: string | null;
-  items: readonly WorkspaceTabLaunchItem[];
-  accessory?: { id: string; label: string; run: () => void };
-}
-
-const EMPTY_PANE_PANEL_KINDS: readonly WorkspaceTabTarget["kind"][] = [];
 
 const NewTabLauncherContext = createContext<NewTabLauncher | null>(null);
 
@@ -85,11 +70,16 @@ const BUILT_IN_SELECTIONS = {
   agent: { kind: "agent" },
   terminal: { kind: "terminal" },
   changes: { kind: "target", target: { kind: "changes_tree" } },
-  diff: { kind: "target", target: { kind: "working_diff" } },
   files: { kind: "target", target: { kind: "files" } },
   browser: { kind: "browser" },
   pullRequest: { kind: "target", target: { kind: "pull_request" } },
-} satisfies Record<BuiltInLaunchItemId, NewTabSelection>;
+} satisfies Record<Exclude<BuiltInLaunchItemId, "sideChat">, NewTabSelection>;
+
+export function useNewTabLauncher(): NewTabLauncher {
+  const launcher = useContext(NewTabLauncherContext);
+  invariant(launcher, "NewTabLauncherProvider is required");
+  return launcher;
+}
 
 function getLaunchPresentation(kind: WorkspaceTabTarget["kind"]): PanelPresentation {
   const registration = getPanelRegistration(kind);
@@ -101,17 +91,12 @@ export function useWorkspaceTabLaunchCatalog(input: {
   serverId: string;
   purpose: WorkspaceTabLaunchPurpose;
   host: PaneHost;
-  surface: "menu" | "panel";
-  panePanelKinds?: readonly WorkspaceTabTarget["kind"][];
-}): readonly WorkspaceTabLaunchGroup[] {
-  const { serverId, purpose, host, surface, panePanelKinds = EMPTY_PANE_PANEL_KINDS } = input;
+}): readonly WorkspaceTabLaunchItem[] {
+  const { serverId, purpose, host } = input;
   const { t } = useTranslation();
-  const router = useRouter();
-  const launcher = useContext(NewTabLauncherContext);
-  invariant(launcher, "NewTabLauncherProvider is required");
-  const { config } = useDaemonConfig(serverId);
+  const toast = useToast();
+  const launcher = useNewTabLauncher();
   const plugins = useInstalledPlugins();
-  const isCompact = useIsCompactFormFactor();
 
   const launchSelection = useCallback(
     (selection: NewTabSelection) => (destination: WorkspaceTabLaunchDestination) => {
@@ -119,13 +104,13 @@ export function useWorkspaceTabLaunchCatalog(input: {
     },
     [launcher],
   );
-  const editTerminalProfiles = useCallback(() => {
-    router.push(buildSettingsHostSectionRoute(serverId, "terminals") as Href);
-  }, [router, serverId]);
+  const announceSideChat = useCallback(
+    () => toast.show(t("workspace.tabs.launcher.comingSoon")),
+    [t, toast],
+  );
 
   return useMemo(() => {
     const changesPresentation = getLaunchPresentation("changes_tree");
-    const diffPresentation = getLaunchPresentation("working_diff");
     const filesPresentation = getLaunchPresentation("files");
     const pullRequestPresentation = getLaunchPresentation("pull_request");
     const builtIns: Record<BuiltInLaunchItemId, WorkspaceTabLaunchItem & { hidden?: boolean }> = {
@@ -133,7 +118,6 @@ export function useWorkspaceTabLaunchCatalog(input: {
         id: "agent",
         label: t("workspace.tabs.fallback.agent"),
         Icon: SquarePen,
-        shortcutActionId: "paseo/workspace.tab.target.agent",
         disabled: false,
         panelKind: "draft",
         launch: launchSelection(BUILT_IN_SELECTIONS.agent),
@@ -142,7 +126,6 @@ export function useWorkspaceTabLaunchCatalog(input: {
         id: "terminal",
         label: t("workspace.tabs.fallback.terminal"),
         Icon: SquareTerminal,
-        shortcutActionId: "paseo/workspace.terminal.new",
         disabled: launcher.terminalDisabled,
         panelKind: "terminal",
         launch: launchSelection(BUILT_IN_SELECTIONS.terminal),
@@ -156,22 +139,19 @@ export function useWorkspaceTabLaunchCatalog(input: {
         hidden: !launcher.showChanges,
         launch: launchSelection(BUILT_IN_SELECTIONS.changes),
       },
-      diff: {
-        id: "diff",
-        label: diffPresentation.label(t),
-        Icon: diffPresentation.icon,
-        shortcutActionId: "paseo/workspace.tab.target.changes",
+      sideChat: {
+        id: "side-chat",
+        label: t("workspace.tabs.launcher.sideChat"),
+        caption: t("workspace.tabs.launcher.comingSoon"),
+        Icon: MessageSquare,
         disabled: false,
-        panelKind: "working_diff",
-        // Compact Changes shows each file's diff inline, so a separate Diff panel is redundant.
-        hidden: !launcher.showChanges || isCompact,
-        launch: launchSelection(BUILT_IN_SELECTIONS.diff),
+        panelKind: null,
+        launch: announceSideChat,
       },
       files: {
         id: "files",
         label: filesPresentation.label(t),
         Icon: filesPresentation.icon,
-        shortcutActionId: "paseo/workspace.tab.target.files",
         disabled: false,
         panelKind: "files",
         launch: launchSelection(BUILT_IN_SELECTIONS.files),
@@ -180,7 +160,6 @@ export function useWorkspaceTabLaunchCatalog(input: {
         id: "browser",
         label: t("workspace.tabs.fallback.browser"),
         Icon: Globe,
-        shortcutActionId: "paseo/workspace.tab.target.browser",
         disabled: false,
         panelKind: "browser",
         hidden: !launcher.showBrowser,
@@ -196,62 +175,17 @@ export function useWorkspaceTabLaunchCatalog(input: {
         launch: launchSelection(BUILT_IN_SELECTIONS.pullRequest),
       },
     };
-    const tabItems = getBuiltInLaunchOrder(purpose).flatMap((id) => {
+    const builtInItems = getBuiltInLaunchOrder(purpose).flatMap((id) => {
       const item = builtIns[id];
-      return item.hidden || !panelSupportsHost(item.panelKind, host) ? [] : [item];
+      const supported = item.panelKind === null || panelSupportsHost(item.panelKind, host);
+      return item.hidden || !supported ? [] : [item];
     });
 
-    const pluginItems = buildPluginWorkspaceTabLaunchItems({
-      plugins,
-      serverId,
-      host,
-      launchSelection,
-    });
-
-    const profiles = resolveTerminalProfiles(config?.terminalProfiles);
-    const groups: WorkspaceTabLaunchGroup[] = [
-      { id: "tabs", label: null, items: [...tabItems, ...pluginItems] },
+    return [
+      ...builtInItems,
+      ...buildPluginWorkspaceTabLaunchItems({ plugins, serverId, host, launchSelection }),
     ];
-    if (profiles.length > 0 && panelSupportsHost("terminal", host)) {
-      groups.push({
-        id: "terminal-profiles",
-        label: t("workspace.tabs.actions.terminalProfilesMenu"),
-        items: profiles.map((profile: TerminalProfile) => ({
-          id: `terminal-profile:${profile.id}`,
-          label: profile.name,
-          terminalIconKey: getTerminalProfileIcon(profile),
-          disabled: launcher.terminalDisabled,
-          panelKind: "terminal",
-          launch: launchSelection({ kind: "terminal", profile }),
-        })),
-        accessory: {
-          id: "edit-terminal-profiles",
-          label: t("workspace.tabs.actions.editTerminalProfiles"),
-          run: editTerminalProfiles,
-        },
-      });
-    }
-    if (surface !== "menu") return groups;
-    return groups.flatMap((group) => {
-      const items = group.items.filter((item) =>
-        panelCanLaunchInPane(item.panelKind, panePanelKinds),
-      );
-      return items.length > 0 ? [{ ...group, items }] : [];
-    });
-  }, [
-    config?.terminalProfiles,
-    editTerminalProfiles,
-    isCompact,
-    launchSelection,
-    launcher,
-    plugins,
-    purpose,
-    host,
-    surface,
-    panePanelKinds,
-    serverId,
-    t,
-  ]);
+  }, [announceSideChat, host, launchSelection, launcher, plugins, purpose, serverId, t]);
 }
 
 /**

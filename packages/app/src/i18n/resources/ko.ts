@@ -845,6 +845,14 @@ export const ko: TranslationResources = {
         toggle: "사이드 패널 토글",
         changes: "변경 사항",
         files: "파일",
+        showTabs: "탭 표시",
+        hideTabs: "탭 숨기기",
+        openTabs: "열린 탭",
+      },
+      launcher: {
+        searchPlaceholder: "파일 검색 또는 URL 입력",
+        sideChat: "사이드 채팅",
+        comingSoon: "곧 제공 예정",
       },
       toasts: {
         copyFailed: "복사 실패",

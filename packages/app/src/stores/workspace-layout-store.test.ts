@@ -1382,6 +1382,88 @@ describe("workspace-layout-store actions", () => {
     });
   });
 
+  it("closes an empty New tab in the Side panel once another tab of that pane is selected", () => {
+    const workspaceKey = createWorkspaceKey();
+    const store = workspaceLayoutStore.getState();
+    const fileTabId = store.openTab({
+      workspaceKey,
+      target: { kind: "file", path: "/repo/notes.md" },
+      intent: "reveal",
+    }) as string;
+    const terminalTabId = store.openTab({
+      workspaceKey,
+      target: { kind: "terminal", terminalId: "term-1" },
+      intent: "reveal",
+    }) as string;
+    const newTabId = store.openTab({
+      workspaceKey,
+      target: { kind: "new_tab" },
+      intent: "new",
+      placement: { mode: "pane", paneId: "explorer" },
+    }) as string;
+    const sideTabIds = () =>
+      findPaneById(workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey].root, "explorer")
+        ?.tabIds;
+
+    expect(sideTabIds()).toEqual([fileTabId, terminalTabId, newTabId]);
+
+    store.selectTabInPane(workspaceKey, "explorer", fileTabId);
+
+    expect(sideTabIds()).toEqual([fileTabId, terminalTabId]);
+  });
+
+  it("closes an empty New tab in a Main pane once another agent tab becomes active", () => {
+    const workspaceKey = createWorkspaceKey();
+    const store = workspaceLayoutStore.getState();
+    const agentTabId = store.openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-a" },
+      intent: "reveal",
+    }) as string;
+    store.openTab({
+      workspaceKey,
+      target: { kind: "new_tab" },
+      intent: "new",
+      placement: { mode: "pane", paneId: "main" },
+    });
+    const mainTargets = () =>
+      collectAllTabs(workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey].root)
+        .filter(
+          (tab) =>
+            findPaneContainingTab(
+              workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey].root,
+              tab.tabId,
+            )?.id === "main",
+        )
+        .map((tab) => tab.target.kind);
+
+    expect(mainTargets()).toEqual(["agent", "new_tab"]);
+
+    store.selectTabInPane(workspaceKey, "main", agentTabId);
+
+    expect(mainTargets()).toEqual(["agent"]);
+  });
+
+  it("keeps an empty New tab while it is the active tab of its pane", () => {
+    const workspaceKey = createWorkspaceKey();
+    const store = workspaceLayoutStore.getState();
+    store.openTab({
+      workspaceKey,
+      target: { kind: "file", path: "/repo/notes.md" },
+      intent: "reveal",
+    });
+    const newTabId = store.openTab({
+      workspaceKey,
+      target: { kind: "new_tab" },
+      intent: "new",
+      placement: { mode: "pane", paneId: "explorer" },
+    }) as string;
+
+    const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+    expect(findPaneById(layout.root, "explorer")?.focusedTabId).toBe(newTabId);
+    expect(findPaneById(layout.root, "explorer")?.tabIds).toContain(newTabId);
+  });
+
   it("refuses to retarget a Side panel terminal to an agent", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();

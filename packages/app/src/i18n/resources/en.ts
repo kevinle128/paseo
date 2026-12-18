@@ -842,6 +842,14 @@ export const en = {
         toggle: "Toggle Side panel",
         changes: "Changes",
         files: "Files",
+        showTabs: "Show tabs",
+        hideTabs: "Hide tabs",
+        openTabs: "Open tabs",
+      },
+      launcher: {
+        searchPlaceholder: "Search files or enter a URL",
+        sideChat: "Side chat",
+        comingSoon: "Coming soon",
       },
       toasts: {
         copyFailed: "Copy failed",

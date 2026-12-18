@@ -22,8 +22,7 @@ The manifest's `supportedHosts` is the only routing table. Main only: `agent`, `
 `draft`, `setup`. Side panel only: `terminal`, `browser`, `changes_tree`, `files`, `file`,
 `working_diff`, `pull_request`, `commit_diff`. `new_tab` and `plugin` fit both: a plugin keeps the
 placement it declares with `locations`, so the layout cleanup below never moves plugin tabs.
-Files and Changes are singletons, so a pane's + menu omits each while that pane already contains
-it. Every Side panel tab has a close button, including Files and Changes.
+Every Side panel tab has a close button, including Files and Changes.
 Opening a tool kind reveals the Side panel and places the tab there; a subagent opens beside its
 parent agent. An agent tab can never land in the Side panel, and a tool tab never in the Main panel:
 open, move, drag, split and replace all refuse the wrong host.
@@ -81,6 +80,21 @@ A sheet holding unsaved work is never implicitly displaced; only its guarded clo
 Moving its tab to another host remounts the panel, and the file editor keeps unsaved text in the
 mounted view, so the move would drop it. Widening the layout is the known exception: it still moves
 the sheet's tab into a pane, and edits the autosave has not started writing are lost.
+
+## Toggle, launchers and New tab
+
+The Side panel toggle is the `PanelRight` button, tooltip "Show tabs" or "Hide tabs" with the keys of
+`paseo/sidebar.toggle.right`. Toggling an open panel closes it. A closed panel with no tab opens on a
+New tab launcher. A closed panel with at least one tab shows the Open tabs menu (tabs, then "New
+tab"); choosing a row opens the panel on that tab and focuses it. An empty New tab does not count as
+a tab. Callers with no button to hang a menu on (toggle both sidebars, the plugin layout command) just
+open the panel.
+
+The + button of both tab rows creates a New tab directly. The New tab panel is the launcher: in the
+Side panel it has a search box (a web address opens a browser tab on Electron; any other text opens
+the workspace file whose path ends with it, or shows the not-found toast) over the Terminal, Changes,
+Side chat, Files and Browser cards; in the Main panel it offers agents only. A New tab is a
+placeholder: a pane drops it once another tab of that pane is active (`normalizePaneAfterTabChange`).
 
 ## Placement intent
 

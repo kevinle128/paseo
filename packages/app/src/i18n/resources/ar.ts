@@ -843,6 +843,14 @@ export const ar: TranslationResources = {
         toggle: "تبديل اللوحة الجانبية",
         changes: "التغييرات",
         files: "ملفات",
+        showTabs: "إظهار علامات التبويب",
+        hideTabs: "إخفاء علامات التبويب",
+        openTabs: "علامات التبويب المفتوحة",
+      },
+      launcher: {
+        searchPlaceholder: "ابحث عن الملفات أو أدخل عنوان URL",
+        sideChat: "محادثة جانبية",
+        comingSoon: "قريبًا",
       },
       toasts: {
         copyFailed: "فشل النسخ",

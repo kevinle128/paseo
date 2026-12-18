@@ -846,6 +846,14 @@ export const viVN: TranslationResources = {
         toggle: "Bật/tắt ngăn bên",
         changes: "Thay đổi",
         files: "Tệp",
+        showTabs: "Hiện các tab",
+        hideTabs: "Ẩn các tab",
+        openTabs: "Các tab đang mở",
+      },
+      launcher: {
+        searchPlaceholder: "Tìm tệp hoặc nhập URL",
+        sideChat: "Trò chuyện bên",
+        comingSoon: "Sắp ra mắt",
       },
       toasts: {
         copyFailed: "Sao chép thất bại",

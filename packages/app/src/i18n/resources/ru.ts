@@ -851,6 +851,14 @@ export const ru: TranslationResources = {
         toggle: "Переключить боковую панель",
         changes: "Изменения",
         files: "Файлы",
+        showTabs: "Показать вкладки",
+        hideTabs: "Скрыть вкладки",
+        openTabs: "Открытые вкладки",
+      },
+      launcher: {
+        searchPlaceholder: "Найдите файл или введите URL",
+        sideChat: "Боковой чат",
+        comingSoon: "Скоро",
       },
       toasts: {
         copyFailed: "Не удалось скопировать",

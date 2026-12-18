@@ -668,11 +668,17 @@ function findNearestSiblingPaneId(root: SplitNodeInternal, paneId: string): stri
 }
 
 function normalizePaneAfterTabChange(pane: SplitPaneInternal): SplitPaneInternal {
-  const tabs = normalizeWorkspaceTabs(pane.tabs);
+  const normalizedTabs = normalizeWorkspaceTabs(pane.tabs);
+  const focusedTab =
+    normalizedTabs.find((tab) => tab.tabId === pane.focusedTabId) ??
+    normalizedTabs[normalizedTabs.length - 1];
+  // A New tab launcher is a placeholder: it goes as soon as another tab of its pane is active.
+  const tabs =
+    focusedTab && focusedTab.target.kind !== "new_tab"
+      ? normalizedTabs.filter((tab) => tab.target.kind !== "new_tab")
+      : normalizedTabs;
   const tabIds = tabs.map((tab) => tab.tabId);
-  const focusedTabId = tabIds.includes(pane.focusedTabId ?? "")
-    ? pane.focusedTabId
-    : (tabIds[tabIds.length - 1] ?? null);
+  const focusedTabId = focusedTab?.tabId ?? null;
 
   return {
     id: pane.id,

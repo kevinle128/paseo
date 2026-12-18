@@ -843,6 +843,14 @@ export const zhCN: TranslationResources = {
         toggle: "切换侧边面板",
         changes: "变更",
         files: "文件",
+        showTabs: "显示标签页",
+        hideTabs: "隐藏标签页",
+        openTabs: "已打开的标签页",
+      },
+      launcher: {
+        searchPlaceholder: "搜索文件或输入网址",
+        sideChat: "侧边聊天",
+        comingSoon: "即将推出",
       },
       toasts: {
         copyFailed: "复制失败",

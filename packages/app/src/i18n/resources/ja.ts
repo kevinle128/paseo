@@ -850,6 +850,14 @@ export const ja: TranslationResources = {
         toggle: "サイドパネルを切り替え",
         changes: "変更",
         files: "ファイル",
+        showTabs: "タブを表示",
+        hideTabs: "タブを非表示",
+        openTabs: "開いているタブ",
+      },
+      launcher: {
+        searchPlaceholder: "ファイルを検索、または URL を入力",
+        sideChat: "サイドチャット",
+        comingSoon: "近日公開",
       },
       toasts: {
         copyFailed: "コピーに失敗しました",

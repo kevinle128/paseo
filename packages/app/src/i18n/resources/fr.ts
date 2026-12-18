@@ -850,6 +850,14 @@ export const fr: TranslationResources = {
         toggle: "Afficher/masquer la barre latérale de l’explorateur",
         changes: "Modifications",
         files: "Fichiers",
+        showTabs: "Afficher les onglets",
+        hideTabs: "Masquer les onglets",
+        openTabs: "Onglets ouverts",
+      },
+      launcher: {
+        searchPlaceholder: "Rechercher des fichiers ou saisir une URL",
+        sideChat: "Discussion latérale",
+        comingSoon: "Bientôt disponible",
       },
       toasts: {
         copyFailed: "Impossible de copier",

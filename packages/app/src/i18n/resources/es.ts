@@ -850,6 +850,14 @@ export const es: TranslationResources = {
         toggle: "Alternar panel lateral",
         changes: "Cambios",
         files: "Archivos",
+        showTabs: "Mostrar pestañas",
+        hideTabs: "Ocultar pestañas",
+        openTabs: "Pestañas abiertas",
+      },
+      launcher: {
+        searchPlaceholder: "Busca archivos o escribe una URL",
+        sideChat: "Chat lateral",
+        comingSoon: "Próximamente",
       },
       toasts: {
         copyFailed: "Copia fallida",
