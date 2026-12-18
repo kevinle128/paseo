@@ -414,6 +414,41 @@ describe("workspace-layout-store helpers", () => {
     expect(getFocusedBrowserId({ root, focusedPaneId: "main" }, "explorer")).toBe("browser-a-id");
   });
 
+  it("follows the Side panel visibility the screen renders with", () => {
+    const sidePanel = (hidden: boolean): SplitNode => ({
+      kind: "group",
+      group: {
+        id: "group-root",
+        direction: "horizontal",
+        sizes: [0.78, 0.22],
+        children: [
+          createPane({
+            id: "main",
+            tabIds: ["agent-a"],
+            focusedTabId: "agent-a",
+            targetsByTabId: { "agent-a": { kind: "agent", agentId: "agent-a" } },
+          }),
+          createPane({
+            id: "explorer",
+            tabIds: ["browser-a"],
+            focusedTabId: "browser-a",
+            hidden,
+            targetsByTabId: { "browser-a": { kind: "browser", browserId: "browser-a-id" } },
+          }),
+        ],
+      },
+    });
+
+    // Focus mode hides a Side panel whose saved flag says it is shown.
+    expect(
+      getFocusedBrowserId({ root: sidePanel(false), focusedPaneId: "main" }, "explorer", false),
+    ).toBeNull();
+    // The compact overlay shows a Side panel whose saved flag says it is hidden.
+    expect(
+      getFocusedBrowserId({ root: sidePanel(true), focusedPaneId: "main" }, "explorer", true),
+    ).toBe("browser-a-id");
+  });
+
   it("returns null when the focused pane active tab is not a browser", () => {
     const root = createPane({
       id: "main",
@@ -5242,6 +5277,10 @@ describe("compact workspace sheet", () => {
     const sheetTabId = store
       .getState()
       .openTab({ workspaceKey, target: { kind: "file", path: "src/other.ts" }, intent: "reveal" });
+    store.getState().hideExplorerSidebar(workspaceKey);
+    expect(
+      findPaneById(store.getState().layoutByWorkspace[workspaceKey].root, "explorer")?.hidden,
+    ).toBe(true);
 
     store.getState().setLayoutMode("split-panes");
 
@@ -5250,6 +5289,8 @@ describe("compact workspace sheet", () => {
     expect(explorerKinds(store)).toEqual(["file", "file"]);
     const layout = store.getState().layoutByWorkspace[workspaceKey];
     expect(findPaneContainingTab(layout.root, sheetTabId ?? "")?.focusedTabId).toBe(sheetTabId);
+    // The file the user was looking at stays visible: widening shows the Side panel it lands in.
+    expect(findPaneById(layout.root, "explorer")?.hidden).not.toBe(true);
   });
 
   it("opens subagents and provider subagents in the sheet but keeps root agents as tabs", () => {

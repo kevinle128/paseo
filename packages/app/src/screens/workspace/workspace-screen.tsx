@@ -308,12 +308,19 @@ function decodeSegment(value: string): string {
 function useSyncWorkspaceActiveBrowser(input: {
   workspaceLayout: WorkspaceLayout | null;
   explorerSidebarPaneId: string | null;
+  /** Whether the screen shows the Side panel: focus mode and the compact overlay decide too. */
+  sidePanelVisible: boolean;
   serverId: string;
   workspaceId: string;
 }) {
   const focusedBrowserId = useMemo(
-    () => getFocusedBrowserId(input.workspaceLayout, input.explorerSidebarPaneId),
-    [input.workspaceLayout, input.explorerSidebarPaneId],
+    () =>
+      getFocusedBrowserId(
+        input.workspaceLayout,
+        input.explorerSidebarPaneId,
+        input.sidePanelVisible,
+      ),
+    [input.workspaceLayout, input.explorerSidebarPaneId, input.sidePanelVisible],
   );
 
   useEffect(() => {
@@ -1383,6 +1390,8 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
   useSyncWorkspaceActiveBrowser({
     workspaceLayout,
     explorerSidebarPaneId,
+    // The same visibility ExplorerFrame renders with.
+    sidePanelVisible: isExplorerSidebarShowing && !desktopFocusModeEnabled,
     serverId: normalizedServerId,
     workspaceId: normalizedWorkspaceId,
   });

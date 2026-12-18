@@ -1010,9 +1010,18 @@ function promoteSheetToTab(
     ? revealTargetInLayout(input)
     : createTabInLayout(input);
   if (!result) return null;
+  // A sheet the user had open is an interactive open: widening shows the Side panel it lands in.
+  const openedLayout = applySidePanelVisibilityToOpen({
+    isCompact: state.layoutMode === "compact",
+    intent: "reveal",
+    tabId: result.tabId,
+    openedLayout: result.layout,
+    previousLayout: placement.layout,
+    explorerSidebarPaneId: placement.explorerSidebarPaneId,
+  });
   const nextLayout = attachParentTab({
     layout: keepWorkspaceFocusOutOfExplorerSidebar(
-      result.layout,
+      openedLayout,
       placement.explorerSidebarPaneId,
       placement.layout.focusedPaneId,
     ),

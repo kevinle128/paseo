@@ -1504,19 +1504,31 @@ export function migrateTabsToPanelHosts(input: {
   if (focusedPaneId !== null && !findPaneById(root, focusedPaneId)) {
     focusedPaneId = mainPanes()[0]?.id ?? null;
   }
+  // A saved layout can hold a second tab for the same terminal in the Side panel; keep that one alive.
+  const survivingTerminalIds = new Set(
+    collectAllTabs(root).flatMap((tab) =>
+      tab.target.kind === "terminal" ? [tab.target.terminalId] : [],
+    ),
+  );
   return {
     layout: withNormalizedParentTabMap({
       root,
       focusedPaneId,
       parentTabIdByTabId: input.layout.parentTabIdByTabId,
     }),
-    removedTerminalIds,
+    removedTerminalIds: [...new Set(removedTerminalIds)].filter(
+      (terminalId) => !survivingTerminalIds.has(terminalId),
+    ),
   };
 }
 
-function browserIdOfFocusedTab(layout: WorkspaceLayout, paneId: string | null | undefined) {
+function browserIdOfFocusedTab(
+  layout: WorkspaceLayout,
+  paneId: string | null | undefined,
+  visible?: boolean,
+) {
   const pane = findPaneById(layout.root, paneId);
-  if (!pane?.focusedTabId || pane.hidden === true) {
+  if (!pane?.focusedTabId || !(visible ?? pane.hidden !== true)) {
     return null;
   }
   const tab = collectAllTabs(layout.root).find((entry) => entry.tabId === pane.focusedTabId);
@@ -1525,19 +1537,23 @@ function browserIdOfFocusedTab(layout: WorkspaceLayout, paneId: string | null | 
 
 /**
  * The browser the user is looking at: the focused Main pane's, else the visible Side panel's,
- * because the Side panel never holds workspace focus.
+ * because the Side panel never holds workspace focus. Pass `sidePanelVisible` when the screen
+ * shows or hides the Side panel on its own (focus mode, the compact overlay); without it the
+ * pane's saved hidden flag decides.
  */
 export function getFocusedBrowserId(
   layout: WorkspaceLayout | null | undefined,
   explorerSidebarPaneId?: string | null,
+  sidePanelVisible?: boolean,
 ): string | null {
   if (!layout) {
     return null;
   }
-  return (
-    browserIdOfFocusedTab(layout, layout.focusedPaneId) ??
-    browserIdOfFocusedTab(layout, explorerSidebarPaneId)
-  );
+  const mainBrowserId =
+    layout.focusedPaneId === explorerSidebarPaneId
+      ? null
+      : browserIdOfFocusedTab(layout, layout.focusedPaneId);
+  return mainBrowserId ?? browserIdOfFocusedTab(layout, explorerSidebarPaneId, sidePanelVisible);
 }
 
 export function createDefaultLayout(): WorkspaceLayout {

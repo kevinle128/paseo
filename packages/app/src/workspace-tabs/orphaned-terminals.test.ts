@@ -31,7 +31,7 @@ describe("orphaned terminals", () => {
   it("keeps a terminal queued when the request fails so the next connect retries it", async () => {
     queueOrphanedTerminals("host-d:ws1", ["flaky"]);
     const killTerminal = vi
-      .fn<(id: string) => Promise<unknown>>()
+      .fn<(id: string) => Promise<{ success: boolean }>>()
       .mockRejectedValueOnce(new Error("Request timed out"))
       .mockResolvedValue({ success: true });
 
@@ -44,10 +44,10 @@ describe("orphaned terminals", () => {
 
   it("does not send a second kill for a terminal that is still being killed", async () => {
     queueOrphanedTerminals("host-e:ws1", ["slow"]);
-    let finish: (value: unknown) => void = () => undefined;
+    let finish: (value: { success: boolean }) => void = () => undefined;
     const killTerminal = vi.fn(
       () =>
-        new Promise((resolve) => {
+        new Promise<{ success: boolean }>((resolve) => {
           finish = resolve;
         }),
     );
@@ -58,5 +58,19 @@ describe("orphaned terminals", () => {
     await first;
 
     expect(killTerminal).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a terminal queued when the daemon answers that the kill failed", async () => {
+    queueOrphanedTerminals("host-f:ws1", ["stubborn"]);
+    const killTerminal = vi
+      .fn<(id: string) => Promise<{ success: boolean }>>()
+      .mockResolvedValueOnce({ success: false })
+      .mockResolvedValue({ success: true });
+
+    await killOrphanedTerminals("host-f", { killTerminal });
+    await killOrphanedTerminals("host-f", { killTerminal });
+    await killOrphanedTerminals("host-f", { killTerminal });
+
+    expect(killTerminal).toHaveBeenCalledTimes(2);
   });
 });

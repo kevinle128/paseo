@@ -37,19 +37,20 @@ function isTerminalGone(error: unknown): boolean {
 }
 
 /**
- * Kills each queued terminal of the host. An answer from the daemon, including "not found",
- * settles the id. A failed request leaves it queued, so the next connect tries again.
+ * Kills each queued terminal of the host. A successful answer, or "not found", settles the id.
+ * A failed request or an answer with `success: false` leaves it queued, so the next connect
+ * tries again. The daemon answers `success: true` for a terminal it no longer has.
  */
 export async function killOrphanedTerminals(
   serverId: string,
-  client: { killTerminal(terminalId: string): Promise<unknown> },
+  client: { killTerminal(terminalId: string): Promise<{ success: boolean }> },
 ): Promise<void> {
   await Promise.all(
     queuedTerminalIds(serverId).map(async (terminalId) => {
       killsInFlight.add(terminalId);
       try {
-        await client.killTerminal(terminalId);
-        forgetTerminal(serverId, terminalId);
+        const { success } = await client.killTerminal(terminalId);
+        if (success) forgetTerminal(serverId, terminalId);
       } catch (error) {
         if (isTerminalGone(error)) forgetTerminal(serverId, terminalId);
       } finally {

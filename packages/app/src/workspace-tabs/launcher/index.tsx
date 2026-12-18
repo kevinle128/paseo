@@ -212,7 +212,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
     const groups: WorkspaceTabLaunchGroup[] = [
       { id: "tabs", label: null, items: [...tabItems, ...pluginItems] },
     ];
-    if (profiles.length > 0) {
+    if (profiles.length > 0 && panelSupportsHost("terminal", host)) {
       groups.push({
         id: "terminal-profiles",
         label: t("workspace.tabs.actions.terminalProfilesMenu"),

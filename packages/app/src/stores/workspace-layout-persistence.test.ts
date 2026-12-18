@@ -499,6 +499,40 @@ it("moves each tab to its own panel on load and queues removed terminals once", 
   expect(killTerminal).toHaveBeenCalledTimes(1);
 });
 
+it("keeps a terminal alive when the Side panel still holds a tab for it", async () => {
+  const storage = savedLayoutStorage({
+    root: {
+      kind: "group",
+      group: {
+        id: "split",
+        direction: "horizontal",
+        sizes: [0.78, 0.22],
+        children: [
+          savedPane("main", [
+            { tabId: "agent_a", target: { kind: "agent", agentId: "a" } },
+            { tabId: "terminal_shared_main", target: { kind: "terminal", terminalId: "shared" } },
+          ]),
+          savedPane("explorer", [
+            { tabId: "terminal_shared", target: { kind: "terminal", terminalId: "shared" } },
+          ]),
+        ],
+      },
+    },
+    focusedPaneId: "main",
+  });
+
+  const store = createWorkspaceLayoutStore(undefined, storage);
+  await store.persist.rehydrate();
+  const layout = store.getState().layoutByWorkspace["host-a:workspace"];
+  expect(collectAllTabs(layout.root).filter((tab) => tab.target.kind === "terminal")).toHaveLength(
+    1,
+  );
+
+  const killTerminal = vi.fn().mockResolvedValue({ success: true });
+  await killOrphanedTerminals("host-a", { killTerminal });
+  expect(killTerminal).not.toHaveBeenCalled();
+});
+
 it("running the panel migration on its own output changes nothing", async () => {
   const storage = savedLayoutStorage({
     root: {

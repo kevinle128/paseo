@@ -5,6 +5,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setPanelInstanceAttributes } from "@/panels/panel-instance-attributes";
 import { buildTerminalsQueryKey } from "@/screens/workspace/terminals/state";
+import { selectIsCompactFileExplorerOpen, usePanelStore } from "@/stores/panel-store";
 import { useSessionStore, type Agent } from "@/stores/session-store";
 import {
   collectAllPanes,
@@ -191,6 +192,34 @@ describe("closing a tab with no guard", () => {
 
     expect(openTabIds()).toContain(tabId);
     expect(dialog.prompts).toEqual([]);
+  });
+});
+
+describe("closing the last Side panel tab on a phone", () => {
+  it("dismisses the Side panel overlay and returns to the agent", async () => {
+    const { closeTab } = setup();
+    open({ kind: "agent", agentId: "agent-1" });
+    const fileTabId = open({ kind: "file", path: "src/a.ts" });
+    useWorkspaceLayoutStore.getState().setLayoutMode("compact");
+    usePanelStore.getState().showMobileFileExplorer();
+    expect(selectIsCompactFileExplorerOpen(usePanelStore.getState())).toBe(true);
+
+    await expect(closeTab(WORKSPACE_KEY, fileTabId)).resolves.toBe(true);
+
+    expect(usePanelStore.getState().mobilePanel.target).toBe("agent");
+  });
+
+  it("keeps the overlay open while the Side panel still has a tab", async () => {
+    const { closeTab } = setup();
+    open({ kind: "agent", agentId: "agent-1" });
+    const fileTabId = open({ kind: "file", path: "src/a.ts" });
+    open({ kind: "file", path: "src/b.ts" });
+    useWorkspaceLayoutStore.getState().setLayoutMode("compact");
+    usePanelStore.getState().showMobileFileExplorer();
+
+    await expect(closeTab(WORKSPACE_KEY, fileTabId)).resolves.toBe(true);
+
+    expect(usePanelStore.getState().mobilePanel.target).toBe("file-explorer");
   });
 });
 
