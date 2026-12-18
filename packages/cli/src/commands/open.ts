@@ -37,23 +37,30 @@ function findDesktopApp(): string | null {
   }
 
   if (process.platform === "win32") {
-    if (
-      process.env.ELECTRON_RUN_AS_NODE === "1" &&
-      path.basename(process.execPath) === "Paseo.exe"
-    ) {
-      return process.execPath;
-    }
-    const local = process.env.LOCALAPPDATA;
-    const roots = [local && path.join(local, "Programs"), process.env.ProgramFiles];
-    for (const name of ["Paseo MF", "Paseo"]) {
-      for (const root of roots) {
-        if (!root) continue;
-        const candidate = path.join(root, name, "Paseo.exe");
-        if (existsSync(candidate)) return candidate;
-      }
-    }
+    return findWindowsDesktopApp(process.env, process.execPath, existsSync);
   }
 
+  return null;
+}
+
+// A CLI bundled in a desktop install opens its own app; otherwise the fork wins over upstream.
+export function findWindowsDesktopApp(
+  env: NodeJS.ProcessEnv,
+  execPath: string,
+  exists: (candidate: string) => boolean,
+): string | null {
+  if (env.ELECTRON_RUN_AS_NODE === "1" && path.win32.basename(execPath) === "Paseo.exe") {
+    return execPath;
+  }
+  const local = env.LOCALAPPDATA;
+  const roots = [local && path.win32.join(local, "Programs"), env.ProgramFiles];
+  for (const name of ["Paseo MF", "Paseo"]) {
+    for (const root of roots) {
+      if (!root) continue;
+      const candidate = path.win32.join(root, name, "Paseo.exe");
+      if (exists(candidate)) return candidate;
+    }
+  }
   return null;
 }
 
