@@ -15,6 +15,7 @@ import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { diffEntryHeaders } from "./diff-snapshot";
 import { useCheckoutDiffQuery } from "@/git/use-diff-query";
+import { useExpandedDiffFiles } from "@/git/use-expanded-diff-files";
 import { useCheckoutStatusQuery } from "@/git/use-status-query";
 import { useWorkingDiffComparison } from "@/git/working-diff-comparison";
 import {
@@ -147,9 +148,18 @@ export function useWorkingDiff({
     [compareRef, cwd, diffMode, ignoreWhitespace, serverId, workspaceId],
   );
   const reviewActions = useInlineReviewController({ reviewDraftKey, presentation });
+  // The document renders expanded context, so review targets on revealed lines must resolve too.
+  const { files: documentFiles, onExpandUnmodified } = useExpandedDiffFiles({
+    serverId,
+    cwd,
+    mode: diffMode,
+    baseRef: compareRef,
+    files,
+    enabled: diffScopesSupported,
+  });
   const reviewAttachment = useReviewAttachmentSnapshot({
     key: reviewDraftKey,
-    diffFiles: files,
+    diffFiles: documentFiles,
     cwd,
     mode: diffMode,
     baseRef: compareRef,
@@ -170,6 +180,7 @@ export function useWorkingDiff({
     statusErrorMessage,
     scope,
     baseRef,
+    checkoutBaseRef,
     defaultBaseRef: defaultBaseRef ?? checkoutBaseRef,
     currentBranchName,
     diffMode,
@@ -185,6 +196,8 @@ export function useWorkingDiff({
     selectBranch,
     selectBase,
     files,
+    documentFiles,
+    onExpandUnmodified,
     treeFiles,
     diffPayloadError,
     diffTooLarge,

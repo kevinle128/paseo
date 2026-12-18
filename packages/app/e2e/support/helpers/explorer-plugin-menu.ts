@@ -8,7 +8,7 @@ import { connectNewWorkspaceDaemonClient } from "./new-workspace";
 import { approveClientPluginsInUi } from "./plugin-execution-approval";
 import { pluginRequirements } from "./plugin-fixture";
 import { seedWorkspace } from "./seed-client";
-import { launchFromSidePanel, openSidePanelNewTab } from "./workspace-tabs";
+import { openSidePanelNewTab } from "./workspace-tabs";
 
 type ExplorerPanelWorkspace = Awaited<ReturnType<typeof seedWorkspace>>;
 
@@ -36,13 +36,13 @@ export default function contribute(client) {
 
 /** Opens the Side panel's New tab launcher and returns it. */
 async function openExplorerMenu(page: Page) {
-  await openSidePanelNewTab(page);
-  return page.getByTestId("workspace-new-tab-panel").filter({ visible: true });
+  return openSidePanelNewTab(page);
 }
 
 async function launchExplorerView(page: Page, name: string | RegExp) {
-  await launchFromSidePanel(page, name);
-  await expect(page.getByTestId("workspace-new-tab-panel").filter({ visible: true })).toBeHidden();
+  const launcher = await openSidePanelNewTab(page);
+  await launcher.getByRole("button", { name, exact: typeof name === "string" }).click();
+  await expect(launcher).toBeHidden();
 }
 
 export async function withExplorerPanelPlugins(

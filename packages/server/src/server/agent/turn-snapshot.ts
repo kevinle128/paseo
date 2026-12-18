@@ -108,7 +108,8 @@ export async function removeTurnSnapshots(cwd: string, agentId: string): Promise
  */
 export async function sweepTurnSnapshots(input: {
   cwds: Iterable<string>;
-  isArchived: (agentId: string) => boolean;
+  /** Asked right before removal, so an agent resumed while the sweep runs keeps its refs. */
+  isArchived: (agentId: string) => boolean | Promise<boolean>;
   logger: Logger;
 }): Promise<void> {
   for (const cwd of new Set(input.cwds)) {
@@ -118,12 +119,14 @@ export async function sweepTurnSnapshots(input: {
         acceptExitCodes: [0, 128],
       });
       if (listed.exitCode !== 0) continue;
-      const orphans = new Set<string>();
+      const agentIds = new Set<string>();
       for (const name of listed.stdout.split("\n")) {
         const agentId = name.slice(TURN_REFS.length + 1).split("/")[0];
-        if (agentId && input.isArchived(agentId)) orphans.add(agentId);
+        if (agentId) agentIds.add(agentId);
       }
-      for (const agentId of orphans) await removeTurnSnapshots(cwd, agentId);
+      for (const agentId of agentIds) {
+        if (await input.isArchived(agentId)) await removeTurnSnapshots(cwd, agentId);
+      }
     } catch (err) {
       input.logger.warn({ err, cwd }, "Could not sweep turn snapshots");
     }

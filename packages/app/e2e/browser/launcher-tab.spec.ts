@@ -35,6 +35,17 @@ async function tabTestIds(tabs: Locator): Promise<(string | null)[]> {
   );
 }
 
+async function expectNewTabsReplaced(
+  tabs: Locator,
+  previousIds: (string | null)[],
+  count: number,
+): Promise<(string | null)[]> {
+  const isReplaced = (ids: (string | null)[]) =>
+    ids.length === count && previousIds.some((id) => !ids.includes(id));
+  await expect.poll(async () => isReplaced(await tabTestIds(tabs))).toBe(true);
+  return tabTestIds(tabs);
+}
+
 function tabIdentityKey(snapshot: Array<{ id: string }>): string {
   return JSON.stringify(snapshot.map(({ id }) => id));
 }
@@ -130,13 +141,16 @@ test.describe("Tab creation", () => {
       await expect(newTabs).toHaveCount(openedCount);
     });
     await test.step("two shortcuts never stack New tabs", async () => {
+      // Each shortcut opens a new placeholder and the one it replaces closes.
+      const expectReplaced = (previousIds: (string | null)[]) =>
+        expectNewTabsReplaced(newTabs, previousIds, openedCount);
       const firstIds = await tabTestIds(newTabs);
-      await pressNewTabShortcut(page);
-      await pressNewTabShortcut(page);
-      await expect(newTabs).toHaveCount(openedCount);
-      const ids = await tabTestIds(newTabs);
-      expect(new Set(ids).size).toBe(ids.length);
       expect(firstIds).toHaveLength(openedCount);
+      await pressNewTabShortcut(page);
+      const secondIds = await expectReplaced(firstIds);
+      await pressNewTabShortcut(page);
+      const ids = await expectReplaced(secondIds);
+      expect(new Set(ids).size).toBe(ids.length);
       expect(await countTabsOfKind(page, "draft")).toBe(draftCount);
       await expect(
         page.getByTestId("workspace-new-tab-panel").filter({ visible: true }),

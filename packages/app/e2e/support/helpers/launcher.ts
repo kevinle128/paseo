@@ -102,8 +102,8 @@ export async function clickNewTerminal(page: Page): Promise<void> {
 
 /** Open the Side panel's New tab launcher and return its Terminal card, for callers that time the click. */
 export async function openNewTerminalMenuItem(page: Page): Promise<Locator> {
-  await openSidePanelNewTab(page);
-  const item = page.getByTestId("workspace-new-tab-terminal").filter({ visible: true }).first();
+  const launcher = await openSidePanelNewTab(page);
+  const item = launcher.getByTestId("workspace-new-tab-terminal").filter({ visible: true }).first();
   await expect(item).toBeVisible({ timeout: 10_000 });
   return item;
 }

@@ -1,11 +1,14 @@
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { DiffEndpoint } from "@getpaseo/protocol/messages";
 import { readGitFileContentAtRef } from "../../utils/git-file-contents.js";
+import { isPathInsideRoot } from "../../utils/path.js";
 import { runGitCommand } from "../../utils/run-git-command.js";
 import { DiffReadError, worktreeRoot } from "./git.js";
 
 export const MAX_FILE_LINES_PER_READ = 2000;
+// Matches the ceiling the Git-backed reader applies to `git show` output.
+export const MAX_WORKTREE_FILE_BYTES = 20 * 1024 * 1024;
 
 export interface FileLinesInput {
   cwd: string;
@@ -29,10 +32,17 @@ async function readEndpointContent(input: FileLinesInput): Promise<string | null
       throw new DiffReadError("REF_NOT_FOUND", `Revision not found: ${endpoint.rev}`);
     return readGitFileContentAtRef(cwd, resolved.stdout.trim(), path);
   }
-  const absolutePath = join(await worktreeRoot(cwd), path);
+  const root = await worktreeRoot(cwd);
+  const absolutePath = join(root, path);
   try {
     // A symlink target can sit outside the checkout; its diff body is the link text anyway.
-    if (!(await lstat(absolutePath)).isFile()) return null;
+    const stats = await lstat(absolutePath);
+    if (!stats.isFile()) return null;
+    // A symlinked parent directory can also lead outside the checkout.
+    const [realRoot, realFile] = await Promise.all([realpath(root), realpath(absolutePath)]);
+    if (!isPathInsideRoot(realRoot, realFile)) return null;
+    if (stats.size > MAX_WORKTREE_FILE_BYTES)
+      throw new DiffReadError("INVALID_COMPARE", `File too large: ${path}`);
     return await readFile(absolutePath, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;

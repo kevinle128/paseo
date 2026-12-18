@@ -761,8 +761,16 @@ test("legacy diff hosts keep the Branch and Uncommitted scopes", async ({ page }
   await openWorkspaceChangesSurface(page, workspace);
   await expect(changesTree(page).getByText("committed", { exact: true })).toBeVisible();
   await expect(changesTree(page).getByText("uncommitted", { exact: true })).toBeVisible();
+  await changesTree(page).getByTestId("changes-diff-status-trigger").click();
+  for (const id of ["last-turn", "unstaged", "staged", "committed"]) {
+    await expect(page.getByTestId(`changes-diff-mode-${id}`)).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  }
+  await page.keyboard.press("Escape");
   await selectChangesComparison(page, "Branch");
-  await expectWorkingComparisonFiles(page, "committed");
+  await expectWorkingComparisonFiles(page, "branch");
   await selectChangesComparison(page, "Uncommitted");
   await expectWorkingComparisonFiles(page, "uncommitted");
 });
@@ -778,7 +786,10 @@ async function useLegacyDiffHost(page: Page): Promise<void> {
         envelope?.message?.payload?.status === "server_info" &&
         envelope.message.payload.features
       ) {
+        // A legacy host predates the subscription stream and every scope beyond Branch and Uncommitted.
         delete envelope.message.payload.features.diffSubscription;
+        delete envelope.message.payload.features.diffScopes;
+        delete envelope.message.payload.features.diffLastTurn;
         browserSocket.send(JSON.stringify(envelope));
         return;
       }
@@ -794,7 +805,7 @@ test("Changes comparison controls the working diff and tree selection focuses it
   await openWorkspaceChangesSurface(page, workspace);
 
   await selectChangesComparison(page, "Branch");
-  await expectWorkingComparisonFiles(page, "committed");
+  await expectWorkingComparisonFiles(page, "branch");
   await selectChangedFileAndExpectFocused(page, "committed/50-target.ts");
 
   await selectChangesComparison(page, "Uncommitted");
@@ -2773,18 +2784,23 @@ async function selectChangesComparison(
   await expect(tree.getByTestId("changes-diff-status-trigger")).toContainText(comparison);
 }
 
+/** Branch compares the base with the working tree, so it shows committed and pending files. */
 async function expectWorkingComparisonFiles(
   page: Page,
-  comparison: "committed" | "uncommitted",
+  comparison: "branch" | "uncommitted",
 ): Promise<void> {
   const tree = changesTree(page);
   const panel = page.getByTestId("working-diff-panel").filter({ visible: true });
-  const paths = ["00-before.ts", "50-target.ts", "99-after.ts"];
+  const fileNames = ["00-before.ts", "50-target.ts", "99-after.ts"];
+  const directories = comparison === "branch" ? ["committed", "uncommitted"] : ["uncommitted"];
   await expect(tree.locator('[data-testid^="diff-tree-file-"][data-testid$="-name"]')).toHaveText(
-    paths,
+    directories.flatMap(() => fileNames),
   );
-  for (const fileName of paths) {
-    await expect(diffHeaderForPath(panel, `${comparison}/${fileName}`)).toBeAttached();
+  for (const directory of directories) {
+    await expect(tree.getByText(directory, { exact: true })).toBeVisible();
+    for (const fileName of fileNames) {
+      await expect(diffHeaderForPath(panel, `${directory}/${fileName}`)).toBeAttached();
+    }
   }
 }
 

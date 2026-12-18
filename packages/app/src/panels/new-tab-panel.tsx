@@ -148,11 +148,20 @@ function LauncherSearch({
   const client = useSessionStore((state) => state.sessions[serverId]?.client ?? null);
   const cwd = useWorkspaceDirectory(serverId, workspaceId);
   const queryRef = useRef("");
+  // Each search, and unmounting the launcher, supersedes any lookup still in flight.
+  const searchGenerationRef = useRef(0);
+  useEffect(() => {
+    const generation = searchGenerationRef;
+    return () => {
+      generation.current += 1;
+    };
+  }, []);
   const handleChangeText = useCallback((text: string) => {
     queryRef.current = text;
   }, []);
 
   const submit = useCallback(async () => {
+    const generation = ++searchGenerationRef.current;
     const intent = classifyLauncherSearch(queryRef.current, {
       browserAvailable: launcher.showBrowser,
     });
@@ -169,6 +178,7 @@ function LauncherSearch({
             query: intent.query,
           })
         : null;
+    if (generation !== searchGenerationRef.current) return;
     if (path) {
       retargetCurrentTab(createWorkspaceFileTabTarget({ path }));
       return;
@@ -271,6 +281,10 @@ const NewTabPanel = memo(function NewTabPanel(): ReactElement {
       }
     }
     function handleKeyDown(event: KeyboardEvent) {
+      // The search box owns its own keys: arrows move the caret, and its ArrowDown handler
+      // moves to the cards.
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest("input, textarea, [contenteditable='true']")) return;
       const availableCards = cards();
       const currentIndex = availableCards.findIndex((card) => card === document.activeElement);
       let direction = 0;

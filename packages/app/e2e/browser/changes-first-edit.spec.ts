@@ -40,14 +40,11 @@ async function expectReadmeDiff(page: Page, additions: number) {
   ).toHaveAccessibleName(`README.md, +${additions}, -0`, { timeout: 30_000 });
 }
 
+// The Changes card opens the changes tree; the full diff opens from the tree's Open tab action.
 async function openDiffFromNewTabMenu(page: Page) {
   await launchFromSidePanel(page, /^Changes/);
-  await expect(
-    page
-      .getByTestId("working-diff-panel")
-      .filter({ visible: true })
-      .getByText("No changes to display", { exact: true }),
-  ).toBeVisible();
+  await expectEmptyChanges(page);
+  await openEmptyDiff(page);
 }
 
 async function refreshDiff(page: Page) {

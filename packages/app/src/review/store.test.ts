@@ -312,6 +312,23 @@ describe("buildReviewAttachmentSnapshot", () => {
       },
     });
   });
+
+  it.each(["lastTurn", "lastTurnLive"] as const)(
+    "does not expose the agent id as the %s Git base",
+    (mode) => {
+      const snapshot = buildReviewAttachmentSnapshot({
+        reviewDraftKey: "review:key",
+        cwd: "/repo",
+        mode,
+        baseRef: "agent-1",
+        comments: [makeComment()],
+        diffFiles: [makeFile()],
+      });
+
+      expect(snapshot?.attachment.mode).toBe("uncommitted");
+      expect(snapshot?.attachment.baseRef).toBeNull();
+    },
+  );
 });
 
 describe("successful feedback cleanup", () => {

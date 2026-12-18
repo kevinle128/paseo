@@ -16,6 +16,22 @@ export type WorkingDiffComparison =
   | "lastTurn"
   | "lastTurnLive";
 
+const WORKING_DIFF_COMPARISONS: ReadonlySet<string> = new Set<WorkingDiffComparison>([
+  "uncommitted",
+  "base",
+  "all",
+  "staged",
+  "unstaged",
+  "commit",
+  "rootCommit",
+  "lastTurn",
+  "lastTurnLive",
+]);
+
+export function isWorkingDiffComparison(value: unknown): value is WorkingDiffComparison {
+  return typeof value === "string" && WORKING_DIFF_COMPARISONS.has(value);
+}
+
 /** What the user picks in the Changes scope menu. Each scope resolves to one daemon compare. */
 export type WorkingDiffScope =
   | "lastTurn"

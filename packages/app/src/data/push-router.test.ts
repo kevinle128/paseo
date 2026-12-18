@@ -62,6 +62,7 @@ function createFakeClient(config: { rejectCheckoutDiffSubscribe?: boolean } = {}
     subscriptionId: string;
   }>;
   unsubscribeCheckoutDiffCalls: string[];
+  observeDiffInputs: Array<Parameters<RouterClient["observeDiff"]>[0]>;
   subscribeTerminalCalls: Array<{ cwd?: string; workspaceId?: string }>;
   unsubscribeTerminalCalls: Array<{ cwd?: string; workspaceId?: string }>;
 } {
@@ -78,6 +79,7 @@ function createFakeClient(config: { rejectCheckoutDiffSubscribe?: boolean } = {}
     subscriptionId: string;
   }> = [];
   const unsubscribeCheckoutDiffCalls: string[] = [];
+  const observeDiffInputs: Array<Parameters<RouterClient["observeDiff"]>[0]> = [];
   const subscribeTerminalCalls: Array<{ cwd?: string; workspaceId?: string }> = [];
   const unsubscribeTerminalCalls: Array<{ cwd?: string; workspaceId?: string }> = [];
 
@@ -152,6 +154,7 @@ function createFakeClient(config: { rejectCheckoutDiffSubscribe?: boolean } = {}
           () => {},
         ),
       observeDiff(input) {
+        observeDiffInputs.push(input);
         const cwd = input.cwd;
         let mode: "uncommitted" | "base" | "all" = "uncommitted";
         if (input.head.kind === "rev") mode = "base";
@@ -235,6 +238,7 @@ function createFakeClient(config: { rejectCheckoutDiffSubscribe?: boolean } = {}
     emit,
     subscribeCheckoutDiffCalls,
     unsubscribeCheckoutDiffCalls,
+    observeDiffInputs,
     subscribeTerminalCalls,
     unsubscribeTerminalCalls,
   };
@@ -714,6 +718,54 @@ describe("server data push router", () => {
     expect(fake.unsubscribeCheckoutDiffCalls).toEqual([serverSubscriptionId]);
 
     unmount();
+  });
+
+  it.each([
+    ["staged", undefined, { kind: "rev", rev: "HEAD" }, { kind: "index" }],
+    ["unstaged", undefined, { kind: "index" }, { kind: "worktree" }],
+    ["commit", "abc123", { kind: "rev", rev: "abc123^1" }, { kind: "rev", rev: "abc123" }],
+    ["rootCommit", "abc123", { kind: "empty" }, { kind: "rev", rev: "abc123" }],
+    [
+      "lastTurn",
+      "agent-1",
+      { kind: "rev", rev: "refs/paseo/turns/agent-1/start" },
+      { kind: "rev", rev: "refs/paseo/turns/agent-1/end" },
+    ],
+    [
+      "lastTurnLive",
+      "agent-1",
+      { kind: "rev", rev: "refs/paseo/turns/agent-1/start" },
+      { kind: "worktree" },
+    ],
+  ] as const)("subscribes %s diff scopes", (mode, baseRef, base, head) => {
+    const queryClient = new QueryClient();
+    const fake = createFakeClient();
+    const serverId = "server-1";
+    const cwd = "/repo";
+    const queryKey = checkoutDiffQueryKey(serverId, cwd, mode, baseRef, false);
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: skipToken,
+      enabled: true,
+      gcTime: Infinity,
+      staleTime: Infinity,
+      meta: checkoutDiffPushRoute({
+        enabled: true,
+        serverId,
+        subscriptionId: `checkoutDiff:${JSON.stringify(queryKey)}`,
+        cwd,
+        compare: { mode, ...(baseRef ? { baseRef } : {}), ignoreWhitespace: false },
+      }),
+    });
+    const unsubscribeObserver = observer.subscribe(() => undefined);
+    const unmount = mountServerDataPushRouter({ client: fake.client, queryClient, serverId });
+
+    expect(fake.observeDiffInputs).toEqual([
+      { cwd, base, head, mergeBase: false, ignoreWhitespace: false },
+    ]);
+
+    unmount();
+    unsubscribeObserver();
   });
 
   it("routes diff updates for Windows paths even when fallback query-key matching is used", () => {

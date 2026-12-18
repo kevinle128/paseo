@@ -15,6 +15,7 @@ import {
 import { shareCheckoutDiff } from "@/git/diff-sharing";
 import { orderCheckoutDiffFiles } from "@/git/diff-order";
 import {
+  isWorkingDiffComparison,
   resolveWorkingDiffEndpoints,
   type WorkingDiffComparison,
 } from "@/git/working-diff-comparison/state";
@@ -674,7 +675,7 @@ function readCheckoutDiffCompare(value: unknown): CheckoutDiffCompare | null {
   const mode = value.mode;
   const baseRef = value.baseRef;
   const ignoreWhitespace = value.ignoreWhitespace;
-  if (mode !== "uncommitted" && mode !== "base" && mode !== "all") {
+  if (!isWorkingDiffComparison(mode)) {
     return null;
   }
   if (baseRef !== undefined && typeof baseRef !== "string") {

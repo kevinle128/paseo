@@ -2370,10 +2370,12 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
         return;
       }
       if (invocation.actionId === "paseo/side-panel.terminal.toggle") {
+        // Focus mode hides the Side panel, so the terminal the shortcut opens would stay hidden.
+        if (desktopFocusModeEnabled) toggleFocusMode();
         toggleSidePanelTerminal({
           isCompact: isMobile,
           workspaceKey: persistenceKey,
-          terminalFocused: isTerminalSurfaceFocused(),
+          terminalFocused: !desktopFocusModeEnabled && isTerminalSurfaceFocused(),
           createTerminal: (paneId) => handleCreateTerminal({ paneId }),
         });
         return;
@@ -2397,11 +2399,13 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       return;
     },
     [
+      desktopFocusModeEnabled,
       handleCreateTerminal,
       handleToggleExplorerSidebar,
       handleToggleExplorerSidebarWithoutMenu,
       isMobile,
       persistenceKey,
+      toggleFocusMode,
     ],
   );
 

@@ -1637,10 +1637,10 @@ async function assemblePaseoDaemon({
     `Agent registry loaded (${persistedRecords.length} record${persistedRecords.length === 1 ? "" : "s"}); agents will initialize on demand`,
   );
   // Refs of agents archived while the daemon was down. Other ids may belong to another daemon.
+  // The archive state is read when each agent is reached, so an agent resumed meanwhile keeps its refs.
   void sweepTurnSnapshots({
     cwds: persistedRecords.map((record) => record.cwd),
-    isArchived: (agentId) =>
-      persistedRecords.some((record) => record.id === agentId && Boolean(record.archivedAt)),
+    isArchived: async (agentId) => Boolean((await agentStorage.get(agentId))?.archivedAt),
     logger,
   });
   logger.info(

@@ -2376,6 +2376,46 @@ describe("workspace-layout-store actions", () => {
     expect(findPaneContainingTab(layout.root, tabId!)?.id).toBe("main");
   });
 
+  it("keeps a hidden Side panel hidden when a compact layout selects a tab quietly", () => {
+    const workspaceKey = createWorkspaceKey();
+    const layoutStore = createWorkspaceLayoutStore(workspaceLayoutIds);
+    const store = layoutStore.getState();
+    store.openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-1" },
+      intent: "reveal",
+    });
+    const paneId = store.showExplorerSidebar(workspaceKey) as string;
+    const firstTabId = store.openTab({
+      workspaceKey,
+      target: { kind: "file", path: "src/a.ts" },
+      intent: "reveal",
+      placement: { mode: "prefer", paneId },
+    })!;
+    const secondTabId = store.openTab({
+      workspaceKey,
+      target: { kind: "file", path: "src/b.ts" },
+      intent: "background",
+      placement: { mode: "prefer", paneId },
+    })!;
+    store.hideExplorerSidebar(workspaceKey);
+    store.setLayoutMode("compact");
+
+    store.showSidePanelTabQuietly(workspaceKey, secondTabId);
+    const compactPane = findPaneById(
+      layoutStore.getState().layoutByWorkspace[workspaceKey].root,
+      paneId,
+    );
+    expect(compactPane?.focusedTabId).toBe(secondTabId);
+    expect(compactPane?.hidden).toBe(true);
+    expect(compactPane?.tabIds).toContain(firstTabId);
+
+    store.setLayoutMode("split-panes");
+    expect(
+      findPaneById(layoutStore.getState().layoutByWorkspace[workspaceKey].root, paneId)?.hidden,
+    ).toBe(true);
+  });
+
   it("opens file content in Explorer when explicitly preferred there", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();

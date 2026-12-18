@@ -8,6 +8,46 @@ const HOST_WITH_OPTIONAL_PORT = /^((?:[a-z\d-]+\.)*[a-z\d-]+)(?::(\d+))?(?:[/?#]
 const HOST_PORT = /^(?:[a-z\d-]+\.)*[a-z\d-]+:\d+(?:[/?#]|$)/i;
 const IPV4_LABEL = /^\d{1,3}$/;
 const ALPHABETIC_TLD = /^[a-z]{2,}$/i;
+// Workspace assets and documents that are not source files. `zip` and `mov` are also TLDs, but a
+// name typed into a workspace launcher is far more likely a file.
+const ASSET_FILE_EXTENSIONS: ReadonlySet<string> = new Set([
+  "avif",
+  "bmp",
+  "docx",
+  "gif",
+  "gz",
+  "ico",
+  "ipynb",
+  "jpeg",
+  "jpg",
+  "log",
+  "mov",
+  "mp3",
+  "mp4",
+  "odt",
+  "otf",
+  "pdf",
+  "png",
+  "pptx",
+  "svg",
+  "tar",
+  "tgz",
+  "tsv",
+  "ttf",
+  "wasm",
+  "wav",
+  "webm",
+  "webp",
+  "woff",
+  "woff2",
+  "xlsx",
+  "zip",
+]);
+
+function isFileExtension(value: string): boolean {
+  const extension = value.toLowerCase();
+  return ASSISTANT_FILE_EXTENSIONS.has(extension) || ASSET_FILE_EXTENSIONS.has(extension);
+}
 
 function looksLikeUrl(value: string): boolean {
   if (SCHEME.test(value)) return true;
@@ -19,8 +59,8 @@ function looksLikeUrl(value: string): boolean {
   if (labels.length === 1) return port !== undefined;
   if (labels.every((label) => IPV4_LABEL.test(label))) return true;
   const topLevel = labels[labels.length - 1];
-  // A dotted name that ends in a source-file extension (README.md, index.ts) is a file.
-  return ALPHABETIC_TLD.test(topLevel) && !ASSISTANT_FILE_EXTENSIONS.has(topLevel.toLowerCase());
+  // A dotted name that ends in a file extension (README.md, index.ts, logo.svg) is a file.
+  return ALPHABETIC_TLD.test(topLevel) && !isFileExtension(topLevel);
 }
 
 /**

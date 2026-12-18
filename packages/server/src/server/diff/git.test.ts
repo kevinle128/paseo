@@ -1,9 +1,19 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, writeFile, rm, readFile, lstat, utimes } from "node:fs/promises";
+import {
+  mkdtemp,
+  mkdir as makeDirectory,
+  writeFile,
+  rm,
+  readFile,
+  lstat,
+  symlink as createSymlink,
+  truncate,
+  utimes,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, test } from "vitest";
-import { readDiffFileLines } from "./file-lines.js";
+import { MAX_WORKTREE_FILE_BYTES, readDiffFileLines } from "./file-lines.js";
 import { listComparison, type Comparison } from "./git.js";
 
 test("working tree comparisons preserve staged deletions whose file remains on disk", async () => {
@@ -933,6 +943,50 @@ test("file lines come from the endpoint's own revision, not the working file", a
         endLine: 2,
       }),
     ).rejects.toThrow("Invalid path");
+  } finally {
+    await cleanup();
+  }
+});
+
+test("worktree file lines refuse files reached through a symlinked parent directory", async () => {
+  const { cwd, git, cleanup } = await makeRepo("diff-file-lines-symlink-");
+  const outside = await mkdtemp(join(tmpdir(), "diff-file-lines-outside-"));
+  try {
+    await writeFile(join(cwd, "x.ts"), "one\n");
+    git("add", ".");
+    git("commit", "-m", "base");
+    await writeFile(join(outside, "secret.txt"), "secret\n");
+    await createSymlink(outside, join(cwd, "linked"));
+    await makeDirectory(join(cwd, "real"));
+    await writeFile(join(cwd, "real", "inside.txt"), "inside\n");
+
+    const read = (path: string) =>
+      readDiffFileLines({ cwd, endpoint: { kind: "worktree" }, path, startLine: 1, endLine: 1 });
+    expect(await read("linked/secret.txt")).toEqual([]);
+    expect(await read("real/inside.txt")).toEqual(["inside"]);
+  } finally {
+    await rm(outside, { recursive: true, force: true });
+    await cleanup();
+  }
+});
+
+test("worktree file lines refuse files over the size ceiling", async () => {
+  const { cwd, git, cleanup } = await makeRepo("diff-file-lines-large-");
+  try {
+    await writeFile(join(cwd, "x.ts"), "one\n");
+    git("add", ".");
+    git("commit", "-m", "base");
+    await writeFile(join(cwd, "big.txt"), "");
+    await truncate(join(cwd, "big.txt"), MAX_WORKTREE_FILE_BYTES + 1);
+    await expect(
+      readDiffFileLines({
+        cwd,
+        endpoint: { kind: "worktree" },
+        path: "big.txt",
+        startLine: 1,
+        endLine: 1,
+      }),
+    ).rejects.toThrow("File too large");
   } finally {
     await cleanup();
   }

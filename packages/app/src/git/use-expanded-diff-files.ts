@@ -76,9 +76,13 @@ export function useExpandedDiffFiles({
   const displayedRef = useRef<ParsedDiffFile[]>(files);
   const sourceRef = useRef<ParsedDiffFile[]>(files);
   const pendingRef = useRef(new Set<string>());
+  const comparisonKeyRef = useRef(comparisonKey);
   useEffect(() => {
     sourceRef.current = files;
   }, [files]);
+  useEffect(() => {
+    comparisonKeyRef.current = comparisonKey;
+  }, [comparisonKey]);
 
   const displayed = useMemo(
     () =>
@@ -114,6 +118,11 @@ export function useExpandedDiffFiles({
             startLine,
             endLine: gap.end,
           });
+          // A response for a comparison or diff file the user has moved on from is stale.
+          const stillCurrent =
+            comparisonKeyRef.current === comparisonKey &&
+            sourceRef.current.find((file) => file.path === path) === source;
+          if (!stillCurrent) return;
           setExpanded((previous) =>
             mergeExpandedLines(previous, { key: comparisonKey, path, source, startLine, lines }),
           );

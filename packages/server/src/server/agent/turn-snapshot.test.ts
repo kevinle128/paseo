@@ -164,4 +164,22 @@ describe("turn snapshot refs", () => {
     expect(readRef(repo, turnSnapshotRef("active", "start"))).toBe(sha);
     expect(readRef(repo, turnSnapshotRef("unknown", "start"))).toBe(sha);
   });
+
+  test("a sweep reads the archive state when it reaches each agent", async () => {
+    const repo = tempRepo();
+    const sha = (await captureTurnSnapshot(repo)) as string;
+    await publishTurnStart(repo, "resumed", sha);
+    const archived = new Set(["resumed"]);
+    await sweepTurnSnapshots({
+      cwds: [repo],
+      isArchived: async (agentId) => {
+        // The agent is resumed after the sweep started.
+        archived.delete("resumed");
+        return archived.has(agentId);
+      },
+      logger: pino({ level: "silent" }),
+    });
+
+    expect(readRef(repo, turnSnapshotRef("resumed", "start"))).toBe(sha);
+  });
 });

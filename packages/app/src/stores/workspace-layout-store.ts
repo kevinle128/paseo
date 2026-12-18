@@ -1482,10 +1482,9 @@ export function createWorkspaceLayoutStore(
             const pane = layout && paneId ? findPaneById(layout.root, paneId) : null;
             if (!layout || !paneId || !pane?.tabIds.includes(tabId)) return state;
             const selected = selectTabInPaneInLayout({ layout, paneId, tabId }) ?? layout;
-            const next =
-              state.layoutMode === "compact"
-                ? selected
-                : (setPaneHiddenInLayout({ layout: selected, paneId, hidden: false }) ?? selected);
+            // Selecting a tab clears the pane's hidden flag; compact keeps the saved visibility.
+            const hidden = state.layoutMode === "compact" ? pane.hidden === true : false;
+            const next = setPaneHiddenInLayout({ layout: selected, paneId, hidden }) ?? selected;
             return next === layout ? state : withUpdatedWorkspaceLayout(state, workspaceKey, next);
           });
         },

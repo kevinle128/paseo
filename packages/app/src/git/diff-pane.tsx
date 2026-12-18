@@ -64,7 +64,6 @@ import { useGitActions } from "@/git/use-actions";
 import { WorkspaceBaseBranchPicker } from "@/git/workspace-base-branch-picker";
 import { CompareBranchPicker } from "@/git/compare-branch-picker";
 import { DiffScopeCommitsPage } from "@/git/diff-scope-commits-page";
-import { useExpandedDiffFiles } from "@/git/use-expanded-diff-files";
 import type {
   WorkingDiffComparison,
   WorkingDiffCommit,
@@ -618,6 +617,8 @@ interface ChangesHeaderProps {
 
 interface BuildChangesHeaderModelInput {
   baseRef: string | null;
+  /** The base the workspace is configured with, which the workspace base picker edits. */
+  workspaceBaseRef: string | null;
   hasRemote: boolean;
   isWorktree: boolean;
   branchName: string | null;
@@ -652,7 +653,7 @@ function buildChangesHeaderModel(input: BuildChangesHeaderModelInput): {
 } {
   return {
     repository: {
-      baseRef: input.baseRef,
+      baseRef: input.workspaceBaseRef,
       hasRemote: input.hasRemote,
       isWorktree: input.isWorktree,
       branchName: input.branchName,
@@ -1467,14 +1468,18 @@ function computeChangesEmptyAction(input: {
   return null;
 }
 
-// A Last Turn compare fails only when the turn has no snapshot refs.
+// A Last Turn compare without an agent or without its snapshot refs has no turn to show. Other
+// errors, such as a host that needs an update, keep their own message.
 function computeDiffErrorMessage(input: {
   scope: WorkingDiffScope;
-  diffPayloadError: { message?: string } | null | undefined;
+  diffPayloadError: { code?: string; message?: string } | null | undefined;
   t: (key: string) => string;
 }): string | null {
   if (!input.diffPayloadError) return null;
-  if (input.scope === "lastTurn") return input.t("workspace.git.diff.noTurnSnapshot");
+  const { code } = input.diffPayloadError;
+  if (input.scope === "lastTurn" && (code === "REF_NOT_FOUND" || code === "INVALID_COMPARE")) {
+    return input.t("workspace.git.diff.noTurnSnapshot");
+  }
   return input.diffPayloadError.message ?? null;
 }
 
@@ -1883,6 +1888,7 @@ export function ChangesSurface({
     statusErrorMessage,
     scope,
     baseRef,
+    checkoutBaseRef,
     defaultBaseRef,
     currentBranchName,
     diffMode,
@@ -1898,6 +1904,8 @@ export function ChangesSurface({
     selectBranch: handleSelectBranch,
     selectBase: handleSelectBase,
     files,
+    documentFiles,
+    onExpandUnmodified,
     treeFiles,
     diffPayloadError,
     diffTooLarge,
@@ -1995,14 +2003,6 @@ export function ChangesSurface({
   const diffScrollStateRef = useDiffScrollStateRef(
     `${serverId}:${cwd}:${diffMode}:${compareRef ?? ""}:${preferences.hideWhitespace}`,
   );
-  const { files: documentFiles, onExpandUnmodified } = useExpandedDiffFiles({
-    serverId,
-    cwd,
-    mode: diffMode,
-    baseRef: compareRef,
-    files,
-    enabled: diffScopesSupported,
-  });
   const workingMode = useMemo(
     () => ({
       kind: "working" as const,
@@ -2202,6 +2202,7 @@ export function ChangesSurface({
     () =>
       buildChangesHeaderModel({
         baseRef: baseRef ?? null,
+        workspaceBaseRef: checkoutBaseRef ?? null,
         hasRemote: status?.isGit === true && status.hasRemote,
         isWorktree: isManagedWorktree(status),
         branchName: currentBranchName,
@@ -2231,6 +2232,7 @@ export function ChangesSurface({
       }),
     [
       baseRef,
+      checkoutBaseRef,
       status,
       branchDiffDescription,
       currentBranchName,

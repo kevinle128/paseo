@@ -249,7 +249,7 @@ export function buildReviewAttachmentSnapshot(
     mimeType: "application/paseo-review",
     cwd: input.cwd,
     mode: reviewAttachmentMode(input.mode),
-    baseRef: normalizeBaseRef(input.baseRef) || null,
+    baseRef: reviewAttachmentBaseRef(input.mode, input.baseRef),
     comments,
   };
 
@@ -307,6 +307,15 @@ function reviewAttachmentMode(mode: ReviewDraftMode): ReviewAttachment["mode"] {
   }
   if (mode === "commit" || mode === "rootCommit") return "base";
   return mode;
+}
+
+// Last Turn carries the agent id in `baseRef`, which is not a Git reference.
+function reviewAttachmentBaseRef(
+  mode: ReviewDraftMode,
+  baseRef: string | null | undefined,
+): string | null {
+  if (mode === "lastTurn" || mode === "lastTurnLive") return null;
+  return normalizeBaseRef(baseRef) || null;
 }
 
 export function useReviewAttachmentSnapshot(input: {
