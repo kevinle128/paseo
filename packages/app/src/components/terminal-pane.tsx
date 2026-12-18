@@ -1,4 +1,5 @@
 import { TerminalFind, type TerminalPaneFindHandle } from "@/terminal/find";
+import { useTerminalFocusRequestCount } from "@/terminal/focus-request";
 import type { TerminalFindResult } from "@/terminal/runtime/terminal-emulator-runtime";
 import type { TerminalCharacterWidths } from "@/terminal/character-widths";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -474,6 +475,15 @@ export function TerminalPane({
   const requestTerminalFocus = useCallback(() => {
     setFocusRequestToken((current) => current + 1);
   }, []);
+  // A request made before this pane mounted is covered by the first-focus effect below.
+  const focusRequestCount = useTerminalFocusRequestCount(terminalId);
+  const focusRequestKey = `${terminalId}:${focusRequestCount}`;
+  const handledFocusRequestKeyRef = useRef(focusRequestKey);
+  useEffect(() => {
+    if (handledFocusRequestKeyRef.current === focusRequestKey) return;
+    handledFocusRequestKeyRef.current = focusRequestKey;
+    if (focusRequestCount > 0) requestTerminalFocus();
+  }, [focusRequestCount, focusRequestKey, requestTerminalFocus]);
   const requestTerminalReflow = useCallback(() => {
     setResizeRequestToken((current) => current + 1);
   }, []);

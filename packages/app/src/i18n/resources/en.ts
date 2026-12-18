@@ -3787,6 +3787,7 @@ export const en = {
         showKeyboardShortcuts: "Show keyboard shortcuts",
         toggleLeftSidebar: "Toggle left sidebar",
         toggleRightSidebar: "Toggle Side panel",
+        toggleSidePanelTerminal: "Toggle Side panel terminal",
         toggleBothSidebars: "Toggle both sidebars",
         toggleSettings: "Toggle settings",
         toggleFocusMode: "Toggle focus mode",

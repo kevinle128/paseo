@@ -82,8 +82,10 @@ import {
   isExplorerSidebarOpen,
   openExplorerSidebarView,
   toggleExplorerSidebar,
+  toggleSidePanelTerminal,
   useIsExplorerSidebarOpen,
 } from "@/workspace-tabs/explorer-sidebar";
+import { isTerminalSurfaceFocused } from "@/keyboard/focus-scope";
 import { openWorkspacePreview, openWorkspaceTarget } from "@/workspace-tabs/open-beside";
 import { openWorkspacePullRequest } from "@/workspace-tabs/open-supporting-view";
 import { traceInstant } from "@/performance/native-trace";
@@ -1821,10 +1823,10 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       openWorkspaceTabFocused(
         persistenceKey,
         { kind: "browser", browserId },
-        paneLocalPlacement(input?.paneId),
+        paneLocalPlacement(input?.paneId ?? explorerSidebarPaneId),
       );
     },
-    [openWorkspaceTabFocused, persistenceKey],
+    [explorerSidebarPaneId, openWorkspaceTabFocused, persistenceKey],
   );
 
   const handleCreateNewTab = useCallback(
@@ -1889,10 +1891,10 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       openWorkspaceTabFocused(
         persistenceKey,
         { kind: "browser", browserId },
-        FOCUSED_PANE_PLACEMENT,
+        paneLocalPlacement(explorerSidebarPaneId),
       );
     },
-    [openWorkspaceTabFocused, persistenceKey],
+    [explorerSidebarPaneId, openWorkspaceTabFocused, persistenceKey],
   );
 
   useDesktopBrowserNewTabRequests({
@@ -2367,6 +2369,15 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
         handleToggleExplorerSidebar();
         return;
       }
+      if (invocation.actionId === "paseo/side-panel.terminal.toggle") {
+        toggleSidePanelTerminal({
+          isCompact: isMobile,
+          workspaceKey: persistenceKey,
+          terminalFocused: isTerminalSurfaceFocused(),
+          createTerminal: (paneId) => handleCreateTerminal({ paneId }),
+        });
+        return;
+      }
       if (invocation.actionId !== "paseo/sidebar.toggle.both") {
         return DECLINED;
       }
@@ -2385,7 +2396,13 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       });
       return;
     },
-    [handleToggleExplorerSidebar, handleToggleExplorerSidebarWithoutMenu, isMobile, persistenceKey],
+    [
+      handleCreateTerminal,
+      handleToggleExplorerSidebar,
+      handleToggleExplorerSidebarWithoutMenu,
+      isMobile,
+      persistenceKey,
+    ],
   );
 
   const handleWorkspacePaneAction = useCallback(
@@ -2547,7 +2564,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
     workspaceHandlerOptions,
   );
   useActionHandler(
-    ["paseo/sidebar.toggle.right", "paseo/sidebar.toggle.both"],
+    ["paseo/sidebar.toggle.right", "paseo/side-panel.terminal.toggle", "paseo/sidebar.toggle.both"],
     handleWorkspaceSidebarAction,
     workspaceHandlerOptions,
   );

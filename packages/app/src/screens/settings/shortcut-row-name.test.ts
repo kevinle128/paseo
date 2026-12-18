@@ -6,29 +6,29 @@ import { menuNamesByRow } from "./shortcut-row-name";
 
 const LINUX = { isMac: false, usesDesktopBindings: true };
 
-function explorerRows(): ShortcutRow[] {
+function maximizeRows(): ShortcutRow[] {
   const bindings = createRecordingCoreRegistries().keybindings.getBindings();
   return buildShortcutSections({ bindings, platform: LINUX, translate: (key) => key })
     .flatMap((section) => section.rows)
-    .filter((row) => row.binding.actionId === "paseo/sidebar.toggle.right");
+    .filter((row) => row.binding.actionId === "paseo/workspace.cell.maximize.set");
 }
 
 describe("a Settings → Shortcuts row's menu name", () => {
   it("numbers an action's rows and adds the keys each has", () => {
-    const rows = explorerRows();
+    const rows = maximizeRows();
 
     const names = menuNamesByRow(rows, "non-mac");
 
     expect([...names.values()]).toEqual([
-      "settings.shortcuts.help.toggleRightSidebar (1/2, Ctrl+E)",
-      "settings.shortcuts.help.toggleRightSidebar (2/2, Ctrl+`)",
+      "settings.shortcuts.help.maximizeCell (1/2, Ctrl+=)",
+      "settings.shortcuts.help.maximizeCell (2/2, Ctrl+Shift+=)",
     ]);
   });
 
   it("stays distinct when a key moves from one row to the other", () => {
     const core = createRecordingCoreRegistries({
-      "sidebar-toggle-right-ctrl-e-non-mac": "Ctrl+Backquote",
-      "sidebar-toggle-right-ctrl-backquote": "Ctrl+E",
+      "workspace-cell-maximize-set-ctrl-equal-non-mac": "Ctrl+Backquote",
+      "workspace-cell-maximize-set-ctrl-shift-equal-non-mac": "Ctrl+E",
     });
     const rows = buildShortcutSections({
       bindings: core.keybindings.getBindings(),
@@ -36,7 +36,7 @@ describe("a Settings → Shortcuts row's menu name", () => {
       translate: (key) => key,
     })
       .flatMap((section) => section.rows)
-      .filter((row) => row.binding.actionId === "paseo/sidebar.toggle.right");
+      .filter((row) => row.binding.actionId === "paseo/workspace.cell.maximize.set");
 
     const names = [...menuNamesByRow(rows, "non-mac").values()];
 
@@ -45,8 +45,8 @@ describe("a Settings → Shortcuts row's menu name", () => {
 
   it("stays distinct when both rows are unassigned", () => {
     const core = createRecordingCoreRegistries({
-      "sidebar-toggle-right-ctrl-e-non-mac": UNASSIGNED_COMBO,
-      "sidebar-toggle-right-ctrl-backquote": UNASSIGNED_COMBO,
+      "workspace-cell-maximize-set-ctrl-equal-non-mac": UNASSIGNED_COMBO,
+      "workspace-cell-maximize-set-ctrl-shift-equal-non-mac": UNASSIGNED_COMBO,
     });
     const rows = buildShortcutSections({
       bindings: core.keybindings.getBindings(),
@@ -54,7 +54,7 @@ describe("a Settings → Shortcuts row's menu name", () => {
       translate: (key) => key,
     })
       .flatMap((section) => section.rows)
-      .filter((row) => row.binding.actionId === "paseo/sidebar.toggle.right");
+      .filter((row) => row.binding.actionId === "paseo/workspace.cell.maximize.set");
 
     const names = [...menuNamesByRow(rows, "non-mac").values()];
 

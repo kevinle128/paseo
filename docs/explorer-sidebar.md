@@ -90,6 +90,19 @@ tab"); choosing a row opens the panel on that tab and focuses it. An empty New t
 a tab. Callers with no button to hang a menu on (toggle both sidebars, the plugin layout command) just
 open the panel.
 
+Ctrl+` is the terminal key (`paseo/side-panel.terminal.toggle`; its binding id is still
+`sidebar-toggle-right-ctrl-backquote`, so a saved override survives). With no terminal tab in the
+Side panel it opens the panel and creates a terminal. With terminals it opens the panel on the most
+recently created one and focuses it, even when that tab was already active: the action bumps a
+per-terminal counter in `terminal/focus-request.ts`, which the mounted `TerminalPane` watches. Pressed
+again while keyboard focus is inside a terminal surface (`isTerminalSurfaceFocused`), it closes the
+panel.
+
+The browser tool of an agent (`browser_new_tab`) opens its tab in the Side panel of the agent's
+workspace in the background, then `showSidePanelTabQuietly` makes that tab active and shows the panel
+without a focus request, so the composer keeps keyboard focus. A workspace that is not on screen keeps the
+change in its layout and shows the browser when the user returns.
+
 The + button of both tab rows creates a New tab directly. The New tab panel is the launcher: in the
 Side panel it has a search box (a web address opens a browser tab on Electron; any other text opens
 the workspace file whose path ends with it, or shows the not-found toast) over the Terminal, Changes,

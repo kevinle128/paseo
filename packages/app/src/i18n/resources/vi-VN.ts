@@ -3709,6 +3709,7 @@ export const viVN: TranslationResources = {
         showKeyboardShortcuts: "Hiển thị phím tắt",
         toggleLeftSidebar: "Bật/tắt thanh bên trái",
         toggleRightSidebar: "Bật/tắt ngăn bên",
+        toggleSidePanelTerminal: "Bật/tắt terminal ngăn bên",
         toggleBothSidebars: "Bật/tắt cả hai thanh bên",
         toggleSettings: "Bật/tắt Cài đặt",
         toggleFocusMode: "Bật/tắt chế độ tập trung",

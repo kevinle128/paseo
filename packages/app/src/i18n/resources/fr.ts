@@ -3763,6 +3763,7 @@ export const fr: TranslationResources = {
         showKeyboardShortcuts: "Afficher les raccourcis clavier",
         toggleLeftSidebar: "Afficher/masquer la barre latérale gauche",
         toggleRightSidebar: "Afficher/masquer la barre latérale de l’explorateur",
+        toggleSidePanelTerminal: "Afficher/masquer le terminal du panneau latéral",
         toggleBothSidebars: "Afficher/masquer les deux barres latérales",
         toggleSettings: "Afficher/masquer les paramètres",
         toggleFocusMode: "Activer/désactiver le mode focus",

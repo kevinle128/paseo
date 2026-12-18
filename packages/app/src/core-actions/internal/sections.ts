@@ -148,6 +148,10 @@ const SHORTCUT_SECTIONS: readonly ShortcutSectionDefinition[] = [
         labelKey: "settings.shortcuts.help.toggleRightSidebar",
       },
       {
+        actionId: "paseo/side-panel.terminal.toggle",
+        labelKey: "settings.shortcuts.help.toggleSidePanelTerminal",
+      },
+      {
         actionId: "paseo/sidebar.toggle.both",
         labelKey: "settings.shortcuts.help.toggleBothSidebars",
       },
