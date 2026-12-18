@@ -258,7 +258,7 @@ details summary{font-weight:700;cursor:pointer}
   <li><a href="#b2">Bước 2. Cài Git (cần cho plugin)</a></li>
   <li><a href="#b3">Bước 3. Cài Claude Code</a></li>
   <li><a href="#b4">Bước 4. Cài plugin Agent-Memory</a></li>
-  <li><a href="#b5">Bước 5. Đăng nhập bằng mail VTC</a></li>
+  <li><a href="#b5">Bước 5. Đăng nhập Agent-Memory (mail VTC hoặc key)</a></li>
   <li><a href="#b6">Bước 6. Tắt các provider khác</a></li>
   <li><a href="#b7">Bước 7. Xong: tạo agent đầu tiên</a></li>
   <li><a href="#b8">Bước 8. Kiểm tra máy đã cài những công cụ AI nào</a></li>
@@ -643,18 +643,34 @@ PS C:\Users\ban&gt; █</pre></div><figcaption><span class="lbl draw">Hình minh
 
 <!-- ============ 5 ============ -->
 <section class="step" id="b5">
- <h2><span class="num">5</span> Đăng nhập bằng mail VTC</h2>
+ <h2><span class="num">5</span> Đăng nhập Agent-Memory (mail VTC hoặc key)</h2>
  <p class="lead">Bạn không cần nhập khóa hay mật khẩu vào Paseo.</p>
  <div class="box note">Đảm bảo bạn đã làm xong <a href="#b3">bước 3</a> (cài Claude Code) trước khi đăng nhập.</div>
- <div id="network-note" class="box note">Máy cần <b>vào được mạng VTC (Tailscale)</b> thì trang đăng nhập mới mở được. Chưa có thì hỏi admin.</div>
  <ol class="s">
   <li>Vào <b>Settings</b> &rarr; <b>Plugins</b> &rarr; tab <b>Installed</b>, bấm vào dòng <b>Agent-Memory</b>.</li>
   <li>Trang <b>Agent-Memory</b> mở ra ở tab <b>Settings</b>. Bạn thấy khung <b>Connect to Agent-Memory</b>.</li>
   <li>Bấm nút <b>Log in with VTC mail</b> (số 1).</li>
  </ol>
 <figure class="shot"><div class="frame"><img src="images/s5-login.png" alt="Khung Connect to Agent-Memory với nút Log in with VTC mail" width="1520" height="920"><i class="hl" style="left:10.0%;top:66.3%;width:22.5%;height:11.09%"></i><b class="bd" style="left:34.1%;top:71.845%">1</b></div><figcaption><span class="lbl real">Ảnh chụp thật</span><span>Khung đăng nhập chưa đăng nhập. Bấm <b>Log in with VTC mail</b> (1).</span></figcaption></figure>
-
  <p>Trình duyệt sẽ mở trang đăng nhập VTC. Đăng nhập bằng mail VTC như thường lệ, rồi quay lại Paseo.</p>
+ <h3>5.2 Không có mail VTC: đăng nhập bằng key</h3>
+ <p>Nếu bạn không có mail VTC, admin sẽ gửi bạn một <b>API key</b> riêng (một chuỗi ký tự dài). Dùng key đó thay cho nút <b>Log in with VTC mail</b>.</p>
+ <ol class="s">
+  <li>Mở khung <b>Connect to Agent-Memory</b> như ở trên (mục 1 và 2).</li>
+  <li>Bên dưới nút <b>Log in with VTC mail</b> có chữ <b>or</b> và một ô trống ghi <b>API key</b>.</li>
+  <li>Dán key admin gửi vào ô <b>API key</b> (bấm vào ô, rồi <span class="kbd">Cmd</span>+<span class="kbd">V</span> trên macOS hoặc <span class="kbd">Ctrl</span>+<span class="kbd">V</span> trên Windows).</li>
+  <li>Bấm nút <b>Log in with key</b>. Nút chỉ bấm được khi ô đã có key.</li>
+ </ol>
+ <figure class="shot"><div class="mock pw"><h4>Connect to Agent-Memory</h4><p>Log in with your VTC mail, or with the API key you were given.</p>
+  <div class="btn" style="background:#1f7a4d">Log in with VTC mail</div>
+  <p>You log in once per machine. The login lasts 7 days and is renewed when you log in again.</p>
+  <p style="text-align:center">or</p>
+  <p>Paste the personal API key an admin gave you. It is used once to log this device in and is not saved.</p>
+  <div class="fld hlb">API key</div>
+  <div class="btn hlb" style="outline-color:#16a34a">Log in with key</div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Phần đăng nhập bằng key nằm dưới nút <b>Log in with VTC mail</b>. Dán key vào ô <b>API key</b>, rồi bấm <b>Log in with key</b>.</span></figcaption></figure>
+ <div class="box note">Giữ key bí mật như mật khẩu: không gửi cho người khác, không dán vào nhóm chat. Key chỉ dùng một lần để đăng nhập máy này, plugin không lưu lại.</div>
+ <div class="box check">Nếu báo <b>The API key is not valid. Check it or ask an admin.</b>: key sai hoặc thiếu ký tự. Dán lại cả chuỗi, vẫn lỗi thì nhắn admin.</div>
+
 </section>
 
 <!-- ============ 6 ============ -->
@@ -783,7 +799,8 @@ PS C:\Users\ban&gt; █</pre></div>
   <li>Ở trang đăng nhập, bấm nút <b>Sign in with VTC</b> (số 1 ở hình trên). Lần đầu, Plane tự tạo tài khoản cho bạn.</li>
   <li>Đăng nhập bằng mail VTC như thường lệ. Xong, Plane đưa bạn sang màn hình tạo hồ sơ (mục 9.3).</li>
  </ol>
- <h4 style="margin:12px 0 4px">Cách 2: Email và mật khẩu</h4>
+ <h4 style="margin:12px 0 4px">Cách 2: Email thường (cho thành viên không có mail VTC)</h4>
+<div class="box info">Dùng cách này nếu bạn <b>không có mail VTC</b>. Đăng ký bằng email bạn đang dùng (ví dụ Gmail). Trước khi bắt đầu, hỏi admin <b>tên công ty cấp cho bạn</b>: bạn sẽ cần nó ở mục 9.3.</div>
  <ol class="s">
   <li>Ở góc trên bên phải bấm <b>Sign up</b> (số 3, hình ngay trên). Trang <b>Create your Plane account.</b> mở ra.</li>
   <li>Gõ email của bạn vào ô <b>Email</b>, bấm <b>Continue</b> (nút xám cho đến khi bạn gõ email).</li>
@@ -802,14 +819,14 @@ PS C:\Users\ban&gt; █</pre></div>
  <p>Plane hiện màn hình <b>Create your profile.</b> (“This is how you will appear in Plane.”).</p>
  <ol class="s">
   <li><b>Đăng nhập bằng mail VTC:</b> gõ tên của bạn vào ô <b>Name</b> như bình thường.</li>
-  <li><b>Đăng ký bằng Email:</b> ô <b>Name</b> phải là <b>tên đăng nhập Agent-Memory của bạn, gõ đúng từng chữ</b>. Plane dùng tên này để biết các agent của bạn là của bạn.</li>
+  <li><b>Đăng ký bằng email thường:</b> ô <b>Name</b> phải là <b>tên công ty cấp cho bạn, gõ đúng từng chữ</b>. Không tự đặt tên khác. Tên này giúp Plane không lẫn bạn với người khác, và là tên đăng nhập Agent-Memory của bạn. Chưa có tên: hỏi admin trước khi điền.</li>
   <li>Bấm <b>Continue</b>.</li>
  </ol>
  <figure class="shot"><div class="mock pw"><h4>Create your profile.</h4><p>This is how you will appear in Plane.</p>
-  <label>Name <span style="color:#c01048">*</span></label><div class="fld hlb">ten-dang-nhap-agent-memory</div>
-  <div class="btn hlb" style="outline-color:#16a34a">Continue</div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Màn hình tạo hồ sơ. Người dùng Email gõ tên đăng nhập Agent-Memory vào ô <b>Name</b>.</span></figcaption></figure>
- <div class="box note">Mỗi tên chỉ được một người dùng email dùng. Nếu có người khác đã dùng tên đó, Plane báo <b>This name is already taken.</b> dưới ô <b>Name</b> và <b>không cho đi tiếp</b>. Kiểm tra lại bạn gõ đúng tên Agent-Memory chưa. Vẫn báo: nhắn admin. Người dùng mail VTC không bị giới hạn này.</div>
- <figure class="shot"><div class="mock pw"><label>Name <span style="color:#c01048">*</span></label><div class="fld" style="border-color:#e11d48">ten-dang-nhap-agent-memory</div><div class="err hlb" style="display:inline-block;margin:0">This name is already taken.</div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Thông báo khi tên đã có người dùng.</span></figcaption></figure>
+  <label>Name <span style="color:#c01048">*</span></label><div class="fld hlb">ten-cong-ty-cap</div>
+  <div class="btn hlb" style="outline-color:#16a34a">Continue</div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Màn hình tạo hồ sơ. Người đăng ký bằng email thường gõ tên công ty cấp vào ô <b>Name</b>.</span></figcaption></figure>
+ <div class="box note">Mỗi tên chỉ được một người dùng email dùng. Nếu có người khác đã dùng tên đó, Plane báo <b>This name is already taken.</b> dưới ô <b>Name</b> và <b>không cho đi tiếp</b>. Kiểm tra lại bạn gõ đúng tên công ty cấp chưa. Vẫn báo: nhắn admin. Người dùng mail VTC không bị giới hạn này.</div>
+ <figure class="shot"><div class="mock pw"><label>Name <span style="color:#c01048">*</span></label><div class="fld" style="border-color:#e11d48">ten-cong-ty-cap</div><div class="err hlb" style="display:inline-block;margin:0">This name is already taken.</div></div><figcaption><span class="lbl draw">Hình minh họa</span><span>Thông báo khi tên đã có người dùng.</span></figcaption></figure>
 
  <h3>9.4 Xin vào nhóm (workspace) và chờ admin duyệt</h3>
  <p>Ngay sau hồ sơ, Plane hiện danh sách nhóm làm việc (workspace) để xin vào. Màn hình tên <b>Join a workspace</b>.</p>
@@ -925,7 +942,7 @@ PS C:\Users\ban&gt; █</pre></div>
    <li>Trong khung đăng nhập, bấm <b>Open the login page again</b>.</li>
    <li>Hoặc bấm <b>Copy link</b>, mở trình duyệt, dán link vào thanh địa chỉ.</li>
    <li>Liên kết hết hạn sau một lúc. Nếu quá lâu, bấm <b>Cancel</b> rồi bấm <b>Log in with VTC mail</b> lại.</li>
-   <li>Trang không tải được: hỏi admin xem máy bạn đã vào mạng VTC (Tailscale) chưa.</li>
+   <li>Trang không tải được: kiểm tra mạng internet, rồi thử lại. Vẫn lỗi thì nhắn admin.</li>
   </ul>
  </details>
  <details><summary>Plane: không đăng nhập hoặc không kết nối được (bước 9, 10)</summary>
@@ -933,7 +950,7 @@ PS C:\Users\ban&gt; █</pre></div>
    <li>Trang Plane không tải: xem <a href="#plane-network-note">ghi chú mạng ở bước 9</a>.</li>
    <li>Paseo báo <b>Plane is not reachable. Try again.</b>: xem <a href="#plane-network-note">ghi chú mạng ở bước 9</a>, hoặc địa chỉ ở ô <b>Plane URL</b> sai.</li>
    <li>Paseo báo <b>The code expired. Sign in again.</b>: mã hết hạn sau 10 phút. Bấm <b>Sign in with VTC</b> lại.</li>
-   <li>Plane báo <b>This name is already taken.</b>: tên ở ô <b>Name</b> đã có người dùng. Kiểm tra lại tên đăng nhập Agent-Memory, vẫn lỗi thì nhắn admin.</li>
+   <li>Plane báo <b>This name is already taken.</b>: tên ở ô <b>Name</b> đã có người dùng. Kiểm tra lại tên công ty cấp, vẫn lỗi thì nhắn admin.</li>
    <li>Dòng workspace cứ ghi <b>Pending</b>: admin chưa duyệt. Nhắn admin.</li>
   </ul>
  </details>
