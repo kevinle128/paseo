@@ -36,14 +36,10 @@ import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface";
-import {
-  useRailOwnsSidebarToggle,
-  WindowSidebarMenuToggle,
-} from "@/components/headers/sidebar-menu-toggle";
+import { useRailOwnsSidebarToggle } from "@/components/headers/sidebar-menu-toggle";
 import { SidebarCloseButton } from "@/components/headers/sidebar-close-button";
 import {
   resolveDesktopSidebarInsetLeft,
-  SIDEBAR_RAIL_WIDTH,
   resolveDesktopSidebarInsetTop,
   resolveDesktopSidebarWidth,
 } from "@/components/desktop-sidebar-layout";
@@ -65,6 +61,7 @@ import { SidebarSelectionHost } from "@/sidebar-selection";
 import { SidebarNavRows, useVisibleSidebarNavItems } from "@/components/sidebar/sidebar-nav-rows";
 import { SidebarFooterIconHighlight } from "@/components/sidebar/sidebar-footer-icon-highlight";
 import { SidebarHelpMenu } from "@/components/sidebar/sidebar-help-menu";
+import { SidebarRailFrame } from "@/components/sidebar/sidebar-rail-frame";
 import { SidebarRailItemSlot } from "@/components/sidebar/sidebar-rail-context";
 import { SidebarFooterOverflowMenu } from "@/components/sidebar/sidebar-footer-overflow-menu";
 import {
@@ -343,16 +340,7 @@ export const SidebarRail = memo(function SidebarRail() {
     useSidebarHostAndSettingsHandlers();
   const railOwnsToggle = useRailOwnsSidebarToggle();
   return (
-    <View style={styles.rail} testID="sidebar-rail">
-      {/* The top band is the workspace header's height and stays empty: the traffic lights and the
-          sidebar toggle sit over it, and it drags the window. */}
-      <TitlebarDragSurface style={styles.railTopBand}>
-        {railOwnsToggle ? (
-          <View style={styles.railToggleSlot}>
-            <WindowSidebarMenuToggle style={styles.railToggle} />
-          </View>
-        ) : null}
-      </TitlebarDragSurface>
+    <SidebarRailFrame showToggle={railOwnsToggle}>
       <ScrollView
         style={styles.railNavScroll}
         contentContainerStyle={styles.railNav}
@@ -378,7 +366,7 @@ export const SidebarRail = memo(function SidebarRail() {
           shortcutKeys={settingsKeys}
         />
       </View>
-    </View>
+    </SidebarRailFrame>
   );
 });
 
@@ -1163,25 +1151,6 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.spacing[1.5],
     gap: 2,
   },
-  rail: {
-    width: SIDEBAR_RAIL_WIDTH,
-    alignItems: "center",
-    paddingBottom: theme.spacing[2],
-    backgroundColor: theme.colors.surfaceSidebar,
-    borderRightWidth: 1,
-    borderRightColor: theme.colors.border,
-  },
-  railTopBand: {
-    alignSelf: "stretch",
-    height: HEADER_INNER_HEIGHT,
-    marginBottom: theme.spacing[2],
-  },
-  railToggleSlot: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  railToggle: { marginLeft: 0 },
   railNavScroll: {
     flex: 1,
     minHeight: 0,
