@@ -31,9 +31,16 @@ export const SETTINGS_DESKTOP_SPLIT_MIN_WIDTH =
 export const DESKTOP_TRAFFIC_LIGHT_WIDTH = 78;
 export const DESKTOP_TRAFFIC_LIGHT_HEIGHT = 45;
 
-// Window header row height: Electron puts the 12px traffic lights at y=14 (window-manager.ts
-// MAC_TRAFFIC_LIGHT_POSITION), so a centered toggle lines up when the row is 2 * (14 + 6) tall.
-export const DESKTOP_WINDOW_HEADER_HEIGHT = 40;
+// Offset the app sends once settings load (DesktopWindowControlsSync); window-manager.ts adds it
+// to MAC_TRAFFIC_LIGHT_POSITION.y (14).
+export const DESKTOP_TRAFFIC_LIGHT_OFFSET_Y = -4;
+const DESKTOP_TRAFFIC_LIGHT_TOP = 14 + DESKTOP_TRAFFIC_LIGHT_OFFSET_Y;
+const DESKTOP_TRAFFIC_LIGHT_BUTTON_SIZE = 12;
+
+// Window header row height: a centered toggle lines up with the traffic-light center when the
+// row is twice that center's y.
+export const DESKTOP_WINDOW_HEADER_HEIGHT =
+  2 * (DESKTOP_TRAFFIC_LIGHT_TOP + DESKTOP_TRAFFIC_LIGHT_BUTTON_SIZE / 2);
 
 // Custom desktop window controls (minimize/maximize/close) — top-right
 export const DESKTOP_WINDOW_CONTROLS_HEIGHT = HEADER_INNER_HEIGHT;

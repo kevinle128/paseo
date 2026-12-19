@@ -75,7 +75,11 @@ import { HostChooserModal, useHostChooser } from "@/hosts/host-chooser";
 import { HostConfirmationSheet } from "@/hosts/host-confirmation-sheet";
 import { ExternalProtocolPromptSheet } from "@/external-protocol";
 import { PluginExecutionApprovalSheet } from "@/plugins/execution-approval/sheet";
-import { DESKTOP_WINDOW_HEADER_HEIGHT, useIsCompactFormFactor } from "@/constants/layout";
+import {
+  DESKTOP_TRAFFIC_LIGHT_OFFSET_Y,
+  DESKTOP_WINDOW_HEADER_HEIGHT,
+  useIsCompactFormFactor,
+} from "@/constants/layout";
 import {
   canDesktopAppSidebarShare,
   DESKTOP_CONTENT_CARD_BORDER_WIDTH,
@@ -828,7 +832,7 @@ function DesktopWindowControlsSync() {
       .updateChrome({
         backgroundColor: surface0,
         appearance,
-        trafficLightOffsetY: -4,
+        trafficLightOffsetY: DESKTOP_TRAFFIC_LIGHT_OFFSET_Y,
       })
       .catch((error) => {
         console.warn("[DesktopWindow] Failed to update window controls overlay", error);
