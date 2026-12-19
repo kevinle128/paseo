@@ -17,6 +17,7 @@ import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-
 import type { SplitPane } from "@/stores/workspace-layout-store";
 import type { WorkspaceTab } from "@/workspace-tabs/model";
 import { WindowChromeRegion, WindowChromeSafeArea } from "@/utils/desktop-window";
+import { resolveDockHeaderAction, useIsNarrowRowSidePanel } from "./explorer-sidebar/narrow-row";
 
 interface ExplorerSidebarDockProps extends Pick<
   WorkspaceDesktopTabsRowProps,
@@ -48,6 +49,8 @@ interface ExplorerSidebarDockProps extends Pick<
     tab: WorkspaceTabDescriptor;
   }) => WorkspacePaneContentModel;
   headerAction?: ReactNode;
+  /** Replaces `headerAction` while the panel covers a narrow row. */
+  narrowHeaderAction?: ReactNode;
 }
 
 /** A dock shell over the shared panel host. It owns no workspace-pane capabilities. */
@@ -76,7 +79,14 @@ export function ExplorerSidebarDock({
   onReorderTabsInPane,
   buildPaneContentModel,
   headerAction,
+  narrowHeaderAction,
 }: ExplorerSidebarDockProps) {
+  const narrowRow = useIsNarrowRowSidePanel();
+  const resolvedHeaderAction = resolveDockHeaderAction({
+    narrow: narrowRow,
+    dockAction: headerAction,
+    narrowAction: narrowHeaderAction,
+  });
   const gridCell = useWorkspaceGridCell();
   const { activeDragTabId, tabDropPreview, externalDndContext } = useWorkspaceTabDrag();
   const paneState = useMemo(() => deriveWorkspacePaneState({ pane, tabs: uiTabs }), [pane, uiTabs]);
@@ -156,7 +166,9 @@ export function ExplorerSidebarDock({
                   onReorderTabs={handleReorderTabs}
                 />
               </View>
-              {headerAction ? <View style={styles.headerAction}>{headerAction}</View> : null}
+              {resolvedHeaderAction ? (
+                <View style={styles.headerAction}>{resolvedHeaderAction}</View>
+              ) : null}
               <View pointerEvents="none" style={styles.tabRailDivider} />
             </WindowChromeSafeArea>
           </TitlebarDragSurface>

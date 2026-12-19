@@ -6,6 +6,7 @@ import { cdp, page } from "vitest/browser";
 import { MobilePanelsProvider } from "@/mobile-panels/provider";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { ExplorerFrame } from "./frame";
+import { useIsNarrowRowSidePanel } from "./narrow-row";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -205,6 +206,45 @@ it("applies minWidth non-destructively across tab switches and clamps live resiz
     await expect
       .poll(() => useWorkspaceLayoutStore.getState().explorerSidebarWidthByWorkspace["srv:ws"])
       .toBe(480);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("tells the dock header when the Side panel covers a narrow row", async () => {
+  const host = document.createElement("div");
+  host.style.cssText = "position: fixed; top: 0; left: 0; width: 900px; height: 200px;";
+  document.body.appendChild(host);
+  const root = createRoot(host);
+
+  function Header() {
+    return (
+      <View
+        role="complementary"
+        dataSet={{ narrow: String(useIsNarrowRowSidePanel()) }}
+        style={FILL}
+      />
+    );
+  }
+  const narrow = () => host.querySelector('[role="complementary"]')?.getAttribute("data-narrow");
+
+  try {
+    await act(async () => {
+      root.render(
+        <MobilePanelsProvider>
+          <View style={WORKSPACE_STYLE}>
+            <View role="main" style={FILL} />
+            <ExplorerFrame presentation="dock" isWorkspaceActive isOpen persistenceKey="narrow-ws">
+              <Header />
+            </ExplorerFrame>
+          </View>
+        </MobilePanelsProvider>,
+      );
+    });
+    await expect.poll(narrow).toBe("false");
+    host.style.width = "500px";
+    await expect.poll(narrow).toBe("true");
   } finally {
     await act(async () => root.unmount());
     host.remove();

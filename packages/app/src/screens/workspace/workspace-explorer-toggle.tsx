@@ -167,6 +167,7 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomWidth: theme.borderWidth[1],
     borderBottomColor: "transparent",
     justifyContent: "center",
-    zIndex: 1,
+    // Above the Side panel that covers a narrow row, so the toggle still closes it.
+    zIndex: 11,
   },
 }));

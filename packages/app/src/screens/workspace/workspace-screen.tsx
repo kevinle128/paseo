@@ -3367,6 +3367,9 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
         onReorderTabsInPane={handleReorderTabsInPane}
         buildPaneContentModel={buildDesktopPaneContentModel}
         headerAction={explorerControls.dockAction}
+        narrowHeaderAction={
+          explorerControls.inDesktopTitlebar ? null : explorerControls.headerAction
+        }
       />
     );
     return (
@@ -3408,6 +3411,8 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
     handleReorderTabsInPane,
     buildDesktopPaneContentModel,
     explorerControls.dockAction,
+    explorerControls.headerAction,
+    explorerControls.inDesktopTitlebar,
     desktopFocusModeEnabled,
     explorerMinWidth,
   ]);
