@@ -7,9 +7,7 @@ import {
 } from "@/window-layout";
 import {
   canDesktopAppSidebarShare,
-  DESKTOP_CONTENT_CARD_HORIZONTAL_CHROME,
   resolveDesktopAppChromeLayout,
-  resolveDesktopSidebarViewportWidth,
   resolveSidebarRailVisible,
   resolveDesktopAppContentMinimum,
   resolveDesktopSidebarInsetLeft,
@@ -144,70 +142,66 @@ describe("desktop sidebar layout", () => {
     ).toBe("overlay");
   });
 
-  it("gives the sidebar and content no window corner when the window header row is rendered", () => {
-    for (const desktopSidebarRendered of [true, false]) {
-      expect(
-        resolveDesktopAppChromeLayout({
-          windowHeaderRendered: true,
-          desktopSidebarRendered,
-          hasTopLeftWindowControls: true,
-        }),
-      ).toEqual({ sidebarCorners: "none", contentCorners: "none" });
-    }
-  });
-
-  it("lets the docked sidebar own the top-left corner beside left window controls without the row", () => {
+  it("keeps the sidebar toggle window-owned beside left window controls", () => {
     expect(
       resolveDesktopAppChromeLayout({
-        windowHeaderRendered: false,
         desktopSidebarRendered: true,
         hasTopLeftWindowControls: true,
+        sidebarControlsEnabled: true,
       }),
-    ).toEqual({ sidebarCorners: "top-left", contentCorners: "top-right" });
+    ).toEqual({
+      sidebarCorners: "top-left",
+      contentCorners: "top-right",
+      sidebarToggleOwner: "window",
+    });
     expect(
       resolveDesktopAppChromeLayout({
-        windowHeaderRendered: false,
         desktopSidebarRendered: true,
         hasTopLeftWindowControls: false,
+        sidebarControlsEnabled: true,
       }),
-    ).toEqual({ sidebarCorners: "none", contentCorners: "both" });
+    ).toEqual({
+      sidebarCorners: "none",
+      contentCorners: "both",
+      sidebarToggleOwner: "content",
+    });
     expect(
       resolveDesktopAppChromeLayout({
-        windowHeaderRendered: false,
         desktopSidebarRendered: false,
         hasTopLeftWindowControls: true,
+        sidebarControlsEnabled: true,
       }),
-    ).toEqual({ sidebarCorners: "none", contentCorners: "both" });
-  });
-
-  it("shows the icon rail only when the user closed the sidebar below a window header", () => {
-    expect(resolveSidebarRailVisible({ windowHeaderRendered: true, isOpen: false })).toBe(true);
-    expect(resolveSidebarRailVisible({ windowHeaderRendered: true, isOpen: true })).toBe(false);
-    // Compact layouts and focus mode render no window header, so they get no rail.
-    expect(resolveSidebarRailVisible({ windowHeaderRendered: false, isOpen: false })).toBe(false);
-  });
-
-  it("keeps the workspace card at its minimum beside a persisted wide sidebar", () => {
-    const viewportWidth = resolveDesktopSidebarViewportWidth({
-      windowWidth: 751,
-      insetLeft: 0,
-      insetRight: 0,
-      windowHeaderRendered: true,
+    ).toEqual({
+      sidebarCorners: "none",
+      contentCorners: "both",
+      sidebarToggleOwner: "window",
     });
-    const sidebarWidth = resolveDesktopSidebarWidth({ requestedWidth: 600, viewportWidth });
-    // 751 less the sidebar and the card's inset and borders still leaves the 400 minimum.
-    expect(751 - sidebarWidth - DESKTOP_CONTENT_CARD_HORIZONTAL_CHROME).toBe(400);
   });
 
-  it("uses the plain safe viewport without a content card", () => {
+  it("hides the window-owned sidebar toggle when app chrome is suppressed", () => {
     expect(
-      resolveDesktopSidebarViewportWidth({
-        windowWidth: 751,
-        insetLeft: 5,
-        insetRight: 6,
-        windowHeaderRendered: false,
-      }),
-    ).toBe(740);
+      resolveDesktopAppChromeLayout({
+        desktopSidebarRendered: false,
+        hasTopLeftWindowControls: true,
+        sidebarControlsEnabled: false,
+      }).sidebarToggleOwner,
+    ).toBe("none");
+  });
+
+  it("shows the rail only when the user closed the sidebar on a wide layout with app chrome", () => {
+    const base = {
+      chromeEnabled: true,
+      isCompactLayout: false,
+      isFocusModeEnabled: false,
+      isOpen: false,
+      isFullscreenComposer: false,
+    };
+    expect(resolveSidebarRailVisible(base)).toBe(true);
+    expect(resolveSidebarRailVisible({ ...base, isOpen: true })).toBe(false);
+    expect(resolveSidebarRailVisible({ ...base, chromeEnabled: false })).toBe(false);
+    expect(resolveSidebarRailVisible({ ...base, isCompactLayout: true })).toBe(false);
+    expect(resolveSidebarRailVisible({ ...base, isFocusModeEnabled: true })).toBe(false);
+    expect(resolveSidebarRailVisible({ ...base, isFullscreenComposer: true })).toBe(false);
   });
 
   it("clamps a persisted wide sidebar to preserve the center pane", () => {

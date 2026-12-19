@@ -5,7 +5,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface.web";
 import { DesktopWindowControls } from "@/components/desktop/window-controls";
 import { i18n } from "@/i18n/i18next";
-import { WindowChromeProvider } from "@/utils/desktop-window";
+import {
+  WindowChromeProvider,
+  WindowChromeRegion,
+  WindowChromeSafeArea,
+} from "@/utils/desktop-window";
 
 vi.stubGlobal("React", React);
 
@@ -112,6 +116,30 @@ describe("window chrome seam", () => {
         (node) => getComputedStyle(node).getPropertyValue("-webkit-app-region") === "no-drag",
       ),
     ).toBe(false);
+  });
+
+  it("pads a header beside the sidebar rail only by the traffic lights the rail does not cover", async () => {
+    installElectronDesktop("native-mac");
+    const paddingLeftOf = (testID: string) =>
+      getComputedStyle(container.querySelector(`[data-testid="${testID}"]`) as Element).paddingLeft;
+
+    await act(async () => {
+      root.render(
+        <WindowChromeProvider>
+          <WindowChromeRegion corners="both">
+            <WindowChromeSafeArea placement="inline" testID="no-rail" />
+          </WindowChromeRegion>
+          <WindowChromeRegion corners="both" leadingOffset={52}>
+            <WindowChromeSafeArea placement="inline" testID="beside-rail" />
+          </WindowChromeRegion>
+        </WindowChromeProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(paddingLeftOf("no-rail")).toBe("78px");
+    expect(paddingLeftOf("beside-rail")).toBe("26px");
   });
 
   it("drives DesktopWindowControls through WindowChromeProvider and DesktopCaptionButton", async () => {

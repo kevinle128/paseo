@@ -20,7 +20,7 @@ import {
 } from "@/constants/layout";
 import { useWorkspaceGridCell } from "@/pinned-grid/grid-cell-context";
 import { useHeaderMaximizeDoubleClick } from "@/pinned-grid/use-header-maximize-double-click";
-import { useHasOwnedWindowChromeObstruction, WindowChromeSafeArea } from "@/utils/desktop-window";
+import { useOwnsWindowChromeCorner, WindowChromeSafeArea } from "@/utils/desktop-window";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { useTopBand } from "@/window-layout";
 
@@ -65,11 +65,11 @@ export function CompactHeader({
   const insets = useSafeAreaInsets();
   const rootRef = useRef<View | null>(null);
   useHeaderMaximizeDoubleClick(rootRef);
-  // A grid cell has no sidebar toggle: the sidebar is not the cell's. The cell under the window
-  // sidebar button keeps the menu's empty slot so the title starts after that button.
+  // A grid cell has no sidebar toggle unless it owns the window's top-left corner: the
+  // left-most or maximized cell shows it (an empty slot beside left window controls).
   const isGridCell = useWorkspaceGridCell() !== null;
-  const ownsTopLeftObstruction = useHasOwnedWindowChromeObstruction("top-left");
-  const showNavigation = !isGridCell || (navigation === "menu" && ownsTopLeftObstruction);
+  const ownsTopLeft = useOwnsWindowChromeCorner("top-left");
+  const showNavigation = !isGridCell || (navigation === "menu" && ownsTopLeft);
   const inTopBand = useTopBand() !== null;
   const usesTitlebarHeight = inTopBand || inDesktopTitlebar;
   const rootStyle = useMemo(

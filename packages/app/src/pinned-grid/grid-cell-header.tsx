@@ -10,7 +10,7 @@ import {
   mutedIconColorMapping,
 } from "@/components/ui/icon-button-chrome";
 import { useShortcutKeys } from "@/keyboard";
-import { useHasOwnedWindowChromeObstruction } from "@/utils/desktop-window";
+import { useOwnsWindowChromeCorner } from "@/utils/desktop-window";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { useWorkspaceGridCell } from "./grid-cell-context";
 
@@ -21,13 +21,13 @@ const MAXIMIZED_STATE = { expanded: true };
 const RESTORED_STATE = { expanded: false };
 
 /**
- * The workspace header's sidebar toggle. A grid cell has no toggle: the sidebar is not the cell's.
- * The cell under the window sidebar button keeps its empty slot so the title starts after it.
+ * The workspace header's sidebar toggle. Only the header that owns the window's top-left corner
+ * shows it (the single workspace, the left-most cell, or the maximized cell); other cells have
+ * none. Beside left window controls it is an empty slot under the window sidebar button.
  */
 export function WorkspaceHeaderSidebarToggle(): ReactElement | null {
-  const cell = useWorkspaceGridCell();
-  const ownsTopLeftObstruction = useHasOwnedWindowChromeObstruction("top-left");
-  return cell && !ownsTopLeftObstruction ? null : <SidebarMenuToggle />;
+  const ownsTopLeft = useOwnsWindowChromeCorner("top-left");
+  return ownsTopLeft ? <SidebarMenuToggle /> : null;
 }
 
 /** Maximize or restore button for the cell header. Renders nothing in Normal mode. */

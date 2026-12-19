@@ -36,84 +36,47 @@ type WindowChromeSafeAreaStyle = { height: number } | { paddingLeft: number; pad
 const EMPTY_OBSTRUCTION: WindowChromeObstruction = { topLeft: null, topRight: null };
 const WindowChromeContext = createContext<WindowChromeObstruction>(EMPTY_OBSTRUCTION);
 const WindowChromeCornersContext = createContext<WindowChromeCorners>("none");
+// Width of a column beside the window edge that already clears the start of the top-left
+// obstruction (the closed sidebar's icon rail), so the surface right of it pads by the rest.
+const WindowChromeLeadingOffsetContext = createContext(0);
 const DesktopWindowChromeContext = createContext<{
   mode: DesktopWindowChromeMode | null;
   isFullscreen: boolean;
   isMaximized: boolean;
 }>({ mode: null, isFullscreen: false, isMaximized: false });
 
-/** True below the shared window header row, which already gives the window its drag area. */
-const WindowHeaderContext = createContext(false);
-export const WindowHeaderProvider = WindowHeaderContext.Provider;
-export function useHasWindowHeader(): boolean {
-  return useContext(WindowHeaderContext);
+// A screen that fills the whole content area (the new-workspace fullscreen composer) hides the
+// sidebar rail: the sidebar toggle is hidden there too, so the rail would have no way back.
+let sidebarRailSuppressions = 0;
+const sidebarRailSuppressionListeners = new Set<() => void>();
+
+function subscribeSidebarRailSuppression(listener: () => void): () => void {
+  sidebarRailSuppressionListeners.add(listener);
+  return () => sidebarRailSuppressionListeners.delete(listener);
 }
 
-// A screen that covers the whole window (the new-workspace fullscreen composer) drops the shared
-// header row and the inset content card, so its surface reaches the window edges.
-let windowHeaderSuppressions = 0;
-const windowHeaderSuppressionListeners = new Set<() => void>();
-
-function subscribeWindowHeaderSuppression(listener: () => void): () => void {
-  windowHeaderSuppressionListeners.add(listener);
-  return () => windowHeaderSuppressionListeners.delete(listener);
+function isSidebarRailSuppressedSnapshot(): boolean {
+  return sidebarRailSuppressions > 0;
 }
 
-function isWindowHeaderSuppressedSnapshot(): boolean {
-  return windowHeaderSuppressions > 0;
-}
-
-export function useIsWindowHeaderSuppressed(): boolean {
+export function useIsSidebarRailSuppressed(): boolean {
   return useSyncExternalStore(
-    subscribeWindowHeaderSuppression,
-    isWindowHeaderSuppressedSnapshot,
-    isWindowHeaderSuppressedSnapshot,
+    subscribeSidebarRailSuppression,
+    isSidebarRailSuppressedSnapshot,
+    isSidebarRailSuppressedSnapshot,
   );
 }
 
-export function useSuppressWindowHeader(active: boolean): void {
+export function useSuppressSidebarRail(active: boolean): void {
   useLayoutEffect(() => {
     if (!active) return;
-    windowHeaderSuppressions += 1;
-    for (const listener of windowHeaderSuppressionListeners) listener();
+    sidebarRailSuppressions += 1;
+    for (const listener of sidebarRailSuppressionListeners) listener();
     return () => {
-      windowHeaderSuppressions -= 1;
-      for (const listener of windowHeaderSuppressionListeners) listener();
+      sidebarRailSuppressions -= 1;
+      for (const listener of sidebarRailSuppressionListeners) listener();
     };
   }, [active]);
-}
-
-// The shell decides whether the header row and content card exist; the sidebar width, resolved in
-// providers above the shell and in the sidebar itself, must subtract the card with the same answer.
-let windowHeaderRenderedPublished = false;
-const windowHeaderRenderedListeners = new Set<() => void>();
-
-function subscribeWindowHeaderRendered(listener: () => void): () => void {
-  windowHeaderRenderedListeners.add(listener);
-  return () => windowHeaderRenderedListeners.delete(listener);
-}
-
-function windowHeaderRenderedSnapshot(): boolean {
-  return windowHeaderRenderedPublished;
-}
-
-export function usePublishedWindowHeaderRendered(): boolean {
-  return useSyncExternalStore(
-    subscribeWindowHeaderRendered,
-    windowHeaderRenderedSnapshot,
-    windowHeaderRenderedSnapshot,
-  );
-}
-
-export function usePublishWindowHeaderRendered(rendered: boolean): void {
-  useLayoutEffect(() => {
-    windowHeaderRenderedPublished = rendered;
-    for (const listener of windowHeaderRenderedListeners) listener();
-    return () => {
-      windowHeaderRenderedPublished = false;
-      for (const listener of windowHeaderRenderedListeners) listener();
-    };
-  }, [rendered]);
 }
 
 function windowChromeCornersFromFlags(topLeft: boolean, topRight: boolean): WindowChromeCorners {
@@ -212,6 +175,7 @@ export function resolveWindowChromeSafeArea(input: {
   obstruction: WindowChromeObstruction;
   corners: WindowChromeCorners;
   placement: WindowChromeSafeAreaPlacement;
+  leadingOffset?: number;
 }): WindowChromeSafeAreaStyle {
   const ownsTopLeft = input.corners === "top-left" || input.corners === "both";
   const ownsTopRight = input.corners === "top-right" || input.corners === "both";
@@ -220,7 +184,8 @@ export function resolveWindowChromeSafeArea(input: {
   if (input.placement === "below") {
     return { height: Math.max(topLeft?.height ?? 0, topRight?.height ?? 0) };
   }
-  return { paddingLeft: topLeft?.width ?? 0, paddingRight: topRight?.width ?? 0 };
+  const paddingLeft = Math.max(0, (topLeft?.width ?? 0) - (input.leadingOffset ?? 0));
+  return { paddingLeft: topLeft ? paddingLeft : 0, paddingRight: topRight?.width ?? 0 };
 }
 
 export function WindowChromeProvider({ children }: { children: ReactNode }) {
@@ -268,16 +233,22 @@ export function useCustomDesktopWindowControls(): {
 /** Narrows inherited corner ownership to the corners occupied by this child surface. */
 export function WindowChromeRegion({
   corners,
+  leadingOffset,
   children,
 }: {
   corners: WindowChromeCorners;
+  /** Width of a column to the left that already clears the start of the top-left obstruction. */
+  leadingOffset?: number;
   children: ReactNode;
 }) {
   const inheritedCorners = useContext(WindowChromeCornersContext);
+  const inheritedOffset = useContext(WindowChromeLeadingOffsetContext);
   const ownedCorners = intersectWindowChromeCorners(inheritedCorners, corners);
   return (
     <WindowChromeCornersContext.Provider value={ownedCorners}>
-      {children}
+      <WindowChromeLeadingOffsetContext.Provider value={leadingOffset ?? inheritedOffset}>
+        {children}
+      </WindowChromeLeadingOffsetContext.Provider>
     </WindowChromeCornersContext.Provider>
   );
 }
@@ -292,7 +263,9 @@ export function WindowChromeRootRegion({
 }) {
   return (
     <WindowChromeCornersContext.Provider value={corners}>
-      {children}
+      <WindowChromeLeadingOffsetContext.Provider value={0}>
+        {children}
+      </WindowChromeLeadingOffsetContext.Provider>
     </WindowChromeCornersContext.Provider>
   );
 }
@@ -325,8 +298,14 @@ export function WindowChromeSafeArea({
 }: WindowChromeSafeAreaProps) {
   const obstruction = useContext(WindowChromeContext);
   const corners = useContext(WindowChromeCornersContext);
+  const leadingOffset = useContext(WindowChromeLeadingOffsetContext);
   const safeAreaStyle = useMemo(() => {
-    const resolved = resolveWindowChromeSafeArea({ obstruction, corners, placement });
+    const resolved = resolveWindowChromeSafeArea({
+      obstruction,
+      corners,
+      placement,
+      leadingOffset,
+    });
     if (placement === "below") return resolved;
     const paddingLeft = "paddingLeft" in resolved ? resolved.paddingLeft : 0;
     const paddingRight = "paddingRight" in resolved ? resolved.paddingRight : 0;
@@ -334,7 +313,7 @@ export function WindowChromeSafeArea({
       paddingLeft: paddingLeft + horizontalPadding,
       paddingRight: paddingRight + horizontalPadding,
     };
-  }, [corners, horizontalPadding, obstruction, placement]);
+  }, [corners, horizontalPadding, leadingOffset, obstruction, placement]);
   const combinedStyle = useMemo(() => [style, safeAreaStyle], [safeAreaStyle, style]);
   return <View {...props} style={combinedStyle} />;
 }

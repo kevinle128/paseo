@@ -26,11 +26,7 @@ import {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
-import {
-  resolveDesktopSidebarViewportWidth,
-  resolveDesktopSidebarWidth,
-} from "@/components/desktop-sidebar-layout";
-import { usePublishedWindowHeaderRendered } from "@/utils/desktop-window";
+import { resolveDesktopSidebarWidth } from "@/components/desktop-sidebar-layout";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { hasSoftwareKeyboard } from "@/keyboard";
 import {
@@ -92,7 +88,6 @@ const SettledPanelContext = createContext(createSettledPanelStore("agent"));
 function useResolvedLeftPanelWidth(windowWidth: number): number {
   const isCompact = useIsCompactFormFactor();
   const insets = useSafeAreaInsets();
-  const windowHeaderRendered = usePublishedWindowHeaderRendered();
   const sidebarWidth = usePanelStore((state) => state.sidebarWidth);
   const { height: windowHeight } = useWindowDimensions();
   const divisionLayout = resolveDesktopDivisionLayout({
@@ -107,12 +102,7 @@ function useResolvedLeftPanelWidth(windowWidth: number): number {
     divisionLayout?.sidebarWidth ??
     resolveDesktopSidebarWidth({
       requestedWidth: sidebarWidth,
-      viewportWidth: resolveDesktopSidebarViewportWidth({
-        windowWidth,
-        insetLeft: insets.left,
-        insetRight: insets.right,
-        windowHeaderRendered,
-      }),
+      viewportWidth: windowWidth - insets.left - insets.right,
     })
   );
 }

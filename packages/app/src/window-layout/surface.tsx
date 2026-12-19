@@ -11,13 +11,10 @@ export function WindowLayoutSurface({
   children,
   compact,
   style,
-  belowWindowHeader = false,
 }: {
   children: ReactNode;
   compact: boolean;
   style: StyleProp<ViewStyle>;
-  /** The shared window header above already consumed the top inset. */
-  belowWindowHeader?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const usesBar = resolveWorkspaceActionPlacement(useWindowLayout()) === "vertical-bar";
@@ -27,19 +24,10 @@ export function WindowLayoutSurface({
   const surfaceStyle = useMemo(
     () => [
       style,
-      consumesTop && !belowWindowHeader && { paddingTop: insets.top },
+      consumesTop && { paddingTop: insets.top },
       (!compact || usesBar) && { paddingLeft: insets.left, paddingRight: insets.right },
     ],
-    [
-      style,
-      compact,
-      usesBar,
-      consumesTop,
-      belowWindowHeader,
-      insets.top,
-      insets.left,
-      insets.right,
-    ],
+    [style, compact, usesBar, consumesTop, insets.top, insets.left, insets.right],
   );
   const contentInsets = useMemo(
     () => ({
