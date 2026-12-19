@@ -220,7 +220,11 @@ it("tells the dock header when the Side panel covers a narrow row", async () => 
 
   function Header() {
     return (
-      <View role="complementary" data-narrow={String(useIsNarrowRowSidePanel())} style={FILL} />
+      <View
+        role="complementary"
+        dataSet={{ narrow: String(useIsNarrowRowSidePanel()) }}
+        style={FILL}
+      />
     );
   }
   const narrow = () => host.querySelector('[role="complementary"]')?.getAttribute("data-narrow");
