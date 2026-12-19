@@ -264,14 +264,16 @@ export function WindowChromeRegion({
 /** Restarts ownership for a new physical viewport such as a Modal or full-window overlay. */
 export function WindowChromeRootRegion({
   corners,
+  leadingOffset = 0,
   children,
 }: {
   corners: WindowChromeCorners;
+  leadingOffset?: number;
   children: ReactNode;
 }) {
   return (
     <WindowChromeCornersContext.Provider value={corners}>
-      <WindowChromeLeadingOffsetContext.Provider value={0}>
+      <WindowChromeLeadingOffsetContext.Provider value={leadingOffset}>
         {children}
       </WindowChromeLeadingOffsetContext.Provider>
     </WindowChromeCornersContext.Provider>
@@ -280,6 +282,10 @@ export function WindowChromeRootRegion({
 
 export function useWindowChromeCorners(): WindowChromeCorners {
   return useContext(WindowChromeCornersContext);
+}
+
+export function useWindowChromeLeadingOffset(): number {
+  return useContext(WindowChromeLeadingOffsetContext);
 }
 
 export function useOwnsWindowChromeCorner(corner: WindowChromeCorner): boolean {

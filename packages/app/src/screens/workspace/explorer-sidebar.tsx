@@ -17,11 +17,7 @@ import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-
 import type { SplitPane } from "@/stores/workspace-layout-store";
 import type { WorkspaceTab } from "@/workspace-tabs/model";
 import { SidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
-import {
-  useHasWindowChromeObstruction,
-  WindowChromeRegion,
-  WindowChromeSafeArea,
-} from "@/utils/desktop-window";
+import { WindowChromeRegion, WindowChromeSafeArea } from "@/utils/desktop-window";
 import {
   resolveDockHeaderAction,
   resolveSidePanelChromeCorners,
@@ -91,7 +87,6 @@ export function ExplorerSidebarDock({
   narrowHeaderAction,
 }: ExplorerSidebarDockProps) {
   const narrowRow = useIsNarrowRowSidePanel();
-  const hasLeadingWindowControls = useHasWindowChromeObstruction("top-left");
   const resolvedHeaderAction = resolveDockHeaderAction({
     narrow: narrowRow,
     dockAction: headerAction,
@@ -145,9 +140,14 @@ export function ExplorerSidebarDock({
         <View style={styles.dock} testID="workspace-explorer-sidebar">
           <TitlebarDragSurface style={styles.tabRailDragSurface} draggable={gridCell === null}>
             <WindowChromeSafeArea placement="inline" style={styles.tabRail}>
-              {narrowRow && hasLeadingWindowControls ? (
-                // The overlay covers the cell header, so it keeps the slot under the window toggle.
-                <SidebarMenuToggle style={styles.narrowToggleClearance} />
+              {narrowRow ? (
+                // The overlay covers the Main header, so it carries the sidebar toggle in its place:
+                // the real button, or the slot under the window toggle beside left window controls.
+                <SidebarMenuToggle
+                  style={styles.narrowToggleClearance}
+                  testID="side-panel-menu-button"
+                  nativeID="side-panel-menu-button"
+                />
               ) : null}
               <View style={styles.tabRow}>
                 <WorkspaceDesktopTabsRow

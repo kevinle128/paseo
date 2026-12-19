@@ -5,6 +5,11 @@ import { beforeEach, expect, it } from "vitest";
 import { cdp, page } from "vitest/browser";
 import { MobilePanelsProvider } from "@/mobile-panels/provider";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
+import {
+  useWindowChromeCorners,
+  useWindowChromeLeadingOffset,
+  WindowChromeRegion,
+} from "@/utils/desktop-window";
 import { ExplorerFrame } from "./frame";
 import { useIsNarrowRowSidePanel } from "./narrow-row";
 
@@ -241,6 +246,41 @@ it("tells the dock header when the Side panel covers a narrow row", async () => 
     await expect.poll(narrow).toBe("false");
     host.style.width = "500px";
     await expect.poll(narrow).toBe("true");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("keeps the row's window-chrome corners and leading offset inside the dock", async () => {
+  const host = document.createElement("div");
+  host.style.width = "900px";
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const seen: { corners: string; offset: number }[] = [];
+
+  function ChromeProbe() {
+    seen.push({ corners: useWindowChromeCorners(), offset: useWindowChromeLeadingOffset() });
+    return <View role="complementary" style={FILL} />;
+  }
+
+  try {
+    await act(async () => {
+      root.render(
+        <MobilePanelsProvider>
+          <WindowChromeRegion corners="top-right" leadingOffset={52}>
+            <View style={WORKSPACE_STYLE}>
+              <View role="main" style={FILL} />
+              <ExplorerFrame presentation="dock" isWorkspaceActive isOpen persistenceKey="chrome">
+                <ChromeProbe />
+              </ExplorerFrame>
+            </View>
+          </WindowChromeRegion>
+        </MobilePanelsProvider>,
+      );
+    });
+    await expect.poll(() => seen.length).toBeGreaterThan(0);
+    expect(seen.at(-1)).toEqual({ corners: "top-right", offset: 52 });
   } finally {
     await act(async () => root.unmount());
     host.remove();
