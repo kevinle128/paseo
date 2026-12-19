@@ -1,4 +1,11 @@
-import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { View, type ViewProps } from "react-native";
 import { DESKTOP_TRAFFIC_LIGHT_HEIGHT, DESKTOP_TRAFFIC_LIGHT_WIDTH } from "@/constants/layout";
 import type { DesktopWindowChromeMode } from "@/desktop/host";
@@ -34,6 +41,80 @@ const DesktopWindowChromeContext = createContext<{
   isFullscreen: boolean;
   isMaximized: boolean;
 }>({ mode: null, isFullscreen: false, isMaximized: false });
+
+/** True below the shared window header row, which already gives the window its drag area. */
+const WindowHeaderContext = createContext(false);
+export const WindowHeaderProvider = WindowHeaderContext.Provider;
+export function useHasWindowHeader(): boolean {
+  return useContext(WindowHeaderContext);
+}
+
+// A screen that covers the whole window (the new-workspace fullscreen composer) drops the shared
+// header row and the inset content card, so its surface reaches the window edges.
+let windowHeaderSuppressions = 0;
+const windowHeaderSuppressionListeners = new Set<() => void>();
+
+function subscribeWindowHeaderSuppression(listener: () => void): () => void {
+  windowHeaderSuppressionListeners.add(listener);
+  return () => windowHeaderSuppressionListeners.delete(listener);
+}
+
+function isWindowHeaderSuppressedSnapshot(): boolean {
+  return windowHeaderSuppressions > 0;
+}
+
+export function useIsWindowHeaderSuppressed(): boolean {
+  return useSyncExternalStore(
+    subscribeWindowHeaderSuppression,
+    isWindowHeaderSuppressedSnapshot,
+    isWindowHeaderSuppressedSnapshot,
+  );
+}
+
+export function useSuppressWindowHeader(active: boolean): void {
+  useLayoutEffect(() => {
+    if (!active) return;
+    windowHeaderSuppressions += 1;
+    for (const listener of windowHeaderSuppressionListeners) listener();
+    return () => {
+      windowHeaderSuppressions -= 1;
+      for (const listener of windowHeaderSuppressionListeners) listener();
+    };
+  }, [active]);
+}
+
+// The shell decides whether the header row and content card exist; the sidebar width, resolved in
+// providers above the shell and in the sidebar itself, must subtract the card with the same answer.
+let windowHeaderRenderedPublished = false;
+const windowHeaderRenderedListeners = new Set<() => void>();
+
+function subscribeWindowHeaderRendered(listener: () => void): () => void {
+  windowHeaderRenderedListeners.add(listener);
+  return () => windowHeaderRenderedListeners.delete(listener);
+}
+
+function windowHeaderRenderedSnapshot(): boolean {
+  return windowHeaderRenderedPublished;
+}
+
+export function usePublishedWindowHeaderRendered(): boolean {
+  return useSyncExternalStore(
+    subscribeWindowHeaderRendered,
+    windowHeaderRenderedSnapshot,
+    windowHeaderRenderedSnapshot,
+  );
+}
+
+export function usePublishWindowHeaderRendered(rendered: boolean): void {
+  useLayoutEffect(() => {
+    windowHeaderRenderedPublished = rendered;
+    for (const listener of windowHeaderRenderedListeners) listener();
+    return () => {
+      windowHeaderRenderedPublished = false;
+      for (const listener of windowHeaderRenderedListeners) listener();
+    };
+  }, [rendered]);
+}
 
 function windowChromeCornersFromFlags(topLeft: boolean, topRight: boolean): WindowChromeCorners {
   if (topLeft && topRight) return "both";

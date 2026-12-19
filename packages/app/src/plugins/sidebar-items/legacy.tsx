@@ -39,6 +39,7 @@ export function LegacyPluginSidebarRow({
       isActive={isActive}
       testID={`plugin-sidebar-${group.pluginId}-${group.contributionId}`}
       variant="compact"
+      omitInRail
     />
   );
 }

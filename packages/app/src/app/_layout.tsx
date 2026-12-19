@@ -55,8 +55,9 @@ import { ChangelogHost } from "@/changelog";
 import { OnboardingHost, useIsSetupDecisionPending } from "@/onboarding";
 import { AppDiagnosticHost } from "@/components/app-diagnostic-host";
 import { AppearanceStyleBoundary } from "@/components/appearance-style-boundary";
-import { LeftSidebar } from "@/components/left-sidebar";
+import { LeftSidebar, SidebarRail } from "@/components/left-sidebar";
 import { WindowSidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
+import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface";
 import { DesktopWindowControls } from "@/components/desktop/window-controls";
 import { WINDOW_OVERLAY_HOST_DATASET } from "@/components/desktop/titlebar-drag-region";
 import { SidebarModelProvider } from "@/components/sidebar/sidebar-model";
@@ -74,10 +75,15 @@ import { HostChooserModal, useHostChooser } from "@/hosts/host-chooser";
 import { HostConfirmationSheet } from "@/hosts/host-confirmation-sheet";
 import { ExternalProtocolPromptSheet } from "@/external-protocol";
 import { PluginExecutionApprovalSheet } from "@/plugins/execution-approval/sheet";
-import { HEADER_INNER_HEIGHT, useIsCompactFormFactor } from "@/constants/layout";
+import { DESKTOP_TRAFFIC_LIGHT_HEIGHT, useIsCompactFormFactor } from "@/constants/layout";
 import {
   canDesktopAppSidebarShare,
+  DESKTOP_CONTENT_CARD_BORDER_WIDTH,
+  DESKTOP_CONTENT_CARD_INSET,
+  DESKTOP_CONTENT_CARD_RADIUS,
   resolveDesktopAppChromeLayout,
+  resolveDesktopSidebarViewportWidth,
+  resolveSidebarRailVisible,
   resolveDesktopAppContentMinimum,
   resolveDesktopSidebarVisibility,
   resolveSidebarActivity,
@@ -147,6 +153,9 @@ import {
   WindowChromeProvider,
   WindowChromeRegion,
   WindowChromeSafeArea,
+  WindowHeaderProvider,
+  useIsWindowHeaderSuppressed,
+  usePublishWindowHeaderRendered,
 } from "@/utils/desktop-window";
 import {
   buildOpenProjectRoute,
@@ -392,12 +401,79 @@ const rowStyle = { flex: 1, flexDirection: "row" } as const;
 const flexStyle = { flex: 1 } as const;
 const MOBILE_WEB_GESTURE_TOUCH_ACTION = isWeb ? "auto" : "pan-y";
 
+/**
+ * The window header row: level with the macOS traffic lights, holding only the sidebar toggle.
+ * The Windows and Linux window controls draw over its right end.
+ */
+function WindowHeader() {
+  return (
+    <TitlebarDragSurface style={layoutStyles.windowHeader} testID="window-header">
+      <WindowChromeRegion corners="both">
+        <WindowChromeSafeArea
+          placement="inline"
+          horizontalPadding={WINDOW_HEADER_HORIZONTAL_PADDING}
+          pointerEvents="box-none"
+          style={layoutStyles.windowHeaderContent}
+        >
+          <WindowSidebarMenuToggle />
+        </WindowChromeSafeArea>
+      </WindowChromeRegion>
+    </TitlebarDragSurface>
+  );
+}
+
+function resolveWindowHeaderRendered(input: {
+  chromeEnabled: boolean;
+  isCompactLayout: boolean;
+  isFocusModeEnabled: boolean;
+  isSuppressed: boolean;
+}): boolean {
+  return (
+    isWeb &&
+    input.chromeEnabled &&
+    !input.isCompactLayout &&
+    !input.isFocusModeEnabled &&
+    !input.isSuppressed
+  );
+}
+
+function resolveWindowHeaderStyles(windowHeaderRendered: boolean, sidebarDocked: boolean) {
+  if (!windowHeaderRendered) {
+    return { surfaceStyle: layoutStyles.surfaceFill, contentStyle: flexStyle };
+  }
+  return {
+    surfaceStyle: layoutStyles.surfaceFillSidebar,
+    contentStyle: [layoutStyles.contentCard, !sidebarDocked && layoutStyles.contentCardNoSidebar],
+  };
+}
+
+function WindowHeaderSlot({ rendered }: { rendered: boolean }) {
+  if (!rendered) return null;
+  return <WindowHeaderSafeArea />;
+}
+
+/** The header row is the top of a wide web window, so it consumes the top and side safe areas. */
+function WindowHeaderSafeArea() {
+  const insets = useSafeAreaInsets();
+  const style = useMemo(
+    () => ({ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }),
+    [insets.top, insets.left, insets.right],
+  );
+  return (
+    <View style={style}>
+      <AppearanceStyleBoundary>
+        <WindowHeader />
+      </AppearanceStyleBoundary>
+    </View>
+  );
+}
+
 interface AppContainerProps {
   children: ReactNode;
   chromeEnabled?: boolean;
 }
 
-const WINDOW_SIDEBAR_TOGGLE_HORIZONTAL_PADDING = 12;
+const WINDOW_HEADER_HORIZONTAL_PADDING = 12;
 
 function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppContainerProps) {
   const daemons = useHosts();
@@ -410,7 +486,6 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   const sidebarWidth = usePanelStore((state) => state.sidebarWidth);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const viewportWidth = windowWidth - insets.left - insets.right;
   const divisionLayout = resolveDesktopDivisionLayout({
     geometry: useWindowLayout(),
     windowWidth,
@@ -458,6 +533,16 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
     isSettingsRoute: pathname.includes("/settings"),
   });
   const desktopSidebarMounted = hasMountedDesktopSidebar && !isWorkspaceFocusModeEnabled;
+  // The shared header row and the inset content card exist on wide web and desktop layouts
+  // with app chrome. Focus mode and a window-covering fullscreen composer keep the plain layout.
+  const isWindowHeaderSuppressed = useIsWindowHeaderSuppressed();
+  const windowHeaderRendered = resolveWindowHeaderRendered({
+    chromeEnabled,
+    isCompactLayout,
+    isFocusModeEnabled: isWorkspaceFocusModeEnabled,
+    isSuppressed: isWindowHeaderSuppressed,
+  });
+  usePublishWindowHeaderRendered(windowHeaderRendered);
   const desktopSidebarVisible = resolveDesktopSidebarVisibility({
     chromeEnabled,
     isCompactLayout,
@@ -467,7 +552,12 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
     canShare: canDesktopAppSidebarShare({
       contentMinimumWidth: appContentMinimumWidth,
       requestedSidebarWidth: sidebarWidth,
-      viewportWidth,
+      viewportWidth: resolveDesktopSidebarViewportWidth({
+        windowWidth,
+        insetLeft: insets.left,
+        insetRight: insets.right,
+        windowHeaderRendered,
+      }),
     }),
   });
   const { presentation: sidebarPresentation, visible: sidebarVisible } =
@@ -485,25 +575,39 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   useLayoutEffect(() => {
     applyPanelLayout({ isCompact: isCompactLayout, leftSidebar: sidebarPresentation });
   }, [applyPanelLayout, isCompactLayout, sidebarPresentation]);
+  const sidebarRailVisible = resolveSidebarRailVisible({
+    windowHeaderRendered,
+    isOpen: isDesktopAgentListOpen,
+  });
   const hasTopLeftWindowControls = useHasWindowChromeObstruction("top-left");
   const appChromeLayout = resolveDesktopAppChromeLayout({
+    windowHeaderRendered,
     desktopSidebarRendered: desktopSidebarVisible,
     hasTopLeftWindowControls,
-    sidebarControlsEnabled: chromeEnabled && !isWorkspaceFocusModeEnabled,
   });
   const sidebarChrome = (
     <SidebarChrome
       mounted={isCompactLayout ? chromeEnabled : desktopSidebarMounted}
       presentation={sidebarPresentation}
       keyboardShortcutsEnabled={keyboardShortcutsEnabled}
+      windowHeaderRendered={windowHeaderRendered}
+      railVisible={sidebarRailVisible}
     />
   );
   let themedSidebarChrome = sidebarChrome;
   if (isWeb) {
     themedSidebarChrome = <AppearanceStyleBoundary>{sidebarChrome}</AppearanceStyleBoundary>;
   }
+  const { surfaceStyle, contentStyle } = resolveWindowHeaderStyles(
+    windowHeaderRendered,
+    desktopSidebarVisible || sidebarRailVisible,
+  );
   const workspaceChrome = (
-    <WindowLayoutSurface compact={isCompactLayout} style={rowStyle}>
+    <WindowLayoutSurface
+      compact={isCompactLayout}
+      style={rowStyle}
+      belowWindowHeader={windowHeaderRendered}
+    >
       <WorkspaceLayoutModePublisher />
       {!isCompactLayout ? (
         <WindowChromeRegion corners={appChromeLayout.sidebarCorners}>
@@ -519,7 +623,7 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
         <WindowChromeRegion
           corners={isCompactLayout && chromeEnabled ? "both" : appChromeLayout.contentCorners}
         >
-          <View style={flexStyle}>{children}</View>
+          <View style={contentStyle}>{children}</View>
         </WindowChromeRegion>
       </WorkspaceExplorerOpenGesture>
     </WindowLayoutSurface>
@@ -528,24 +632,13 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   // Native panel gesture hosts outlive appearance keys, like native navigators.
   // Their tracked styles update in place; web numeric styles still need remounting.
   const surface = (
-    <View style={layoutStyles.surfaceFill}>
+    <View style={surfaceStyle}>
+      <WindowHeaderSlot rendered={windowHeaderRendered} />
       {workspaceChrome}
       <AddHostFlowHost />
       <HostRefusalSheetHost />
       <WorkspaceArchiveShortcutHandler />
       <AppearanceStyleBoundary>
-        {!isCompactLayout && appChromeLayout.sidebarToggleOwner === "window" ? (
-          <WindowChromeRegion corners="top-left">
-            <WindowChromeSafeArea
-              placement="inline"
-              horizontalPadding={WINDOW_SIDEBAR_TOGGLE_HORIZONTAL_PADDING}
-              pointerEvents="box-none"
-              style={layoutStyles.windowSidebarToggle}
-            >
-              <WindowSidebarMenuToggle />
-            </WindowChromeSafeArea>
-          </WindowChromeRegion>
-        ) : null}
         <DesktopWindowControls />
         <FloatingPanelPortalHost />
       </AppearanceStyleBoundary>
@@ -647,10 +740,14 @@ function SidebarChrome({
   mounted,
   presentation,
   keyboardShortcutsEnabled,
+  windowHeaderRendered,
+  railVisible,
 }: {
+  railVisible: boolean;
   mounted: boolean;
   presentation: LeftSidebarPresentation;
   keyboardShortcutsEnabled: boolean;
+  windowHeaderRendered: boolean;
 }) {
   const isCompactLayout = useIsCompactFormFactor();
   const isMobileActive = useIsMobilePanelActive("agent-list");
@@ -667,8 +764,11 @@ function SidebarChrome({
       keyboardNavigationActive={keyboardShortcutsEnabled && hardwareKeyboardPresent}
     >
       {mounted || presentation === "suspended" ? (
-        <LeftSidebar active={active} desktopOverlay={overlay && !isCompactLayout} />
+        <WindowHeaderProvider value={windowHeaderRendered}>
+          <LeftSidebar active={active} desktopOverlay={overlay && !isCompactLayout} />
+        </WindowHeaderProvider>
       ) : null}
+      {railVisible ? <SidebarRail /> : null}
       <WorkspaceShortcutTargetsSubscriber enabled={keyboardShortcutsEnabled} />
     </SidebarModelProvider>
   );
@@ -1078,15 +1178,31 @@ const layoutStyles = StyleSheet.create((theme) => ({
     flex: 1,
     backgroundColor: theme.colors.surface0,
   },
-  windowSidebarToggle: {
-    position: "absolute",
-    top: 1,
-    left: 0,
-    zIndex: 20,
-    height: HEADER_INNER_HEIGHT,
+  surfaceFillSidebar: {
+    flex: 1,
+    backgroundColor: theme.colors.surfaceSidebar,
+  },
+  windowHeader: {
+    height: DESKTOP_TRAFFIC_LIGHT_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
-    borderBottomWidth: theme.borderWidth[1],
-    borderBottomColor: "transparent",
+  },
+  windowHeaderContent: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  contentCard: {
+    flex: 1,
+    marginRight: DESKTOP_CONTENT_CARD_INSET,
+    marginBottom: DESKTOP_CONTENT_CARD_INSET,
+    borderRadius: DESKTOP_CONTENT_CARD_RADIUS,
+    borderWidth: DESKTOP_CONTENT_CARD_BORDER_WIDTH,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface0,
+    overflow: "hidden",
+  },
+  contentCardNoSidebar: {
+    marginLeft: DESKTOP_CONTENT_CARD_INSET,
   },
 }));

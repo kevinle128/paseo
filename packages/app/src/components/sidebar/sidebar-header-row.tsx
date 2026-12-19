@@ -1,10 +1,20 @@
 import { PressHighlight as Pressable } from "@/components/ui/press-highlight";
-import { useCallback, useState, type ComponentType, type ReactNode, type Ref } from "react";
-import { Text, View } from "react-native";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type ComponentType,
+  type ReactNode,
+  type Ref,
+} from "react";
+import { Pressable as RailPressable, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { HEADER_INNER_HEIGHT, HEADER_INNER_HEIGHT_MOBILE } from "@/constants/layout";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { Shortcut } from "@/components/ui/shortcut";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { SidebarFooterIconHighlight } from "@/components/sidebar/sidebar-footer-icon-highlight";
+import { useSidebarRail } from "@/components/sidebar/sidebar-rail-context";
 import { density, densityIconBox } from "@/styles/density";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 
@@ -37,9 +47,72 @@ interface SidebarHeaderRowProps {
    */
   trailing?: ReactNode;
   rowRef?: Ref<View>;
+  /** The icon rail leaves this row out. Only built-in rows and plugin `SidebarRow`s show there. */
+  omitInRail?: boolean;
 }
 
-export function SidebarHeaderRow({
+/** A header row, or its icon-only button when it renders in the sidebar's icon rail. */
+export function SidebarHeaderRow(props: SidebarHeaderRowProps) {
+  const rail = useSidebarRail();
+  if (rail && props.omitInRail) return null;
+  return rail ? (
+    <SidebarRailRow {...props} registerIconRow={rail.registerIconRow} />
+  ) : (
+    <SidebarFullRow {...props} />
+  );
+}
+
+function SidebarRailRow({
+  icon,
+  label,
+  onPress,
+  isActive = false,
+  testID,
+  accessibilityLabel,
+  shortcutKeys = null,
+  registerIconRow,
+}: SidebarHeaderRowProps & { registerIconRow: () => () => void }) {
+  const hasIcon = icon !== null;
+  useEffect(() => (hasIcon ? registerIconRow() : undefined), [hasIcon, registerIconRow]);
+  if (!icon) return null;
+  const railTestID = testID ? `sidebar-rail-${testID}` : undefined;
+  return (
+    <Tooltip delayDuration={300}>
+      <TooltipTrigger asChild>
+        <RailPressable
+          style={styles.railButton}
+          testID={railTestID}
+          nativeID={railTestID}
+          collapsable={false}
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel ?? label}
+          accessibilityState={isActive ? SELECTED_STATE : undefined}
+          onPress={onPress}
+        >
+          {({ hovered, pressed }) => (
+            <>
+              <SidebarFooterIconHighlight visible={pressed || isActive} />
+              <DensityIcon
+                icon={icon}
+                size="md"
+                color={hovered || isActive ? "foreground" : "foregroundMuted"}
+              />
+            </>
+          )}
+        </RailPressable>
+      </TooltipTrigger>
+      <TooltipContent side="right" align="center" offset={8}>
+        <View style={styles.railTooltip}>
+          <Text style={styles.railTooltipText}>{label}</Text>
+          {shortcutKeys ? <Shortcut chord={shortcutKeys} /> : null}
+        </View>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function SidebarFullRow({
   icon,
   label,
   onPress,
@@ -182,6 +255,21 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: theme.spacing[1],
     paddingRight: theme.spacing[2],
+  },
+  railButton: {
+    width: density.iconButton,
+    height: density.iconButton,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  railTooltip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+  },
+  railTooltipText: {
+    fontSize: theme.fontSize.base,
+    color: theme.colors.popoverForeground,
   },
 }));
 

@@ -394,7 +394,9 @@ test.describe("Plugin sidebar items", () => {
     await expect(page.getByText("Plugin failed", { exact: false })).toHaveCount(0);
   });
 
-  test("a plugin screen keeps the sidebar toggle before its title", async ({ page }) => {
+  test("a plugin screen keeps the sidebar toggle in the window header above its title", async ({
+    page,
+  }) => {
     await page.setViewportSize(WIDE);
     await gotoWorkspace(page, workspaceId);
     await approveSidebarPluginsInUi(page);
@@ -407,7 +409,7 @@ test.describe("Plugin sidebar items", () => {
     await expect(visibleTestId(page, "menu-button")).toBeVisible();
     const toggle = await boxOf(visibleTestId(page, "menu-button"));
     const title = await boxOf(screenTitle(page));
-    expect(toggle.x + toggle.width).toBeLessThanOrEqual(title.x);
+    expect(toggle.y + toggle.height).toBeLessThanOrEqual(title.y);
     await qaScreenshot(page, "plugin-screen-sidebar-collapsed");
 
     await visibleTestId(page, "menu-button").click();
