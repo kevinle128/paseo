@@ -7,7 +7,9 @@ import {
 } from "@/window-layout";
 import {
   canDesktopAppSidebarShare,
+  DESKTOP_CONTENT_CARD_HORIZONTAL_CHROME,
   resolveDesktopAppChromeLayout,
+  resolveDesktopSidebarViewportWidth,
   resolveSidebarRailVisible,
   resolveDesktopAppContentMinimum,
   resolveDesktopSidebarInsetLeft,
@@ -183,6 +185,29 @@ describe("desktop sidebar layout", () => {
     expect(resolveSidebarRailVisible({ windowHeaderRendered: true, isOpen: true })).toBe(false);
     // Compact layouts and focus mode render no window header, so they get no rail.
     expect(resolveSidebarRailVisible({ windowHeaderRendered: false, isOpen: false })).toBe(false);
+  });
+
+  it("keeps the workspace card at its minimum beside a persisted wide sidebar", () => {
+    const viewportWidth = resolveDesktopSidebarViewportWidth({
+      windowWidth: 751,
+      insetLeft: 0,
+      insetRight: 0,
+      windowHeaderRendered: true,
+    });
+    const sidebarWidth = resolveDesktopSidebarWidth({ requestedWidth: 600, viewportWidth });
+    // 751 less the sidebar and the card's inset and borders still leaves the 400 minimum.
+    expect(751 - sidebarWidth - DESKTOP_CONTENT_CARD_HORIZONTAL_CHROME).toBe(400);
+  });
+
+  it("uses the plain safe viewport without a content card", () => {
+    expect(
+      resolveDesktopSidebarViewportWidth({
+        windowWidth: 751,
+        insetLeft: 5,
+        insetRight: 6,
+        windowHeaderRendered: false,
+      }),
+    ).toBe(740);
   });
 
   it("clamps a persisted wide sidebar to preserve the center pane", () => {

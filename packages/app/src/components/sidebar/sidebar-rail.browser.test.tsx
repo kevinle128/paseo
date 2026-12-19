@@ -34,6 +34,24 @@ describe("sidebar icon rail", () => {
     expect(container.querySelector('[data-testid="row"]')).toBeNull();
   });
 
+  it("leaves out a row marked to stay out of the rail, and hides its item", () => {
+    act(() =>
+      root.render(
+        <SidebarRailItemSlot>
+          <SidebarHeaderRow
+            icon={Plus}
+            label="Legacy"
+            onPress={vi.fn()}
+            testID="legacy"
+            omitInRail
+          />
+        </SidebarRailItemSlot>,
+      ),
+    );
+    expect(container.querySelector('[data-testid="sidebar-rail-legacy"]')).toBeNull();
+    expect(getComputedStyle(container.children[0] as Element).display).toBe("none");
+  });
+
   it("hides an item whose rows have no icon", () => {
     act(() =>
       root.render(

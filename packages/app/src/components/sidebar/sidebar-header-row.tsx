@@ -47,11 +47,14 @@ interface SidebarHeaderRowProps {
    */
   trailing?: ReactNode;
   rowRef?: Ref<View>;
+  /** The icon rail leaves this row out. Only built-in rows and plugin `SidebarRow`s show there. */
+  omitInRail?: boolean;
 }
 
 /** A header row, or its icon-only button when it renders in the sidebar's icon rail. */
 export function SidebarHeaderRow(props: SidebarHeaderRowProps) {
   const rail = useSidebarRail();
+  if (rail && props.omitInRail) return null;
   return rail ? (
     <SidebarRailRow {...props} registerIconRow={rail.registerIconRow} />
   ) : (

@@ -79,10 +79,10 @@ import { DESKTOP_TRAFFIC_LIGHT_HEIGHT, useIsCompactFormFactor } from "@/constant
 import {
   canDesktopAppSidebarShare,
   DESKTOP_CONTENT_CARD_BORDER_WIDTH,
-  DESKTOP_CONTENT_CARD_HORIZONTAL_CHROME,
   DESKTOP_CONTENT_CARD_INSET,
   DESKTOP_CONTENT_CARD_RADIUS,
   resolveDesktopAppChromeLayout,
+  resolveDesktopSidebarViewportWidth,
   resolveSidebarRailVisible,
   resolveDesktopAppContentMinimum,
   resolveDesktopSidebarVisibility,
@@ -155,6 +155,7 @@ import {
   WindowChromeSafeArea,
   WindowHeaderProvider,
   useIsWindowHeaderSuppressed,
+  usePublishWindowHeaderRendered,
 } from "@/utils/desktop-window";
 import {
   buildOpenProjectRoute,
@@ -485,7 +486,6 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   const sidebarWidth = usePanelStore((state) => state.sidebarWidth);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const viewportWidth = windowWidth - insets.left - insets.right;
   const divisionLayout = resolveDesktopDivisionLayout({
     geometry: useWindowLayout(),
     windowWidth,
@@ -542,6 +542,7 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
     isFocusModeEnabled: isWorkspaceFocusModeEnabled,
     isSuppressed: isWindowHeaderSuppressed,
   });
+  usePublishWindowHeaderRendered(windowHeaderRendered);
   const desktopSidebarVisible = resolveDesktopSidebarVisibility({
     chromeEnabled,
     isCompactLayout,
@@ -551,9 +552,12 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
     canShare: canDesktopAppSidebarShare({
       contentMinimumWidth: appContentMinimumWidth,
       requestedSidebarWidth: sidebarWidth,
-      viewportWidth: windowHeaderRendered
-        ? viewportWidth - DESKTOP_CONTENT_CARD_HORIZONTAL_CHROME
-        : viewportWidth,
+      viewportWidth: resolveDesktopSidebarViewportWidth({
+        windowWidth,
+        insetLeft: insets.left,
+        insetRight: insets.right,
+        windowHeaderRendered,
+      }),
     }),
   });
   const { presentation: sidebarPresentation, visible: sidebarVisible } =

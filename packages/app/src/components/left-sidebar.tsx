@@ -39,6 +39,7 @@ import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface"
 import { SidebarCloseButton } from "@/components/headers/sidebar-close-button";
 import {
   resolveDesktopSidebarInsetLeft,
+  resolveDesktopSidebarViewportWidth,
   SIDEBAR_RAIL_WIDTH,
   resolveDesktopSidebarInsetTop,
   resolveDesktopSidebarWidth,
@@ -102,6 +103,7 @@ import { useSidebarNavItems } from "@/sidebar-nav/use-sidebar-nav-items";
 import { usePanelStore } from "@/stores/panel-store";
 import {
   useHasWindowHeader,
+  usePublishedWindowHeaderRendered,
   useOwnsWindowChromeCorner,
   WindowChromeSafeArea,
 } from "@/utils/desktop-window";
@@ -845,7 +847,13 @@ function DesktopSidebar({
   const setSidebarWidth = usePanelStore((state) => state.setSidebarWidth);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const viewportWidth = windowWidth - insets.left - insets.right;
+  const windowHeaderRendered = usePublishedWindowHeaderRendered();
+  const viewportWidth = resolveDesktopSidebarViewportWidth({
+    windowWidth,
+    insetLeft: insets.left,
+    insetRight: insets.right,
+    windowHeaderRendered,
+  });
   const divisionLayout = resolveDesktopDivisionLayout({
     geometry: useWindowLayout(),
     windowWidth,

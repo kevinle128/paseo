@@ -83,6 +83,39 @@ export function useSuppressWindowHeader(active: boolean): void {
   }, [active]);
 }
 
+// The shell decides whether the header row and content card exist; the sidebar width, resolved in
+// providers above the shell and in the sidebar itself, must subtract the card with the same answer.
+let windowHeaderRenderedPublished = false;
+const windowHeaderRenderedListeners = new Set<() => void>();
+
+function subscribeWindowHeaderRendered(listener: () => void): () => void {
+  windowHeaderRenderedListeners.add(listener);
+  return () => windowHeaderRenderedListeners.delete(listener);
+}
+
+function windowHeaderRenderedSnapshot(): boolean {
+  return windowHeaderRenderedPublished;
+}
+
+export function usePublishedWindowHeaderRendered(): boolean {
+  return useSyncExternalStore(
+    subscribeWindowHeaderRendered,
+    windowHeaderRenderedSnapshot,
+    windowHeaderRenderedSnapshot,
+  );
+}
+
+export function usePublishWindowHeaderRendered(rendered: boolean): void {
+  useLayoutEffect(() => {
+    windowHeaderRenderedPublished = rendered;
+    for (const listener of windowHeaderRenderedListeners) listener();
+    return () => {
+      windowHeaderRenderedPublished = false;
+      for (const listener of windowHeaderRenderedListeners) listener();
+    };
+  }, [rendered]);
+}
+
 function windowChromeCornersFromFlags(topLeft: boolean, topRight: boolean): WindowChromeCorners {
   if (topLeft && topRight) return "both";
   if (topLeft) return "top-left";

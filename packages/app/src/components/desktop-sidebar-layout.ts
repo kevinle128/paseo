@@ -76,6 +76,23 @@ export const DESKTOP_CONTENT_CARD_RADIUS = 10;
 export const DESKTOP_CONTENT_CARD_HORIZONTAL_CHROME =
   DESKTOP_CONTENT_CARD_INSET + 2 * DESKTOP_CONTENT_CARD_BORDER_WIDTH;
 
+/**
+ * The width the docked sidebar and the content card share: the safe viewport, less the card's
+ * inset and borders when the card exists. The dock decision, the rendered sidebar width and the
+ * resize clamp all read this one value.
+ */
+export function resolveDesktopSidebarViewportWidth(input: {
+  windowWidth: number;
+  insetLeft: number;
+  insetRight: number;
+  windowHeaderRendered: boolean;
+}): number {
+  const safeWidth = input.windowWidth - input.insetLeft - input.insetRight;
+  return input.windowHeaderRendered
+    ? safeWidth - DESKTOP_CONTENT_CARD_HORIZONTAL_CHROME
+    : safeWidth;
+}
+
 /** Width of the icon rail a closed docked sidebar leaves beside the content card. */
 export const SIDEBAR_RAIL_WIDTH = 52;
 
