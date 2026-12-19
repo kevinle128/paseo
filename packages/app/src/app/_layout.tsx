@@ -75,11 +75,7 @@ import { HostChooserModal, useHostChooser } from "@/hosts/host-chooser";
 import { HostConfirmationSheet } from "@/hosts/host-confirmation-sheet";
 import { ExternalProtocolPromptSheet } from "@/external-protocol";
 import { PluginExecutionApprovalSheet } from "@/plugins/execution-approval/sheet";
-import {
-  DESKTOP_TRAFFIC_LIGHT_OFFSET_Y,
-  DESKTOP_WINDOW_HEADER_HEIGHT,
-  useIsCompactFormFactor,
-} from "@/constants/layout";
+import { DESKTOP_TRAFFIC_LIGHT_OFFSET_Y, useIsCompactFormFactor } from "@/constants/layout";
 import {
   canDesktopAppSidebarShare,
   DESKTOP_CONTENT_CARD_BORDER_WIDTH,
@@ -158,9 +154,11 @@ import {
   WindowChromeRegion,
   WindowChromeSafeArea,
   WindowHeaderProvider,
+  useCustomDesktopWindowControls,
   useIsWindowHeaderSuppressed,
   usePublishWindowHeaderRendered,
 } from "@/utils/desktop-window";
+import { resolveDesktopWindowHeaderHeight } from "@/desktop/window-chrome-presentation";
 import {
   buildOpenProjectRoute,
   parseHostWorkspaceRouteFromPathname,
@@ -410,8 +408,11 @@ const MOBILE_WEB_GESTURE_TOUCH_ACTION = isWeb ? "auto" : "pan-y";
  * The Windows and Linux window controls draw over its right end.
  */
 function WindowHeader() {
+  const { mode } = useCustomDesktopWindowControls();
+  const height = resolveDesktopWindowHeaderHeight(mode);
+  const style = useMemo(() => [layoutStyles.windowHeader, { height }], [height]);
   return (
-    <TitlebarDragSurface style={layoutStyles.windowHeader} testID="window-header">
+    <TitlebarDragSurface style={style} testID="window-header">
       <WindowChromeRegion corners="both">
         <WindowChromeSafeArea
           placement="inline"
@@ -1187,7 +1188,6 @@ const layoutStyles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surfaceSidebar,
   },
   windowHeader: {
-    height: DESKTOP_WINDOW_HEADER_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
   },

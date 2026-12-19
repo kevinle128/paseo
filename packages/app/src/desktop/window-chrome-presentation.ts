@@ -1,4 +1,4 @@
-import { DESKTOP_WINDOW_CONTROLS_HEIGHT } from "@/constants/layout";
+import { DESKTOP_WINDOW_CONTROLS_HEIGHT, DESKTOP_WINDOW_HEADER_HEIGHT } from "@/constants/layout";
 import type { DesktopWindowChromeMode } from "@/desktop/host";
 
 export type CustomDesktopWindowChromeMode = Extract<
@@ -45,4 +45,18 @@ export function getDesktopWindowControlsPresentation(
 
 export function getDesktopWindowControlsWidth(mode: CustomDesktopWindowChromeMode): number {
   return getDesktopWindowControlsPresentation(mode).controlWidth * 3;
+}
+
+/**
+ * The window header row is sized to center on the macOS traffic lights; with custom Windows and
+ * Linux controls it grows to contain the caption rail drawn over its right end.
+ */
+export function resolveDesktopWindowHeaderHeight(
+  mode: CustomDesktopWindowChromeMode | null,
+): number {
+  if (!mode) return DESKTOP_WINDOW_HEADER_HEIGHT;
+  return Math.max(
+    DESKTOP_WINDOW_HEADER_HEIGHT,
+    getDesktopWindowControlsPresentation(mode).railHeight,
+  );
 }
