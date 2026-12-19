@@ -8,6 +8,7 @@ import {
 import {
   canDesktopAppSidebarShare,
   resolveDesktopAppChromeLayout,
+  resolveSidebarRailVisible,
   resolveDesktopAppContentMinimum,
   resolveDesktopSidebarInsetLeft,
   resolveDesktopSidebarInsetTop,
@@ -175,6 +176,13 @@ describe("desktop sidebar layout", () => {
         hasTopLeftWindowControls: true,
       }),
     ).toEqual({ sidebarCorners: "none", contentCorners: "both" });
+  });
+
+  it("shows the icon rail only when the user closed the sidebar below a window header", () => {
+    expect(resolveSidebarRailVisible({ windowHeaderRendered: true, isOpen: false })).toBe(true);
+    expect(resolveSidebarRailVisible({ windowHeaderRendered: true, isOpen: true })).toBe(false);
+    // Compact layouts and focus mode render no window header, so they get no rail.
+    expect(resolveSidebarRailVisible({ windowHeaderRendered: false, isOpen: false })).toBe(false);
   });
 
   it("clamps a persisted wide sidebar to preserve the center pane", () => {

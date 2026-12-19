@@ -3,7 +3,15 @@ import CalendarClock from "lucide-react-native/icons/calendar-clock";
 import History from "lucide-react-native/icons/rotate-ccw-clock";
 import Plus from "lucide-react-native/icons/plus";
 import Search from "lucide-react-native/icons/search";
-import { memo, useCallback, useMemo, useRef, type ComponentType, type ReactNode } from "react";
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useMemo,
+  useRef,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { View, type StyleProp, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -36,6 +44,8 @@ interface SidebarNavRowsProps extends SidebarNavRowProps {
   style?: StyleProp<ViewStyle>;
   /** Sits to the right of the first row, which shrinks to make room. */
   firstRowTrailing?: ReactNode;
+  /** Wraps each item's rows, such as the icon rail's per-item slot. */
+  itemWrapper?: ComponentType<{ children: ReactNode }>;
 }
 
 /** The top-level items the user keeps visible, in display order. */
@@ -49,26 +59,35 @@ export function useVisibleSidebarNavItems() {
  * `sidebarNavItems` preference. Renders nothing — not even the bordered group
  * wrapper — when every item is hidden and there is no `firstRowTrailing`.
  */
-export function SidebarNavRows({ style, onBeforeNavigate, firstRowTrailing }: SidebarNavRowsProps) {
+export function SidebarNavRows({
+  style,
+  onBeforeNavigate,
+  firstRowTrailing,
+  itemWrapper: ItemWrapper,
+}: SidebarNavRowsProps) {
   const visibleItems = useVisibleSidebarNavItems();
   const groupRef = useRef<View | null>(null);
 
   if (visibleItems.length === 0 && !firstRowTrailing) return null;
 
   const [firstRow, ...restRows] = visibleItems.map((item) => {
+    let row: ReactNode;
     if (item.kind === "plugin") {
-      return (
+      row = (
         <PluginSidebarItem
-          key={item.key}
           group={item.group}
           section="header"
           fallbackAnchorRef={groupRef}
           onBeforeNavigate={onBeforeNavigate}
         />
       );
+    } else {
+      const Row = BUILTIN_ROWS[item.id];
+      row = <Row onBeforeNavigate={onBeforeNavigate} />;
     }
-    const Row = BUILTIN_ROWS[item.id];
-    return <Row key={item.key} onBeforeNavigate={onBeforeNavigate} />;
+    return (
+      <Fragment key={item.key}>{ItemWrapper ? <ItemWrapper>{row}</ItemWrapper> : row}</Fragment>
+    );
   });
 
   return (

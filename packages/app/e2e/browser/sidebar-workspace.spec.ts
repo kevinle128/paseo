@@ -743,6 +743,28 @@ test.describe("Half-screen desktop layout", () => {
     await expect(page.getByTestId("menu-button")).toHaveCount(1);
   });
 
+  test("leaves an icon rail when the sidebar is closed and replaces it when reopened", async ({
+    page,
+  }) => {
+    await gotoAppShell(page);
+    const toggle = page.getByTestId("window-header").getByTestId("menu-button");
+    const rail = page.getByTestId("sidebar-rail");
+    await expect(rail).not.toBeVisible();
+
+    await toggle.click();
+    await expect(rail).toBeVisible();
+    await expect(rail.getByTestId("sidebar-rail-sidebar-global-new-workspace")).toBeVisible();
+    await expect(rail.getByTestId("sidebar-rail-sidebar-search")).toBeVisible();
+    await expect(rail.getByTestId("sidebar-rail-hosts-trigger")).toBeVisible();
+    await expect(rail.getByTestId("sidebar-rail-help")).toBeVisible();
+    await expect(rail.getByTestId("sidebar-rail-settings")).toBeVisible();
+    await expect(page.getByTestId("sidebar-global-new-workspace")).not.toBeVisible();
+
+    await toggle.click();
+    await expect(rail).not.toBeVisible();
+    await expect(page.getByTestId("sidebar-global-new-workspace")).toBeVisible();
+  });
+
   test("yields app navigation to the settings split", async ({ page }) => {
     await gotoAppShell(page);
     await page.getByTestId("sidebar-settings").click();

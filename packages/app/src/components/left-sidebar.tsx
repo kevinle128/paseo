@@ -39,6 +39,7 @@ import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface"
 import { SidebarCloseButton } from "@/components/headers/sidebar-close-button";
 import {
   resolveDesktopSidebarInsetLeft,
+  SIDEBAR_RAIL_WIDTH,
   resolveDesktopSidebarInsetTop,
   resolveDesktopSidebarWidth,
 } from "@/components/desktop-sidebar-layout";
@@ -60,6 +61,7 @@ import { SidebarSelectionHost } from "@/sidebar-selection";
 import { SidebarNavRows, useVisibleSidebarNavItems } from "@/components/sidebar/sidebar-nav-rows";
 import { SidebarFooterIconHighlight } from "@/components/sidebar/sidebar-footer-icon-highlight";
 import { SidebarHelpMenu } from "@/components/sidebar/sidebar-help-menu";
+import { SidebarRailItemSlot } from "@/components/sidebar/sidebar-rail-context";
 import { SidebarFooterOverflowMenu } from "@/components/sidebar/sidebar-footer-overflow-menu";
 import {
   resolveSidebarFooterLayout,
@@ -169,6 +171,39 @@ interface DesktopSidebarProps extends SidebarSharedProps {
   overlay: boolean;
 }
 
+function useSidebarHostAndSettingsHandlers() {
+  const isCompactLayout = useIsCompactFormFactor();
+  const activeWorkspace = useActiveWorkspaceSelection();
+
+  // Workspace destinations close the overlay; Settings retains it for the return journey.
+  const handleSettings = useCallback(() => {
+    openSettingsFromSidebar({ workspace: activeWorkspace, isCompact: isCompactLayout });
+  }, [activeWorkspace, isCompactLayout]);
+
+  const handleAddHost = useAddHost();
+
+  const handleManageHosts = useCallback(() => {
+    openSettingsFromSidebar({
+      workspace: activeWorkspace,
+      isCompact: isCompactLayout,
+      route: buildSettingsSectionRoute("hosts"),
+    });
+  }, [activeWorkspace, isCompactLayout]);
+
+  const handleOpenHostSettings = useCallback(
+    (serverId: string) => {
+      openSettingsFromSidebar({
+        workspace: activeWorkspace,
+        isCompact: isCompactLayout,
+        route: buildSettingsHostSectionRoute(serverId, "daemon"),
+      });
+    },
+    [activeWorkspace, isCompactLayout],
+  );
+
+  return { handleSettings, handleAddHost, handleManageHosts, handleOpenHostSettings };
+}
+
 export const LeftSidebar = memo(function LeftSidebar({
   active,
   desktopOverlay,
@@ -181,7 +216,6 @@ export const LeftSidebar = memo(function LeftSidebar({
   const insets = useSafeAreaInsets();
   const windowInsets = useWindowSafeAreaInsets();
   const isCompactLayout = useIsCompactFormFactor();
-  const activeWorkspace = useActiveWorkspaceSelection();
   const showMobileAgent = usePanelStore((state) => state.showMobileAgent);
 
   const {
@@ -223,30 +257,8 @@ export const LeftSidebar = memo(function LeftSidebar({
     void openProjectPicker();
   }, [openProjectPicker]);
 
-  const handleSettings = useCallback(() => {
-    openSettingsFromSidebar({ workspace: activeWorkspace, isCompact: isCompactLayout });
-  }, [activeWorkspace, isCompactLayout]);
-
-  const handleAddHost = useAddHost();
-
-  const handleManageHosts = useCallback(() => {
-    openSettingsFromSidebar({
-      workspace: activeWorkspace,
-      isCompact: isCompactLayout,
-      route: buildSettingsSectionRoute("hosts"),
-    });
-  }, [activeWorkspace, isCompactLayout]);
-
-  const handleOpenHostSettings = useCallback(
-    (serverId: string) => {
-      openSettingsFromSidebar({
-        workspace: activeWorkspace,
-        isCompact: isCompactLayout,
-        route: buildSettingsHostSectionRoute(serverId, "daemon"),
-      });
-    },
-    [activeWorkspace, isCompactLayout],
-  );
+  const { handleSettings, handleAddHost, handleManageHosts, handleOpenHostSettings } =
+    useSidebarHostAndSettingsHandlers();
 
   const labels = useMemo(
     (): SidebarLabels => ({
@@ -320,6 +332,46 @@ export const LeftSidebar = memo(function LeftSidebar({
   );
 });
 
+/**
+ * The narrow icon strip a closed docked sidebar leaves behind: the header items as icon buttons,
+ * then Hosts, Help and Settings. Each button does what its sidebar row does.
+ */
+export const SidebarRail = memo(function SidebarRail() {
+  const { t } = useTranslation();
+  const settingsKeys = useShortcutKeys("paseo/settings.toggle");
+  const { handleSettings, handleAddHost, handleManageHosts, handleOpenHostSettings } =
+    useSidebarHostAndSettingsHandlers();
+  return (
+    <View style={styles.rail} testID="sidebar-rail">
+      <ScrollView
+        style={styles.railNavScroll}
+        contentContainerStyle={styles.railNav}
+        showsVerticalScrollIndicator={false}
+      >
+        <SidebarNavRows style={styles.railRows} itemWrapper={SidebarRailItemSlot} />
+      </ScrollView>
+      <View style={styles.railFooter}>
+        <SidebarHostPicker
+          rail
+          label={t("sidebar.actions.hosts")}
+          onAddHost={handleAddHost}
+          onManageHosts={handleManageHosts}
+          onOpenHostSettings={handleOpenHostSettings}
+        />
+        <SidebarHelpMenu rail />
+        <FooterIconButton
+          onPress={handleSettings}
+          testID="sidebar-rail-settings"
+          tooltipSide="right"
+          label={t("sidebar.actions.settings")}
+          icon={Settings}
+          shortcutKeys={settingsKeys}
+        />
+      </View>
+    </View>
+  );
+});
+
 function sidebarHostOptionTestID(serverId: string): string {
   return `sidebar-host-row-${serverId}`;
 }
@@ -332,7 +384,9 @@ function FooterIconButton({
   icon,
   iconSizeAdjustment = 0,
   shortcutKeys,
+  tooltipSide = "top",
 }: {
+  tooltipSide?: "top" | "right";
   onPress: () => void;
   testID: string;
   label: string;
@@ -369,7 +423,7 @@ function FooterIconButton({
           )}
         </Pressable>
       </TooltipTrigger>
-      <TooltipContent side="top" align="center" offset={8} testID={`${testID}-tooltip`}>
+      <TooltipContent side={tooltipSide} align="center" offset={8} testID={`${testID}-tooltip`}>
         <IconTooltipContent label={label} shortcutKeys={shortcutKeys} />
       </TooltipContent>
     </Tooltip>
@@ -381,7 +435,9 @@ function SidebarHostPicker({
   onAddHost,
   onManageHosts,
   onOpenHostSettings,
+  rail = false,
 }: {
+  rail?: boolean;
   label: string;
   onAddHost: () => void;
   onManageHosts: () => void;
@@ -414,7 +470,7 @@ function SidebarHostPicker({
       showActiveConnection
       searchable
       title={label}
-      desktopPlacement="top-start"
+      desktopPlacement={rail ? "right-end" : "top-start"}
       desktopMinWidth={328}
       addHostTestID="sidebar-host-add"
       hostOptionTestID={sidebarHostOptionTestID}
@@ -422,7 +478,8 @@ function SidebarHostPicker({
       <FooterIconButton
         buttonRef={triggerRef}
         onPress={handleOpen}
-        testID="sidebar-hosts-trigger"
+        testID={rail ? "sidebar-rail-hosts-trigger" : "sidebar-hosts-trigger"}
+        tooltipSide={rail ? "right" : "top"}
         label={label}
         icon={Server}
         // Server's two boxes fill more of the square than the other glyphs.
@@ -1098,6 +1155,29 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[2],
     paddingVertical: theme.spacing[1.5],
     gap: 2,
+  },
+  rail: {
+    width: SIDEBAR_RAIL_WIDTH,
+    alignItems: "center",
+    paddingVertical: theme.spacing[2],
+    backgroundColor: theme.colors.surfaceSidebar,
+  },
+  railNavScroll: {
+    flex: 1,
+    minHeight: 0,
+    alignSelf: "stretch",
+  },
+  railNav: {
+    alignItems: "center",
+  },
+  railRows: {
+    alignItems: "center",
+    gap: theme.spacing[1],
+  },
+  railFooter: {
+    alignItems: "center",
+    gap: theme.spacing[1],
+    paddingTop: theme.spacing[2],
   },
   footerIconButton: {
     width: density.iconButton,

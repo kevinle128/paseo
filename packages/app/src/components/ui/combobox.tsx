@@ -87,7 +87,7 @@ const FOCUSED_COMBOBOX_ACTION_SELECTOR =
   '[data-combobox-trailing-action] button, [data-combobox-trailing-action] [role="button"], [data-combobox-footer] button, [data-combobox-footer] [role="button"]';
 
 export type ComboboxOption = ComboboxOptionModel;
-export type ComboboxDesktopPlacement = "top-start" | "bottom-start" | "bottom-end";
+export type ComboboxDesktopPlacement = "top-start" | "bottom-start" | "bottom-end" | "right-end";
 
 export interface ComboboxProps {
   options: ComboboxOption[];

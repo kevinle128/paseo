@@ -55,7 +55,7 @@ import { ChangelogHost } from "@/changelog";
 import { OnboardingHost, useIsSetupDecisionPending } from "@/onboarding";
 import { AppDiagnosticHost } from "@/components/app-diagnostic-host";
 import { AppearanceStyleBoundary } from "@/components/appearance-style-boundary";
-import { LeftSidebar } from "@/components/left-sidebar";
+import { LeftSidebar, SidebarRail } from "@/components/left-sidebar";
 import { WindowSidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
 import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface";
 import { DesktopWindowControls } from "@/components/desktop/window-controls";
@@ -83,6 +83,7 @@ import {
   DESKTOP_CONTENT_CARD_INSET,
   DESKTOP_CONTENT_CARD_RADIUS,
   resolveDesktopAppChromeLayout,
+  resolveSidebarRailVisible,
   resolveDesktopAppContentMinimum,
   resolveDesktopSidebarVisibility,
   resolveSidebarActivity,
@@ -548,6 +549,10 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   useLayoutEffect(() => {
     applyPanelLayout({ isCompact: isCompactLayout, leftSidebar: sidebarPresentation });
   }, [applyPanelLayout, isCompactLayout, sidebarPresentation]);
+  const sidebarRailVisible = resolveSidebarRailVisible({
+    windowHeaderRendered,
+    isOpen: isDesktopAgentListOpen,
+  });
   const hasTopLeftWindowControls = useHasWindowChromeObstruction("top-left");
   const appChromeLayout = resolveDesktopAppChromeLayout({
     windowHeaderRendered,
@@ -560,6 +565,7 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
       presentation={sidebarPresentation}
       keyboardShortcutsEnabled={keyboardShortcutsEnabled}
       windowHeaderRendered={windowHeaderRendered}
+      railVisible={sidebarRailVisible}
     />
   );
   let themedSidebarChrome = sidebarChrome;
@@ -568,7 +574,7 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   }
   const { surfaceStyle, contentStyle } = resolveWindowHeaderStyles(
     windowHeaderRendered,
-    desktopSidebarVisible,
+    desktopSidebarVisible || sidebarRailVisible,
   );
   const workspaceChrome = (
     <WindowLayoutSurface compact={isCompactLayout} style={rowStyle}>
@@ -705,7 +711,9 @@ function SidebarChrome({
   presentation,
   keyboardShortcutsEnabled,
   windowHeaderRendered,
+  railVisible,
 }: {
+  railVisible: boolean;
   mounted: boolean;
   presentation: LeftSidebarPresentation;
   keyboardShortcutsEnabled: boolean;
@@ -730,6 +738,7 @@ function SidebarChrome({
           <LeftSidebar active={active} desktopOverlay={overlay && !isCompactLayout} />
         </WindowHeaderProvider>
       ) : null}
+      {railVisible ? <SidebarRail /> : null}
       <WorkspaceShortcutTargetsSubscriber enabled={keyboardShortcutsEnabled} />
     </SidebarModelProvider>
   );

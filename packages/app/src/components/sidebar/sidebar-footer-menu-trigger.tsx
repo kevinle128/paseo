@@ -17,11 +17,13 @@ export function SidebarFooterMenuTrigger({
   label,
   menuOpen,
   testID,
+  tooltipSide = "top",
 }: {
   icon: LucideIcon;
   label: string;
   menuOpen: boolean;
   testID: string;
+  tooltipSide?: "top" | "right";
 }): ReactElement {
   return (
     <Tooltip delayDuration={300} enabledOnDesktop={!menuOpen}>
@@ -46,7 +48,7 @@ export function SidebarFooterMenuTrigger({
           </DropdownMenuTrigger>
         </View>
       </TooltipTrigger>
-      <TooltipContent side="top" align="center" offset={8}>
+      <TooltipContent side={tooltipSide} align="center" offset={8}>
         <Text style={styles.tooltipText}>{label}</Text>
       </TooltipContent>
     </Tooltip>

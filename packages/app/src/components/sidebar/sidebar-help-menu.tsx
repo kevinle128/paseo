@@ -77,7 +77,7 @@ function HostVersionHint({ host }: { host: HostProfile }) {
 }
 
 /** The Help menu's trigger, and the menu it opens. */
-export function SidebarHelpMenu() {
+export function SidebarHelpMenu({ rail = false }: { rail?: boolean } = {}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
 
@@ -87,9 +87,16 @@ export function SidebarHelpMenu() {
         icon={CircleHelp}
         label={t("sidebar.help.trigger")}
         menuOpen={open}
-        testID="sidebar-help"
+        testID={rail ? "sidebar-rail-help" : "sidebar-help"}
+        tooltipSide={rail ? "right" : "top"}
       />
-      <DropdownMenuContent side="top" align="end" offset={8} width={280} testID="sidebar-help-menu">
+      <DropdownMenuContent
+        side={rail ? "right" : "top"}
+        align="end"
+        offset={8}
+        width={280}
+        testID="sidebar-help-menu"
+      >
         <SidebarHelpMenuItems />
       </DropdownMenuContent>
     </DropdownMenu>

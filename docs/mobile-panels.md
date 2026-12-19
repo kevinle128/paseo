@@ -19,6 +19,12 @@ workspace is an inset rounded card below it. Because the row owns the window's t
 sidebar and the card take no window-corner padding. Compact layouts and focus mode have no row and
 keep the older corner ownership (`resolveDesktopAppChromeLayout`).
 
+When the user closes the left sidebar on such a layout, a 52 px icon rail (`SidebarRail`) stays
+beside the card instead of the card moving to the window edge. The rail is not a presentation: the
+closed sidebar is still `overlay`, so its host, gestures and shortcut subscribers keep working, and
+an opened overlay slides over the rail. A sidebar that is open but yields its width to a narrow
+window shows no rail (`resolveSidebarRailVisible`).
+
 ## Ownership
 
 React/Zustand owns the durable intent:

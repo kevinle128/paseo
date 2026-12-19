@@ -76,6 +76,20 @@ export const DESKTOP_CONTENT_CARD_RADIUS = 10;
 export const DESKTOP_CONTENT_CARD_HORIZONTAL_CHROME =
   DESKTOP_CONTENT_CARD_INSET + 2 * DESKTOP_CONTENT_CARD_BORDER_WIDTH;
 
+/** Width of the icon rail a closed docked sidebar leaves beside the content card. */
+export const SIDEBAR_RAIL_WIDTH = 52;
+
+/**
+ * The rail shows when the user closed the sidebar. A sidebar that is open but yields its width
+ * to a narrow window shows no rail.
+ */
+export function resolveSidebarRailVisible(input: {
+  windowHeaderRendered: boolean;
+  isOpen: boolean;
+}): boolean {
+  return input.windowHeaderRendered && !input.isOpen;
+}
+
 /**
  * The shared window header row sits level with the window controls and holds the sidebar toggle,
  * so it takes the top corners. Without the row, the sidebar owns the top-left corner when it
