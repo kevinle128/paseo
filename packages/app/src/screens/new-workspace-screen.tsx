@@ -1656,7 +1656,8 @@ export function NewWorkspaceScreen({
 
   const isComposerFullscreen = composerEditing.isFullscreen(isTerminalLaunch);
   // The fullscreen composer fills the window, so the shell drops its header row and inset card.
-  useSuppressWindowHeader(isComposerFullscreen);
+  // Gate on focus: a retained stack screen must not hide the header of the route pushed over it.
+  useSuppressWindowHeader(isScreenFocused && isComposerFullscreen);
   const composer = isTerminalLaunch ? (
     <Composer
       key="terminal"
