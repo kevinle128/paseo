@@ -13,6 +13,7 @@ vi.stubGlobal("React", React);
 // The Unistyles test double picks breakpoint values when a stylesheet is created, so the
 // header modules load only after the viewport is wide enough for the desktop layout.
 await page.viewport(1400, 800);
+const { SidebarRailVisibleProvider } = await import("@/utils/desktop-window");
 const { GridCellTrailingActions, WorkspaceHeaderSidebarToggle } =
   await import("./grid-cell-header");
 const { useWorkspaceExplorerControls } =
@@ -21,12 +22,14 @@ const { CompactHeader } = await import("@/components/headers/compact-header");
 const { CompactWorkspaceHeader } = await import("@/screens/workspace/compact-workspace-header");
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-const chrome = vi.hoisted(() => ({ ownsObstruction: false }));
+// `ownsObstruction`: the cell sits under left window controls (macOS windowed). `ownsCorner`
+// overrides who owns the top-left corner when it differs (web, Windows, Linux, fullscreen).
+const chrome = vi.hoisted(() => ({ ownsObstruction: false, ownsCorner: null as boolean | null }));
 
 vi.mock("@/utils/desktop-window", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/desktop-window")>()),
   useHasOwnedWindowChromeObstruction: () => chrome.ownsObstruction,
-  useOwnsWindowChromeCorner: () => chrome.ownsObstruction,
+  useOwnsWindowChromeCorner: () => chrome.ownsCorner ?? chrome.ownsObstruction,
   useHasWindowChromeObstruction: () => chrome.ownsObstruction,
 }));
 
@@ -37,6 +40,7 @@ const root = createRoot(container);
 afterEach(() => {
   act(() => root.render(null));
   chrome.ownsObstruction = false;
+  chrome.ownsCorner = null;
 });
 
 const cell: WorkspaceGridCell = {
@@ -109,6 +113,51 @@ describe("grid cell header", () => {
     const maximize = container.querySelector('[data-testid="workspace-grid-cell-maximize"]')!;
     expect(container.querySelector('[data-testid="workspace-explorer-toggle"]')).toBeNull();
     expect(marginRight(maximize)).toBeLessThan(0);
+  });
+
+  it("shows the real sidebar toggle in the cell that owns the top-left corner without window controls", () => {
+    chrome.ownsCorner = true;
+    renderInCell(<WorkspaceHeaderSidebarToggle />);
+    expect(container.querySelector("button")).not.toBeNull();
+
+    chrome.ownsCorner = false;
+    renderInCell(<WorkspaceHeaderSidebarToggle />);
+    expect(container.childElementCount).toBe(0);
+  });
+
+  it("shows the real toggle in the compact header of the owning cell without window controls", () => {
+    // A fresh element each render: the chrome mock is not context, so React would skip a reused one.
+    const header = () => <CompactHeader navigation="menu" title="Workspace" titleTestID="title" />;
+    chrome.ownsCorner = true;
+    renderInCell(header());
+    expect(container.querySelector('[data-testid="menu-button"]')).not.toBeNull();
+
+    chrome.ownsCorner = false;
+    renderInCell(header());
+    expect(container.querySelector('[data-testid="menu-button"]')).toBeNull();
+  });
+
+  it("leaves the sidebar toggle to the rail band on web while the rail shows", () => {
+    chrome.ownsCorner = true;
+    const header = () => (
+      <SidebarRailVisibleProvider value>
+        <WorkspaceHeaderSidebarToggle />
+        <CompactHeader navigation="menu" title="Workspace" titleTestID="title" />
+      </SidebarRailVisibleProvider>
+    );
+    renderInCell(header());
+    expect(container.querySelector('[data-testid="menu-button"]')).toBeNull();
+  });
+
+  it("keeps an empty slot beside left window controls while the rail shows", () => {
+    chrome.ownsObstruction = true;
+    renderInCell(
+      <SidebarRailVisibleProvider value>
+        <WorkspaceHeaderSidebarToggle />
+      </SidebarRailVisibleProvider>,
+    );
+    expect(container.childElementCount).toBe(1);
+    expect(container.querySelector("button")).toBeNull();
   });
 
   it("keeps the sidebar slot only in the cell that owns the window controls", () => {

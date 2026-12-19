@@ -180,22 +180,7 @@ test.describe("New workspace: launching a terminal", () => {
 });
 
 async function expectNewWorkspaceHeaderHidden(page: Page): Promise<void> {
-  // The window header's toggle stays in the DOM on wide layouts; fullscreen must cover it.
-  await expect
-    .poll(() =>
-      page
-        .getByTestId("menu-button")
-        .filter({ visible: true })
-        .evaluateAll(
-          (toggles) =>
-            toggles.filter((toggle) => {
-              const box = toggle.getBoundingClientRect();
-              const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-              return top !== null && toggle.contains(top);
-            }).length,
-        ),
-    )
-    .toBe(0);
+  await expect(page.getByTestId("menu-button").filter({ visible: true })).toHaveCount(0);
 }
 
 async function expectNewWorkspaceHeaderVisible(page: Page): Promise<void> {
@@ -212,6 +197,8 @@ async function expectNewWorkspaceFullscreen(page: Page, submitLabel: string): Pr
   await expect(frame.getByRole("button")).toHaveCount(2);
   await expect(frame.getByRole("button", { name: submitLabel })).toBeVisible();
   await expectNewWorkspaceHeaderHidden(page);
+  // The closed sidebar's icon rail yields to the fullscreen composer, whose toggle is hidden.
+  await expect(page.getByTestId("sidebar-rail")).not.toBeVisible();
   const picker = (await page.getByRole("button", { name: "Workspace project" }).boundingBox())!;
   await expect
     .poll(() =>

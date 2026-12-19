@@ -9,6 +9,11 @@ import { useIsMobilePanelActive } from "@/mobile-panels/provider";
 import { MobilePanelOverlay } from "@/mobile-panels/presentation";
 import { RetainedPanelActivity } from "@/components/retained-panel";
 import {
+  useWindowChromeCorners,
+  useWindowChromeLeadingOffset,
+  WindowChromeRootRegion,
+} from "@/utils/desktop-window";
+import {
   isExplorerRowNarrow,
   resolveExplorerSidebarWidth,
   stepNarrowSidePanel,
@@ -63,6 +68,8 @@ function ExplorerFrameBase({
     if (width > 0 && height > 0) setContainerWidth(width);
   }, []);
   const overlay = presentation === "overlay";
+  const inheritedCorners = useWindowChromeCorners();
+  const inheritedLeadingOffset = useWindowChromeLeadingOffset();
   const settledOpen = useIsMobilePanelActive("file-explorer");
   const active = isWorkspaceActive && (overlay ? settledOpen : isOpen);
   const narrowRow = useNarrowRowSidePanel({
@@ -109,7 +116,20 @@ function ExplorerFrameBase({
         >
           <View style={styles.content}>
             {resizeEnabled ? geometry.resizeHandle : null}
-            <NarrowRowSidePanelContext value={narrowRow}>{children}</NarrowRowSidePanelContext>
+            <NarrowRowSidePanelContext value={narrowRow}>
+              {overlay ? (
+                children
+              ) : (
+                // MobilePanelOverlay restarts chrome ownership for a full-window overlay. A dock
+                // sits inside its row, so it keeps the row's corners and the rail's offset.
+                <WindowChromeRootRegion
+                  corners={inheritedCorners}
+                  leadingOffset={inheritedLeadingOffset}
+                >
+                  {children}
+                </WindowChromeRootRegion>
+              )}
+            </NarrowRowSidePanelContext>
           </View>
         </MobilePanelOverlay>
       </FileExplorerCloseGestureContext>

@@ -16,8 +16,13 @@ import type { WorkspacePaneContentModel } from "@/screens/workspace/workspace-pa
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
 import type { SplitPane } from "@/stores/workspace-layout-store";
 import type { WorkspaceTab } from "@/workspace-tabs/model";
+import { SidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
 import { WindowChromeRegion, WindowChromeSafeArea } from "@/utils/desktop-window";
-import { resolveDockHeaderAction, useIsNarrowRowSidePanel } from "./explorer-sidebar/narrow-row";
+import {
+  resolveDockHeaderAction,
+  resolveSidePanelChromeCorners,
+  useIsNarrowRowSidePanel,
+} from "./explorer-sidebar/narrow-row";
 
 interface ExplorerSidebarDockProps extends Pick<
   WorkspaceDesktopTabsRowProps,
@@ -131,10 +136,19 @@ export function ExplorerSidebarDock({
 
   return (
     <RetainedPanel active>
-      <WindowChromeRegion corners="top-right">
+      <WindowChromeRegion corners={resolveSidePanelChromeCorners(narrowRow)}>
         <View style={styles.dock} testID="workspace-explorer-sidebar">
           <TitlebarDragSurface style={styles.tabRailDragSurface} draggable={gridCell === null}>
             <WindowChromeSafeArea placement="inline" style={styles.tabRail}>
+              {narrowRow ? (
+                // The overlay covers the Main header, so it carries the sidebar toggle in its place:
+                // the real button, or the slot under the window toggle beside left window controls.
+                <SidebarMenuToggle
+                  style={styles.narrowToggleClearance}
+                  testID="side-panel-menu-button"
+                  nativeID="side-panel-menu-button"
+                />
+              ) : null}
               <View style={styles.tabRow}>
                 <WorkspaceDesktopTabsRow
                   host="explorer"
@@ -208,6 +222,8 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 0,
     backgroundColor: theme.colors.surfaceSidebar,
   },
+  // Lines the empty slot up with the window toggle, which sits one header padding in.
+  narrowToggleClearance: { marginLeft: theme.spacing[1] },
   tabRow: {
     flex: 1,
     minWidth: 0,

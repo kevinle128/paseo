@@ -36,10 +36,13 @@ import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface";
+import {
+  useRailOwnsSidebarToggle,
+  WindowSidebarMenuToggle,
+} from "@/components/headers/sidebar-menu-toggle";
 import { SidebarCloseButton } from "@/components/headers/sidebar-close-button";
 import {
   resolveDesktopSidebarInsetLeft,
-  resolveDesktopSidebarViewportWidth,
   SIDEBAR_RAIL_WIDTH,
   resolveDesktopSidebarInsetTop,
   resolveDesktopSidebarWidth,
@@ -101,12 +104,7 @@ import { PluginSidebarItem } from "@/plugins/sidebar-items";
 import { builtinSidebarNavLabelKey } from "@/sidebar-nav/model";
 import { useSidebarNavItems } from "@/sidebar-nav/use-sidebar-nav-items";
 import { usePanelStore } from "@/stores/panel-store";
-import {
-  useHasWindowHeader,
-  usePublishedWindowHeaderRendered,
-  useOwnsWindowChromeCorner,
-  WindowChromeSafeArea,
-} from "@/utils/desktop-window";
+import { useOwnsWindowChromeCorner, WindowChromeSafeArea } from "@/utils/desktop-window";
 import { useCloseAgentListGesture } from "@/mobile-panels/gestures";
 import { useLeftPanelWidth } from "@/mobile-panels/provider";
 import { MobilePanelOverlay } from "@/mobile-panels/presentation";
@@ -343,8 +341,18 @@ export const SidebarRail = memo(function SidebarRail() {
   const settingsKeys = useShortcutKeys("paseo/settings.toggle");
   const { handleSettings, handleAddHost, handleManageHosts, handleOpenHostSettings } =
     useSidebarHostAndSettingsHandlers();
+  const railOwnsToggle = useRailOwnsSidebarToggle();
   return (
     <View style={styles.rail} testID="sidebar-rail">
+      {/* The top band is the workspace header's height and stays empty: the traffic lights and the
+          sidebar toggle sit over it, and it drags the window. */}
+      <TitlebarDragSurface style={styles.railTopBand}>
+        {railOwnsToggle ? (
+          <View style={styles.railToggleSlot}>
+            <WindowSidebarMenuToggle style={styles.railToggle} />
+          </View>
+        ) : null}
+      </TitlebarDragSurface>
       <ScrollView
         style={styles.railNavScroll}
         contentContainerStyle={styles.railNav}
@@ -840,20 +848,11 @@ function DesktopSidebar({
   overlay,
 }: DesktopSidebarProps) {
   const ownsTopLeft = useOwnsWindowChromeCorner("top-left");
-  // A docked sidebar sits below the shared window header row, which is the drag surface, and
-  // the content card's border separates the two.
-  const belowWindowHeader = useHasWindowHeader() && !overlay;
   const hasActiveHostFilter = useSidebarViewStore((state) => state.hostFilters.length > 0);
   const setSidebarWidth = usePanelStore((state) => state.setSidebarWidth);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const windowHeaderRendered = usePublishedWindowHeaderRendered();
-  const viewportWidth = resolveDesktopSidebarViewportWidth({
-    windowWidth,
-    insetLeft: insets.left,
-    insetRight: insets.right,
-    windowHeaderRendered,
-  });
+  const viewportWidth = windowWidth - insets.left - insets.right;
   const divisionLayout = resolveDesktopDivisionLayout({
     geometry: useWindowLayout(),
     windowWidth,
@@ -931,7 +930,7 @@ function DesktopSidebar({
   );
   const desktopSidebarBorderStyle = useMemo(
     () => [
-      styles.desktopSidebarBorder(divisionLayout !== null, belowWindowHeader),
+      styles.desktopSidebarBorder(divisionLayout !== null),
       {
         flex: 1,
         paddingTop: insetsTop,
@@ -939,7 +938,7 @@ function DesktopSidebar({
         paddingLeft: resolveDesktopSidebarInsetLeft({ overlay, safeAreaLeft: insets.left }),
       },
     ],
-    [insetsTop, insets.bottom, insets.left, overlay, divisionLayout, belowWindowHeader],
+    [insetsTop, insets.bottom, insets.left, overlay, divisionLayout],
   );
   const inTopBand = useTopBand() !== null;
   // Windows and Linux draw their window controls top-right, so the sidebar has no chrome
@@ -948,7 +947,7 @@ function DesktopSidebar({
   // With every top item hidden the sidebar starts at the Workspaces section, as before the
   // nav scroller existed: no strip above it and no divider below it.
   const hasNavRows = useVisibleSidebarNavItems().length > 0;
-  const showsDragStrip = hasNavRows && !showsChromeRow && !inTopBand && !belowWindowHeader;
+  const showsDragStrip = hasNavRows && !showsChromeRow && !inTopBand;
   return (
     <MobilePanelOverlay
       panel="agent-list"
@@ -1106,8 +1105,8 @@ const styles = StyleSheet.create((theme) => ({
   mobileCloseButton: (rightInset: number) => ({
     marginRight: theme.spacing[2] + rightInset,
   }),
-  desktopSidebarBorder: (hasDivision: boolean, hasWindowHeader: boolean) => ({
-    borderRightWidth: hasDivision || hasWindowHeader ? 0 : 1,
+  desktopSidebarBorder: (hasDivision: boolean) => ({
+    borderRightWidth: hasDivision ? 0 : 1,
     borderRightColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceSidebar,
   }),
@@ -1167,9 +1166,22 @@ const styles = StyleSheet.create((theme) => ({
   rail: {
     width: SIDEBAR_RAIL_WIDTH,
     alignItems: "center",
-    paddingVertical: theme.spacing[2],
+    paddingBottom: theme.spacing[2],
     backgroundColor: theme.colors.surfaceSidebar,
+    borderRightWidth: 1,
+    borderRightColor: theme.colors.border,
   },
+  railTopBand: {
+    alignSelf: "stretch",
+    height: HEADER_INNER_HEIGHT,
+    marginBottom: theme.spacing[2],
+  },
+  railToggleSlot: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  railToggle: { marginLeft: 0 },
   railNavScroll: {
     flex: 1,
     minHeight: 0,

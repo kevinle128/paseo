@@ -717,37 +717,34 @@ test.describe("Half-screen desktop layout", () => {
     await expect(page.getByTestId("agent-list-backdrop")).not.toBeVisible();
   });
 
-  test("keeps the left toggle in the window header at the same spot open and closed", async ({
-    page,
-  }) => {
+  test("keeps the left toggle center-owned without left window controls", async ({ page }) => {
     await gotoAppShell(page);
 
-    const header = page.getByTestId("window-header");
-    const openToggle = header.getByTestId("menu-button");
+    const openToggle = page.getByTestId("menu-button");
     const openIcon = openToggle.locator("svg").first();
     await expect(openIcon).toBeVisible();
     const openBounds = await openIcon.boundingBox();
     expect(openBounds).not.toBeNull();
-    // The workspace header inside the card carries no toggle of its own.
-    await expect(page.getByTestId("menu-button")).toHaveCount(1);
+    expect(openBounds?.x).toBeGreaterThan(12);
 
     await openToggle.click();
     await expect(page.getByTestId("sidebar-global-new-workspace")).not.toBeVisible();
 
-    const closedIcon = header.getByTestId("menu-button").locator("svg").first();
+    const closedToggle = page.getByTestId("menu-button");
+    const closedIcon = closedToggle.locator("svg").first();
     await expect(closedIcon).toBeVisible();
     const closedBounds = await closedIcon.boundingBox();
     expect(closedBounds).not.toBeNull();
-    expect(closedBounds?.x).toBe(openBounds?.x);
+    // The one real toggle moves into the rail's empty top band, inside its 52 px, on the same row.
+    expect(closedBounds?.x).toBeLessThan(52);
     expect(closedBounds?.y).toBe(openBounds?.y);
+    await expect(page.getByTestId("sidebar-rail").getByTestId("menu-button")).toHaveCount(1);
     await expect(page.getByTestId("menu-button")).toHaveCount(1);
   });
 
-  test("leaves an icon rail when the sidebar is closed and replaces it when reopened", async ({
-    page,
-  }) => {
+  test("leaves an icon rail below the header band when the sidebar is closed", async ({ page }) => {
     await gotoAppShell(page);
-    const toggle = page.getByTestId("window-header").getByTestId("menu-button");
+    const toggle = page.getByTestId("menu-button");
     const rail = page.getByTestId("sidebar-rail");
     await expect(rail).not.toBeVisible();
 
@@ -759,6 +756,17 @@ test.describe("Half-screen desktop layout", () => {
     await expect(rail.getByTestId("sidebar-rail-help")).toBeVisible();
     await expect(rail.getByTestId("sidebar-rail-settings")).toBeVisible();
     await expect(page.getByTestId("sidebar-global-new-workspace")).not.toBeVisible();
+
+    // The rail starts below the workspace header, and the workspace sits to its right.
+    const railBox = await rail.boundingBox();
+    const headerBox = await page.getByTestId("composer-dock-header").first().boundingBox();
+    expect(railBox).not.toBeNull();
+    expect(headerBox).not.toBeNull();
+    const firstItem = await rail
+      .getByTestId("sidebar-rail-sidebar-global-new-workspace")
+      .boundingBox();
+    expect(firstItem!.y).toBeGreaterThanOrEqual(headerBox!.y + headerBox!.height);
+    expect(headerBox!.x).toBeGreaterThanOrEqual(railBox!.x + railBox!.width - 1);
 
     await toggle.click();
     await expect(rail).not.toBeVisible();

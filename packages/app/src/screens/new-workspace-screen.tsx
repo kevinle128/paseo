@@ -13,9 +13,9 @@ import { StyleSheet } from "react-native-unistyles";
 import { createNameId } from "mnemonic-id";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Composer } from "@/composer";
+import { useSuppressSidebarRail } from "@/utils/desktop-window";
 import { ComposerDock } from "@/composer/dock";
 import { useComposerEditingSession, useComposerFullscreen } from "@/composer/editing-session";
-import { useSuppressWindowHeader } from "@/utils/desktop-window";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
 import {
   resolveComposerAttachmentSubmitFormat,
@@ -1655,9 +1655,8 @@ export function NewWorkspaceScreen({
   const importSession = useImportSession({ serverId: selectedServerId, newWorkspace: true });
 
   const isComposerFullscreen = composerEditing.isFullscreen(isTerminalLaunch);
-  // The fullscreen composer fills the window, so the shell drops its header row and inset card.
-  // Gate on focus: a retained stack screen must not hide the header of the route pushed over it.
-  useSuppressWindowHeader(isScreenFocused && isComposerFullscreen);
+  // Gate on focus: a retained stack screen must not hide the rail of the route pushed over it.
+  useSuppressSidebarRail(isScreenFocused && isComposerFullscreen);
   const composer = isTerminalLaunch ? (
     <Composer
       key="terminal"

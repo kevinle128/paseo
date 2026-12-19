@@ -64,6 +64,34 @@ describe("window chrome", () => {
     ).toEqual({ topLeft: null, topRight: null });
   });
 
+  it("pads by the obstruction left over after a leading column that already clears part of it", () => {
+    const obstruction = { topLeft: { width: 78, height: 45 }, topRight: null };
+    expect(
+      resolveWindowChromeSafeArea({
+        obstruction,
+        corners: "both",
+        placement: "inline",
+        leadingOffset: 52,
+      }),
+    ).toEqual({ paddingLeft: 26, paddingRight: 0 });
+    expect(
+      resolveWindowChromeSafeArea({
+        obstruction,
+        corners: "top-right",
+        placement: "inline",
+        leadingOffset: 52,
+      }),
+    ).toEqual({ paddingLeft: 0, paddingRight: 0 });
+    expect(
+      resolveWindowChromeSafeArea({
+        obstruction,
+        corners: "top-left",
+        placement: "inline",
+        leadingOffset: 100,
+      }),
+    ).toEqual({ paddingLeft: 0, paddingRight: 0 });
+  });
+
   it("insets and reserves only claimed corners", () => {
     const obstruction = { topLeft: { width: 80, height: 28 }, topRight: { width: 48, height: 32 } };
     expect(
