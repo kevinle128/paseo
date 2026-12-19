@@ -79,6 +79,7 @@ import {
   canDesktopAppSidebarShare,
   resolveDesktopAppChromeLayout,
   resolveSidebarRailVisible,
+  resolveWindowSidebarToggleShown,
   SIDEBAR_RAIL_WIDTH,
   resolveDesktopAppContentMinimum,
   resolveDesktopSidebarVisibility,
@@ -149,6 +150,7 @@ import {
   WindowChromeProvider,
   WindowChromeRegion,
   WindowChromeSafeArea,
+  SidebarRailVisibleProvider,
   useIsSidebarRailSuppressed,
 } from "@/utils/desktop-window";
 import {
@@ -395,6 +397,21 @@ const rowStyle = { flex: 1, flexDirection: "row" } as const;
 const flexStyle = { flex: 1 } as const;
 const MOBILE_WEB_GESTURE_TOUCH_ACTION = isWeb ? "auto" : "pan-y";
 
+/**
+ * The rail shows when the user closed the sidebar. The fullscreen New workspace composer hides
+ * it and, with the sidebar closed, the window-level toggle too: nothing of the shell shows there.
+ */
+function useSidebarRailState(input: {
+  chromeEnabled: boolean;
+  isCompactLayout: boolean;
+  isFocusModeEnabled: boolean;
+  isOpen: boolean;
+}) {
+  const isFullscreenComposer = useIsSidebarRailSuppressed();
+  const sidebarRailVisible = resolveSidebarRailVisible({ ...input, isFullscreenComposer, isWeb });
+  return { sidebarRailVisible, isFullscreenComposer };
+}
+
 interface AppContainerProps {
   children: ReactNode;
   chromeEnabled?: boolean;
@@ -488,19 +505,23 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   useLayoutEffect(() => {
     applyPanelLayout({ isCompact: isCompactLayout, leftSidebar: sidebarPresentation });
   }, [applyPanelLayout, isCompactLayout, sidebarPresentation]);
-  const isSidebarRailSuppressed = useIsSidebarRailSuppressed();
-  const sidebarRailVisible = resolveSidebarRailVisible({
+  const { sidebarRailVisible, isFullscreenComposer } = useSidebarRailState({
     chromeEnabled,
     isCompactLayout,
     isFocusModeEnabled: isWorkspaceFocusModeEnabled,
     isOpen: isDesktopAgentListOpen,
-    isFullscreenComposer: isSidebarRailSuppressed,
   });
   const hasTopLeftWindowControls = useHasWindowChromeObstruction("top-left");
   const appChromeLayout = resolveDesktopAppChromeLayout({
     desktopSidebarRendered: desktopSidebarVisible,
     hasTopLeftWindowControls,
     sidebarControlsEnabled: chromeEnabled && !isWorkspaceFocusModeEnabled,
+  });
+  const windowToggleShown = resolveWindowSidebarToggleShown({
+    isCompactLayout,
+    owner: appChromeLayout.sidebarToggleOwner,
+    isFullscreenComposer,
+    isOpen: isDesktopAgentListOpen,
   });
   const sidebarChrome = (
     <SidebarChrome
@@ -547,7 +568,7 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
       <HostRefusalSheetHost />
       <WorkspaceArchiveShortcutHandler />
       <AppearanceStyleBoundary>
-        {!isCompactLayout && appChromeLayout.sidebarToggleOwner === "window" ? (
+        {windowToggleShown ? (
           <WindowChromeRegion corners="top-left">
             <WindowChromeSafeArea
               placement="inline"
@@ -603,7 +624,10 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   );
 
   return (
-    <AppContainerLifetime sidebarGesturesEnabled={sidebarPresentation === "overlay"}>
+    <AppContainerLifetime
+      sidebarGesturesEnabled={sidebarPresentation === "overlay"}
+      sidebarRailVisible={sidebarRailVisible}
+    >
       <SheetHostScope enabled={isCompactLayout}>{surface}</SheetHostScope>
     </AppContainerLifetime>
   );
@@ -641,16 +665,20 @@ function CompactSidebarHost({
 function AppContainerLifetime({
   children,
   sidebarGesturesEnabled,
+  sidebarRailVisible,
 }: {
   children: ReactNode;
   sidebarGesturesEnabled: boolean;
+  sidebarRailVisible: boolean;
 }) {
   return (
     <ComposerEditingSessionsProvider>
       <CommandCenterProvider>
-        <MobileGestureWrapper chromeEnabled={sidebarGesturesEnabled}>
-          {children}
-        </MobileGestureWrapper>
+        <SidebarRailVisibleProvider value={sidebarRailVisible}>
+          <MobileGestureWrapper chromeEnabled={sidebarGesturesEnabled}>
+            {children}
+          </MobileGestureWrapper>
+        </SidebarRailVisibleProvider>
       </CommandCenterProvider>
     </ComposerEditingSessionsProvider>
   );

@@ -13,6 +13,7 @@ vi.stubGlobal("React", React);
 // The Unistyles test double picks breakpoint values when a stylesheet is created, so the
 // header modules load only after the viewport is wide enough for the desktop layout.
 await page.viewport(1400, 800);
+const { SidebarRailVisibleProvider } = await import("@/utils/desktop-window");
 const { GridCellTrailingActions, WorkspaceHeaderSidebarToggle } =
   await import("./grid-cell-header");
 const { useWorkspaceExplorerControls } =
@@ -134,6 +135,29 @@ describe("grid cell header", () => {
     chrome.ownsCorner = false;
     renderInCell(header());
     expect(container.querySelector('[data-testid="menu-button"]')).toBeNull();
+  });
+
+  it("leaves the sidebar toggle to the rail band on web while the rail shows", () => {
+    chrome.ownsCorner = true;
+    const header = () => (
+      <SidebarRailVisibleProvider value>
+        <WorkspaceHeaderSidebarToggle />
+        <CompactHeader navigation="menu" title="Workspace" titleTestID="title" />
+      </SidebarRailVisibleProvider>
+    );
+    renderInCell(header());
+    expect(container.querySelector('[data-testid="menu-button"]')).toBeNull();
+  });
+
+  it("keeps an empty slot beside left window controls while the rail shows", () => {
+    chrome.ownsObstruction = true;
+    renderInCell(
+      <SidebarRailVisibleProvider value>
+        <WorkspaceHeaderSidebarToggle />
+      </SidebarRailVisibleProvider>,
+    );
+    expect(container.childElementCount).toBe(1);
+    expect(container.querySelector("button")).toBeNull();
   });
 
   it("keeps the sidebar slot only in the cell that owns the window controls", () => {

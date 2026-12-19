@@ -8,7 +8,11 @@ import { HeaderToggleButton, headerIconSlotStyle } from "./header-toggle-button"
 import { selectIsAgentListOpen, usePanelStore } from "@/stores/panel-store";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { getShortcutOs } from "@/utils/shortcut-platform";
-import { useHasWindowChromeObstruction, useOwnsWindowChromeCorner } from "@/utils/desktop-window";
+import {
+  useHasWindowChromeObstruction,
+  useOwnsWindowChromeCorner,
+  useSidebarRailVisible,
+} from "@/utils/desktop-window";
 import {
   extraMutedIconColorMapping,
   iconButtonChromeGlyphSize,
@@ -100,17 +104,28 @@ function SidebarMenuToggleButton({
   );
 }
 
+/**
+ * True when the sidebar rail's top band holds the real toggle: the rail is on screen and no
+ * window-level toggle sits beside left window controls. Headers then show no toggle.
+ */
+export function useRailOwnsSidebarToggle(): boolean {
+  const railVisible = useSidebarRailVisible();
+  const hasTopLeftWindowControls = useHasWindowChromeObstruction("top-left");
+  return railVisible && !hasTopLeftWindowControls;
+}
+
 export function SidebarMenuToggle({ style, ...props }: SidebarMenuToggleProps = {}) {
   const isMobile = useIsCompactFormFactor();
   const ownsTopLeft = useOwnsWindowChromeCorner("top-left");
   const hasTopLeftWindowControls = useHasWindowChromeObstruction("top-left");
+  const railOwnsToggle = useRailOwnsSidebarToggle();
   const resolvedStyle = useMemo(() => [styles.leadingToggle, style], [style]);
   const placeholderStyle = useMemo(
     () => [headerIconSlotStyle.slot, resolvedStyle],
     [resolvedStyle],
   );
 
-  if (!isMobile && !ownsTopLeft) {
+  if (!isMobile && (!ownsTopLeft || railOwnsToggle)) {
     return null;
   }
 

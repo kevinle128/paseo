@@ -36,6 +36,10 @@ import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface";
+import {
+  useRailOwnsSidebarToggle,
+  WindowSidebarMenuToggle,
+} from "@/components/headers/sidebar-menu-toggle";
 import { SidebarCloseButton } from "@/components/headers/sidebar-close-button";
 import {
   resolveDesktopSidebarInsetLeft,
@@ -337,11 +341,18 @@ export const SidebarRail = memo(function SidebarRail() {
   const settingsKeys = useShortcutKeys("paseo/settings.toggle");
   const { handleSettings, handleAddHost, handleManageHosts, handleOpenHostSettings } =
     useSidebarHostAndSettingsHandlers();
+  const railOwnsToggle = useRailOwnsSidebarToggle();
   return (
     <View style={styles.rail} testID="sidebar-rail">
       {/* The top band is the workspace header's height and stays empty: the traffic lights and the
           sidebar toggle sit over it, and it drags the window. */}
-      <TitlebarDragSurface style={styles.railTopBand} />
+      <TitlebarDragSurface style={styles.railTopBand}>
+        {railOwnsToggle ? (
+          <View style={styles.railToggleSlot}>
+            <WindowSidebarMenuToggle style={styles.railToggle} />
+          </View>
+        ) : null}
+      </TitlebarDragSurface>
       <ScrollView
         style={styles.railNavScroll}
         contentContainerStyle={styles.railNav}
@@ -1165,6 +1176,12 @@ const styles = StyleSheet.create((theme) => ({
     height: HEADER_INNER_HEIGHT,
     marginBottom: theme.spacing[2],
   },
+  railToggleSlot: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  railToggle: { marginLeft: 0 },
   railNavScroll: {
     flex: 1,
     minHeight: 0,

@@ -7,7 +7,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface";
 import { HeaderToggleButton } from "@/components/headers/header-toggle-button";
-import { SidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
+import {
+  SidebarMenuToggle,
+  useRailOwnsSidebarToggle,
+} from "@/components/headers/sidebar-menu-toggle";
 import {
   IconButtonChromeProvider,
   iconButtonChromeGlyphSize,
@@ -69,7 +72,10 @@ export function CompactHeader({
   // left-most or maximized cell shows it (an empty slot beside left window controls).
   const isGridCell = useWorkspaceGridCell() !== null;
   const ownsTopLeft = useOwnsWindowChromeCorner("top-left");
-  const showNavigation = !isGridCell || (navigation === "menu" && ownsTopLeft);
+  const railOwnsToggle = useRailOwnsSidebarToggle();
+  const showNavigation =
+    (!isGridCell || (navigation === "menu" && ownsTopLeft)) &&
+    !(navigation === "menu" && railOwnsToggle);
   const inTopBand = useTopBand() !== null;
   const usesTitlebarHeight = inTopBand || inDesktopTitlebar;
   const rootStyle = useMemo(

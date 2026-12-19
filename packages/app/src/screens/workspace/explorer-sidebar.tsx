@@ -16,8 +16,17 @@ import type { WorkspacePaneContentModel } from "@/screens/workspace/workspace-pa
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
 import type { SplitPane } from "@/stores/workspace-layout-store";
 import type { WorkspaceTab } from "@/workspace-tabs/model";
-import { WindowChromeRegion, WindowChromeSafeArea } from "@/utils/desktop-window";
-import { resolveDockHeaderAction, useIsNarrowRowSidePanel } from "./explorer-sidebar/narrow-row";
+import { SidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
+import {
+  useHasWindowChromeObstruction,
+  WindowChromeRegion,
+  WindowChromeSafeArea,
+} from "@/utils/desktop-window";
+import {
+  resolveDockHeaderAction,
+  resolveSidePanelChromeCorners,
+  useIsNarrowRowSidePanel,
+} from "./explorer-sidebar/narrow-row";
 
 interface ExplorerSidebarDockProps extends Pick<
   WorkspaceDesktopTabsRowProps,
@@ -82,6 +91,7 @@ export function ExplorerSidebarDock({
   narrowHeaderAction,
 }: ExplorerSidebarDockProps) {
   const narrowRow = useIsNarrowRowSidePanel();
+  const hasLeadingWindowControls = useHasWindowChromeObstruction("top-left");
   const resolvedHeaderAction = resolveDockHeaderAction({
     narrow: narrowRow,
     dockAction: headerAction,
@@ -131,10 +141,14 @@ export function ExplorerSidebarDock({
 
   return (
     <RetainedPanel active>
-      <WindowChromeRegion corners="top-right">
+      <WindowChromeRegion corners={resolveSidePanelChromeCorners(narrowRow)}>
         <View style={styles.dock} testID="workspace-explorer-sidebar">
           <TitlebarDragSurface style={styles.tabRailDragSurface} draggable={gridCell === null}>
             <WindowChromeSafeArea placement="inline" style={styles.tabRail}>
+              {narrowRow && hasLeadingWindowControls ? (
+                // The overlay covers the cell header, so it keeps the slot under the window toggle.
+                <SidebarMenuToggle style={styles.narrowToggleClearance} />
+              ) : null}
               <View style={styles.tabRow}>
                 <WorkspaceDesktopTabsRow
                   host="explorer"
@@ -208,6 +222,8 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 0,
     backgroundColor: theme.colors.surfaceSidebar,
   },
+  // Lines the empty slot up with the window toggle, which sits one header padding in.
+  narrowToggleClearance: { marginLeft: theme.spacing[1] },
   tabRow: {
     flex: 1,
     minWidth: 0,

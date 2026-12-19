@@ -45,6 +45,14 @@ const DesktopWindowChromeContext = createContext<{
   isMaximized: boolean;
 }>({ mode: null, isFullscreen: false, isMaximized: false });
 
+// True while the sidebar rail is on screen. Without a window-level toggle beside left window
+// controls, the rail's top band holds the one real sidebar toggle, so headers show none.
+const SidebarRailVisibleContext = createContext(false);
+export const SidebarRailVisibleProvider = SidebarRailVisibleContext.Provider;
+export function useSidebarRailVisible(): boolean {
+  return useContext(SidebarRailVisibleContext);
+}
+
 // A screen that fills the whole content area (the new-workspace fullscreen composer) hides the
 // sidebar rail: the sidebar toggle is hidden there too, so the rail would have no way back.
 let sidebarRailSuppressions = 0;

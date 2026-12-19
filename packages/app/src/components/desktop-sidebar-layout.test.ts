@@ -9,6 +9,7 @@ import {
   canDesktopAppSidebarShare,
   resolveDesktopAppChromeLayout,
   resolveSidebarRailVisible,
+  resolveWindowSidebarToggleShown,
   resolveDesktopAppContentMinimum,
   resolveDesktopSidebarInsetLeft,
   resolveDesktopSidebarInsetTop,
@@ -195,13 +196,31 @@ describe("desktop sidebar layout", () => {
       isFocusModeEnabled: false,
       isOpen: false,
       isFullscreenComposer: false,
+      isWeb: true,
     };
     expect(resolveSidebarRailVisible(base)).toBe(true);
+    expect(resolveSidebarRailVisible({ ...base, isWeb: false })).toBe(false);
     expect(resolveSidebarRailVisible({ ...base, isOpen: true })).toBe(false);
     expect(resolveSidebarRailVisible({ ...base, chromeEnabled: false })).toBe(false);
     expect(resolveSidebarRailVisible({ ...base, isCompactLayout: true })).toBe(false);
     expect(resolveSidebarRailVisible({ ...base, isFocusModeEnabled: true })).toBe(false);
     expect(resolveSidebarRailVisible({ ...base, isFullscreenComposer: true })).toBe(false);
+  });
+
+  it("hides the window-level toggle only for the fullscreen composer with the sidebar closed", () => {
+    const base = {
+      isCompactLayout: false,
+      owner: "window" as const,
+      isFullscreenComposer: false,
+      isOpen: false,
+    };
+    expect(resolveWindowSidebarToggleShown(base)).toBe(true);
+    expect(resolveWindowSidebarToggleShown({ ...base, isFullscreenComposer: true })).toBe(false);
+    expect(
+      resolveWindowSidebarToggleShown({ ...base, isFullscreenComposer: true, isOpen: true }),
+    ).toBe(true);
+    expect(resolveWindowSidebarToggleShown({ ...base, owner: "content" })).toBe(false);
+    expect(resolveWindowSidebarToggleShown({ ...base, isCompactLayout: true })).toBe(false);
   });
 
   it("clamps a persisted wide sidebar to preserve the center pane", () => {

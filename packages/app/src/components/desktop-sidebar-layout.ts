@@ -68,7 +68,24 @@ export function resolveDesktopSidebarInsetTop(input: {
 export const SIDEBAR_RAIL_WIDTH = 52;
 
 /**
- * The rail shows when the user closed the sidebar on a wide layout with app chrome, outside
+ * The window-level sidebar toggle beside the macOS traffic lights. The fullscreen New workspace
+ * composer hides it while the sidebar is closed, like it hides the rail and the header toggle.
+ */
+export function resolveWindowSidebarToggleShown(input: {
+  isCompactLayout: boolean;
+  owner: "none" | "window" | "content";
+  isFullscreenComposer: boolean;
+  isOpen: boolean;
+}): boolean {
+  return (
+    !input.isCompactLayout &&
+    input.owner === "window" &&
+    !(input.isFullscreenComposer && !input.isOpen)
+  );
+}
+
+/**
+ * The rail shows when the user closed the sidebar on a wide web or desktop layout with app chrome, outside
  * focus mode. A sidebar that is open but yields its width to a narrow window shows no rail.
  */
 export function resolveSidebarRailVisible(input: {
@@ -77,8 +94,11 @@ export function resolveSidebarRailVisible(input: {
   isFocusModeEnabled: boolean;
   isOpen: boolean;
   isFullscreenComposer: boolean;
+  /** The rail exists on web and desktop only; wide native layouts keep the plain sidebar. */
+  isWeb: boolean;
 }): boolean {
   return (
+    input.isWeb &&
     input.chromeEnabled &&
     !input.isCompactLayout &&
     !input.isFocusModeEnabled &&

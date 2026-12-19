@@ -735,9 +735,10 @@ test.describe("Half-screen desktop layout", () => {
     await expect(closedIcon).toBeVisible();
     const closedBounds = await closedIcon.boundingBox();
     expect(closedBounds).not.toBeNull();
-    // The icon rail takes the first 52 px, so the header and its toggle start right of it.
-    expect(closedBounds?.x).toBeGreaterThan(52);
+    // The one real toggle moves into the rail's empty top band, inside its 52 px, on the same row.
+    expect(closedBounds?.x).toBeLessThan(52);
     expect(closedBounds?.y).toBe(openBounds?.y);
+    await expect(page.getByTestId("sidebar-rail").getByTestId("menu-button")).toHaveCount(1);
     await expect(page.getByTestId("menu-button")).toHaveCount(1);
   });
 
