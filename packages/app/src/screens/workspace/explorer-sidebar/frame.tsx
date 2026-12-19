@@ -19,6 +19,7 @@ import {
   useWorkspaceLayoutStore,
 } from "@/stores/workspace-layout-store";
 import { useExplorerGeometry } from "./geometry";
+import { NarrowRowSidePanelContext } from "./narrow-row";
 import type { ExplorerFrameProps } from "./frame-props";
 
 /**
@@ -108,7 +109,7 @@ function ExplorerFrameBase({
         >
           <View style={styles.content}>
             {resizeEnabled ? geometry.resizeHandle : null}
-            {children}
+            <NarrowRowSidePanelContext value={narrowRow}>{children}</NarrowRowSidePanelContext>
           </View>
         </MobilePanelOverlay>
       </FileExplorerCloseGestureContext>
