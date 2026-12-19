@@ -75,7 +75,7 @@ import { HostChooserModal, useHostChooser } from "@/hosts/host-chooser";
 import { HostConfirmationSheet } from "@/hosts/host-confirmation-sheet";
 import { ExternalProtocolPromptSheet } from "@/external-protocol";
 import { PluginExecutionApprovalSheet } from "@/plugins/execution-approval/sheet";
-import { DESKTOP_TRAFFIC_LIGHT_HEIGHT, useIsCompactFormFactor } from "@/constants/layout";
+import { DESKTOP_WINDOW_HEADER_HEIGHT, useIsCompactFormFactor } from "@/constants/layout";
 import {
   canDesktopAppSidebarShare,
   DESKTOP_CONTENT_CARD_BORDER_WIDTH,
@@ -1183,7 +1183,7 @@ const layoutStyles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surfaceSidebar,
   },
   windowHeader: {
-    height: DESKTOP_TRAFFIC_LIGHT_HEIGHT,
+    height: DESKTOP_WINDOW_HEADER_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
   },
