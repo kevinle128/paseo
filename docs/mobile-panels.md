@@ -13,6 +13,12 @@ Wide layouts reuse `agent-list` for the navigation overlay. When the left dock i
 yields its width, a touch swipe reveals the same sidebar over the workspace at the resolved sidebar
 width. The workspace does not move, and the saved dock preference does not change.
 
+Wide web and desktop layouts with app chrome draw a window header row above the sidebar and the
+workspace. It sits level with the macOS traffic lights and holds only the left-sidebar toggle. The
+workspace is an inset rounded card below it. Because the row owns the window's top corners, the
+sidebar and the card take no window-corner padding. Compact layouts and focus mode have no row and
+keep the older corner ownership (`resolveDesktopAppChromeLayout`).
+
 ## Ownership
 
 React/Zustand owns the durable intent:

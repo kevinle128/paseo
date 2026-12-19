@@ -64,20 +64,35 @@ export function resolveDesktopSidebarInsetTop(input: {
   return input.overlay ? input.windowSafeAreaTop : input.safeAreaTop;
 }
 
+/**
+ * Gap between the window edge and the inset content card (right, bottom, and left when no
+ * sidebar sits beside it), and the card's border width on each side.
+ */
+export const DESKTOP_CONTENT_CARD_INSET = 8;
+export const DESKTOP_CONTENT_CARD_BORDER_WIDTH = 1;
+export const DESKTOP_CONTENT_CARD_RADIUS = 10;
+
+/** Horizontal width the content card takes from the window beside the sidebar. */
+export const DESKTOP_CONTENT_CARD_HORIZONTAL_CHROME =
+  DESKTOP_CONTENT_CARD_INSET + 2 * DESKTOP_CONTENT_CARD_BORDER_WIDTH;
+
+/**
+ * The shared window header row sits level with the window controls and holds the sidebar toggle,
+ * so it takes the top corners. Without the row, the sidebar owns the top-left corner when it
+ * is docked beside the controls, and the content takes the rest.
+ */
 export function resolveDesktopAppChromeLayout(input: {
+  windowHeaderRendered: boolean;
   desktopSidebarRendered: boolean;
   hasTopLeftWindowControls: boolean;
-  sidebarControlsEnabled: boolean;
 }) {
-  const sidebarOwnsTopLeft = input.desktopSidebarRendered && input.hasTopLeftWindowControls;
-  let sidebarToggleOwner: "none" | "window" | "content" = "none";
-  if (input.sidebarControlsEnabled) {
-    sidebarToggleOwner = input.hasTopLeftWindowControls ? "window" : "content";
+  if (input.windowHeaderRendered) {
+    return { sidebarCorners: "none" as const, contentCorners: "none" as const };
   }
+  const sidebarOwnsTopLeft = input.desktopSidebarRendered && input.hasTopLeftWindowControls;
   return {
     sidebarCorners: sidebarOwnsTopLeft ? ("top-left" as const) : ("none" as const),
     contentCorners: sidebarOwnsTopLeft ? ("top-right" as const) : ("both" as const),
-    sidebarToggleOwner,
   };
 }
 

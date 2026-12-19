@@ -141,50 +141,40 @@ describe("desktop sidebar layout", () => {
     ).toBe("overlay");
   });
 
-  it("keeps the sidebar toggle window-owned beside left window controls", () => {
-    expect(
-      resolveDesktopAppChromeLayout({
-        desktopSidebarRendered: true,
-        hasTopLeftWindowControls: true,
-        sidebarControlsEnabled: true,
-      }),
-    ).toEqual({
-      sidebarCorners: "top-left",
-      contentCorners: "top-right",
-      sidebarToggleOwner: "window",
-    });
-    expect(
-      resolveDesktopAppChromeLayout({
-        desktopSidebarRendered: true,
-        hasTopLeftWindowControls: false,
-        sidebarControlsEnabled: true,
-      }),
-    ).toEqual({
-      sidebarCorners: "none",
-      contentCorners: "both",
-      sidebarToggleOwner: "content",
-    });
-    expect(
-      resolveDesktopAppChromeLayout({
-        desktopSidebarRendered: false,
-        hasTopLeftWindowControls: true,
-        sidebarControlsEnabled: true,
-      }),
-    ).toEqual({
-      sidebarCorners: "none",
-      contentCorners: "both",
-      sidebarToggleOwner: "window",
-    });
+  it("gives the sidebar and content no window corner when the window header row is rendered", () => {
+    for (const desktopSidebarRendered of [true, false]) {
+      expect(
+        resolveDesktopAppChromeLayout({
+          windowHeaderRendered: true,
+          desktopSidebarRendered,
+          hasTopLeftWindowControls: true,
+        }),
+      ).toEqual({ sidebarCorners: "none", contentCorners: "none" });
+    }
   });
 
-  it("hides the window-owned sidebar toggle when app chrome is suppressed", () => {
+  it("lets the docked sidebar own the top-left corner beside left window controls without the row", () => {
     expect(
       resolveDesktopAppChromeLayout({
+        windowHeaderRendered: false,
+        desktopSidebarRendered: true,
+        hasTopLeftWindowControls: true,
+      }),
+    ).toEqual({ sidebarCorners: "top-left", contentCorners: "top-right" });
+    expect(
+      resolveDesktopAppChromeLayout({
+        windowHeaderRendered: false,
+        desktopSidebarRendered: true,
+        hasTopLeftWindowControls: false,
+      }),
+    ).toEqual({ sidebarCorners: "none", contentCorners: "both" });
+    expect(
+      resolveDesktopAppChromeLayout({
+        windowHeaderRendered: false,
         desktopSidebarRendered: false,
         hasTopLeftWindowControls: true,
-        sidebarControlsEnabled: false,
-      }).sidebarToggleOwner,
-    ).toBe("none");
+      }),
+    ).toEqual({ sidebarCorners: "none", contentCorners: "both" });
   });
 
   it("clamps a persisted wide sidebar to preserve the center pane", () => {

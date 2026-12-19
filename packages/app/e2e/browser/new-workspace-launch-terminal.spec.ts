@@ -180,7 +180,22 @@ test.describe("New workspace: launching a terminal", () => {
 });
 
 async function expectNewWorkspaceHeaderHidden(page: Page): Promise<void> {
-  await expect(page.getByTestId("menu-button").filter({ visible: true })).toHaveCount(0);
+  // The window header's toggle stays in the DOM on wide layouts; fullscreen must cover it.
+  await expect
+    .poll(() =>
+      page
+        .getByTestId("menu-button")
+        .filter({ visible: true })
+        .evaluateAll(
+          (toggles) =>
+            toggles.filter((toggle) => {
+              const box = toggle.getBoundingClientRect();
+              const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+              return top !== null && toggle.contains(top);
+            }).length,
+        ),
+    )
+    .toBe(0);
 }
 
 async function expectNewWorkspaceHeaderVisible(page: Page): Promise<void> {

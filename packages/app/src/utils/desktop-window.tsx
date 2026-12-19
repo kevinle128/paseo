@@ -35,6 +35,13 @@ const DesktopWindowChromeContext = createContext<{
   isMaximized: boolean;
 }>({ mode: null, isFullscreen: false, isMaximized: false });
 
+/** True below the shared window header row, which already gives the window its drag area. */
+const WindowHeaderContext = createContext(false);
+export const WindowHeaderProvider = WindowHeaderContext.Provider;
+export function useHasWindowHeader(): boolean {
+  return useContext(WindowHeaderContext);
+}
+
 function windowChromeCornersFromFlags(topLeft: boolean, topRight: boolean): WindowChromeCorners {
   if (topLeft && topRight) return "both";
   if (topLeft) return "top-left";
