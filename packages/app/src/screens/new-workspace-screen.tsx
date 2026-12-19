@@ -15,6 +15,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Composer } from "@/composer";
 import { ComposerDock } from "@/composer/dock";
 import { useComposerEditingSession, useComposerFullscreen } from "@/composer/editing-session";
+import { useSuppressWindowHeader } from "@/utils/desktop-window";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
 import {
   resolveComposerAttachmentSubmitFormat,
@@ -1654,6 +1655,8 @@ export function NewWorkspaceScreen({
   const importSession = useImportSession({ serverId: selectedServerId, newWorkspace: true });
 
   const isComposerFullscreen = composerEditing.isFullscreen(isTerminalLaunch);
+  // The fullscreen composer fills the window, so the shell drops its header row and inset card.
+  useSuppressWindowHeader(isComposerFullscreen);
   const composer = isTerminalLaunch ? (
     <Composer
       key="terminal"

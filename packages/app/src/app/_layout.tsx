@@ -154,6 +154,7 @@ import {
   WindowChromeRegion,
   WindowChromeSafeArea,
   WindowHeaderProvider,
+  useIsWindowHeaderSuppressed,
 } from "@/utils/desktop-window";
 import {
   buildOpenProjectRoute,
@@ -424,8 +425,15 @@ function resolveWindowHeaderRendered(input: {
   chromeEnabled: boolean;
   isCompactLayout: boolean;
   isFocusModeEnabled: boolean;
+  isSuppressed: boolean;
 }): boolean {
-  return isWeb && input.chromeEnabled && !input.isCompactLayout && !input.isFocusModeEnabled;
+  return (
+    isWeb &&
+    input.chromeEnabled &&
+    !input.isCompactLayout &&
+    !input.isFocusModeEnabled &&
+    !input.isSuppressed
+  );
 }
 
 function resolveWindowHeaderStyles(windowHeaderRendered: boolean, sidebarDocked: boolean) {
@@ -440,10 +448,22 @@ function resolveWindowHeaderStyles(windowHeaderRendered: boolean, sidebarDocked:
 
 function WindowHeaderSlot({ rendered }: { rendered: boolean }) {
   if (!rendered) return null;
+  return <WindowHeaderSafeArea />;
+}
+
+/** The header row is the top of a wide web window, so it consumes the top and side safe areas. */
+function WindowHeaderSafeArea() {
+  const insets = useSafeAreaInsets();
+  const style = useMemo(
+    () => ({ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }),
+    [insets.top, insets.left, insets.right],
+  );
   return (
-    <AppearanceStyleBoundary>
-      <WindowHeader />
-    </AppearanceStyleBoundary>
+    <View style={style}>
+      <AppearanceStyleBoundary>
+        <WindowHeader />
+      </AppearanceStyleBoundary>
+    </View>
   );
 }
 
@@ -514,11 +534,13 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   });
   const desktopSidebarMounted = hasMountedDesktopSidebar && !isWorkspaceFocusModeEnabled;
   // The shared header row and the inset content card exist on wide web and desktop layouts
-  // with app chrome. Focus mode keeps the plain layout.
+  // with app chrome. Focus mode and a window-covering fullscreen composer keep the plain layout.
+  const isWindowHeaderSuppressed = useIsWindowHeaderSuppressed();
   const windowHeaderRendered = resolveWindowHeaderRendered({
     chromeEnabled,
     isCompactLayout,
     isFocusModeEnabled: isWorkspaceFocusModeEnabled,
+    isSuppressed: isWindowHeaderSuppressed,
   });
   const desktopSidebarVisible = resolveDesktopSidebarVisibility({
     chromeEnabled,
@@ -577,7 +599,11 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
     desktopSidebarVisible || sidebarRailVisible,
   );
   const workspaceChrome = (
-    <WindowLayoutSurface compact={isCompactLayout} style={rowStyle}>
+    <WindowLayoutSurface
+      compact={isCompactLayout}
+      style={rowStyle}
+      belowWindowHeader={windowHeaderRendered}
+    >
       <WorkspaceLayoutModePublisher />
       {!isCompactLayout ? (
         <WindowChromeRegion corners={appChromeLayout.sidebarCorners}>
