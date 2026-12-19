@@ -8,7 +8,7 @@ import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import {
   useWindowChromeCorners,
   useWindowChromeLeadingOffset,
-  WindowChromeRegion,
+  WindowChromeRootRegion,
 } from "@/utils/desktop-window";
 import { ExplorerFrame } from "./frame";
 import { useIsNarrowRowSidePanel } from "./narrow-row";
@@ -268,14 +268,14 @@ it("keeps the row's window-chrome corners and leading offset inside the dock", a
     await act(async () => {
       root.render(
         <MobilePanelsProvider>
-          <WindowChromeRegion corners="top-right" leadingOffset={52}>
+          <WindowChromeRootRegion corners="top-right" leadingOffset={52}>
             <View style={WORKSPACE_STYLE}>
               <View role="main" style={FILL} />
               <ExplorerFrame presentation="dock" isWorkspaceActive isOpen persistenceKey="chrome">
                 <ChromeProbe />
               </ExplorerFrame>
             </View>
-          </WindowChromeRegion>
+          </WindowChromeRootRegion>
         </MobilePanelsProvider>,
       );
     });
