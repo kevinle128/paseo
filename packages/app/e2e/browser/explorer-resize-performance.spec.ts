@@ -6,6 +6,7 @@ import {
   rememberSharedStylesheet,
 } from "../support/helpers/shared-stylesheet";
 
+import { openChangesTreePanel } from "../support/helpers/workspace-tabs";
 async function waitForResizePaint(page: Page): Promise<void> {
   await page.evaluate(
     () =>
@@ -80,7 +81,8 @@ test("Explorer drag previews without rerendering panes or changing the shared st
   await workspace.navigateTo();
   await runWorkspaceActionFromCommandCenter(page, "Split pane right");
   await runWorkspaceActionFromCommandCenter(page, "Split pane right");
-  await page.getByTestId("workspace-explorer-toggle").first().click();
+  // The Side panel starts empty: open Changes from its launcher.
+  await openChangesTreePanel(page);
   await expect(page.getByTestId("workspace-explorer-sidebar")).toBeVisible();
   await expectCleanChangesLoaded(page);
   // Verify that direct pane renders are being counted before resetting them.
