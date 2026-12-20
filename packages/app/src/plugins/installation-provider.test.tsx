@@ -181,10 +181,13 @@ it("lets a surface arrange a workspace's layout and read it reactively", async (
   let handle: PluginWorkspaceLayout | null = null;
   function Surface() {
     handle = useWorkspaceLayout("ws");
-    const focused = useWorkspaceLayout("ws", (state) =>
-      state.tabs.find((tab) => tab.id === state.focusedTabId),
-    );
-    return <span>{focused?.panelId}</span>;
+    // A file opens in the Side panel without taking focus from the Main panel, so the Main panel's
+    // focused tab stays put and the file shows as the Side panel's active tab.
+    const shown = useWorkspaceLayout("ws", (state) => {
+      const sidePanel = state.panes.find((pane) => pane.kind === "explorer");
+      return state.tabs.find((tab) => tab.id === (sidePanel?.activeTabId ?? state.focusedTabId));
+    });
+    return <span>{shown?.panelId}</span>;
   }
   const render = () =>
     renderToStaticMarkup(
