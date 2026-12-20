@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "@playwright/test";
+import { openSidePanel } from "./side-panel.electron.mjs";
 
 const fixturesDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -27,16 +28,22 @@ async function switchToWorkspace(page, serverId, workspaceId) {
 
 /** Opens the Explorer on its Files view. Returns true when this call had to open the Explorer. */
 async function openFilesExplorer(page) {
-  const toggle = page.getByTestId("workspace-explorer-toggle").first();
+  const toggle = page.getByTestId("workspace-explorer-toggle").filter({ visible: true }).first();
   await expect(toggle).toBeVisible({ timeout: 30_000 });
   const opened = (await toggle.getAttribute("aria-expanded")) !== "true";
-  if (opened) await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  const sidebar = page.getByTestId("workspace-explorer-sidebar").filter({ visible: true }).first();
-  await expect(sidebar).toBeVisible({ timeout: 30_000 });
+  const sidebar = await openSidePanel(page);
+  // The Side panel has no fixed tabs: select Files when it is open, otherwise add it from the launcher.
   const filesTab = sidebar.getByTestId("workspace-tab-files");
-  if ((await filesTab.getAttribute("aria-selected")) !== "true") {
-    await filesTab.click({ position: { x: 12, y: 13 } });
+  if ((await filesTab.count()) > 0) {
+    if ((await filesTab.getAttribute("aria-selected")) !== "true") {
+      await filesTab.click({ position: { x: 12, y: 13 } });
+    }
+  } else {
+    const shownLauncher = sidebar.getByTestId("workspace-new-tab-panel").filter({ visible: true });
+    if ((await shownLauncher.count()) === 0) {
+      await sidebar.getByTestId("workspace-new-tab-button").first().click();
+    }
+    await shownLauncher.first().getByTestId("workspace-new-tab-files").click();
   }
   await expect(page.getByTestId("file-explorer-tree-scroll")).toBeVisible({ timeout: 30_000 });
   return opened;
