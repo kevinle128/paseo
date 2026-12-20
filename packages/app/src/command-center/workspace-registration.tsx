@@ -180,22 +180,33 @@ function useWorkspaceFileSearchAction(
   });
 }
 
-/** Kind of "the current tab": the Side panel's active tab while that panel holds the user's focus. */
-function useCurrentTabKind(
+interface CurrentTabState {
+  kind: WorkspaceTabTarget["kind"] | null;
+  index: number;
+  count: number;
+}
+
+const NO_CURRENT_TAB: CurrentTabState = { kind: null, index: -1, count: 0 };
+
+/**
+ * "The current tab" with its kind, position and the size of its pane: the Side panel's active tab
+ * while that panel holds the user's focus, the focused Main pane's otherwise. Kind, index and count
+ * come from one pane, so Close Left, Close Right and Close Others follow the same tab.
+ */
+function useCurrentTabState(
   layout: ReturnType<typeof useWorkspaceLayoutStore.getState>["layoutByWorkspace"][string] | null,
   workspaceKey: string | null,
-): WorkspaceTabTarget["kind"] | null {
+): CurrentTabState {
   const sidePanelCurrent = useIsSidePanelCurrent();
   const explorerPaneId = useWorkspaceLayoutStore((state) =>
     workspaceKey ? selectExplorerSidebarPaneId(state, workspaceKey) : null,
   );
-  if (!layout) return null;
+  if (!layout) return NO_CURRENT_TAB;
   const paneId = sidePanelCurrent && explorerPaneId ? explorerPaneId : layout.focusedPaneId;
   const pane = findPaneById(layout.root, paneId);
-  const tab = collectAllTabs(layout.root).find(
-    (candidate) => candidate.tabId === pane?.focusedTabId,
-  );
-  return tab && pane?.tabIds.includes(tab.tabId) ? tab.target.kind : null;
+  const tabs = collectAllTabs(layout.root).filter((tab) => pane?.tabIds.includes(tab.tabId));
+  const index = tabs.findIndex((tab) => tab.tabId === pane?.focusedTabId);
+  return { kind: tabs[index]?.target.kind ?? null, index, count: tabs.length };
 }
 
 export function useWorkspaceCommandCenterActions(): void {
@@ -210,12 +221,11 @@ export function useWorkspaceCommandCenterActions(): void {
   const layout = useWorkspaceLayoutStore((state) =>
     workspaceKey ? (state.layoutByWorkspace[workspaceKey] ?? null) : null,
   );
-  const focusedPane = layout ? findPaneById(layout.root, layout.focusedPaneId) : null;
-  const focusedTabs = layout
-    ? collectAllTabs(layout.root).filter((tab) => focusedPane?.tabIds.includes(tab.tabId))
-    : [];
-  const activeTabIndex = focusedTabs.findIndex((tab) => tab.tabId === focusedPane?.focusedTabId);
-  const activeTabKind = useCurrentTabKind(layout, workspaceKey);
+  const {
+    kind: activeTabKind,
+    index: activeTabIndex,
+    count: activeTabCount,
+  } = useCurrentTabState(layout, workspaceKey);
   // One narrow projection for the workspace management contribution fields. The registry's snapshot
   // dedup is unreachable (registry.ts spreads a fresh object per contribution, then compares by
   // reference), so the array-identity guard in registry.replace() is the only thing stopping a
@@ -338,7 +348,7 @@ export function useWorkspaceCommandCenterActions(): void {
         },
         activeTabKind,
         activeTabIndex,
-        activeTabCount: focusedTabs.length,
+        activeTabCount,
         currentBranch,
         isPinned,
         labelCatalog,
@@ -353,6 +363,7 @@ export function useWorkspaceCommandCenterActions(): void {
         toggleLabel,
       }),
     [
+      activeTabCount,
       activeTabIndex,
       archiveWorkspace,
       activeTabKind,
@@ -361,7 +372,6 @@ export function useWorkspaceCommandCenterActions(): void {
       copyBranchName,
       copyPath,
       currentBranch,
-      focusedTabs.length,
       gitActions,
       isCompact,
       isGit,
