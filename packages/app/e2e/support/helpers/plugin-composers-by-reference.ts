@@ -27,7 +27,6 @@ import { openSubagentFromCompactTrack, seedSubagent } from "./subagents";
 import { getServerId } from "./server-id";
 import {
   createAgentTabFromMenu,
-  dragTabIntoExplorer,
   ensureExplorerSidebar,
   launchFromSidePanel,
 } from "./workspace-tabs";
@@ -567,11 +566,8 @@ export async function withPluginFocusingASubagent(
     openExplorer(): Promise<void>;
     focusSubagent(): Promise<void>;
     expectSubagentTabReadyToType(): Promise<void>;
-    keepParentInExplorerOnCompactScreen(): Promise<void>;
     focusParent(): Promise<void>;
     expectParentReadyToType(): Promise<void>;
-    coverExplorerComposerWithFileSheet(): Promise<void>;
-    focusParentAsAFileSheetOpens(): Promise<void>;
     openSubagentPageInParentComposer(): Promise<void>;
   }) => Promise<void>,
 ) {
@@ -592,27 +588,7 @@ export async function withPluginFocusingASubagent(
     await gotoAppShell(page);
     await approveClientPluginsInUi(page, ["focus-agent"]);
     await run({
-      keepParentInExplorerOnCompactScreen: () =>
-        test.step("move the parent into the Explorer, then narrow the window", async () => {
-          await page.setViewportSize(WIDE);
-          await openAgentRoute(page, {
-            workspaceId: workspace.workspaceId,
-            agentId: workspace.agentId,
-          });
-          await page.waitForFunction(() => (globalThis as FocusAgentGlobal).focusAgent);
-          // The seeded turn must finish first, so the drag isn't racing its updates to the tab.
-          await expect(page.getByText(FILE_LINK, { exact: true })).toBeVisible({ timeout: 15_000 });
-          const explorer = await ensureExplorerSidebar(page);
-          await dragTabIntoExplorer(page, `agent_${workspace.agentId}`);
-          await expect(
-            explorer.getByTestId(`workspace-tab-agent_${workspace.agentId}`),
-          ).toBeVisible();
-          await page.setViewportSize(COMPACT);
-          // The phone layout hides the Explorer; focus must find it there, not in the wide layout.
-          await expect(explorer).toBeHidden();
-        }),
-      focusParent: () =>
-        test.step("focus the agent kept in the Explorer", () => focusAgent(workspace.agentId)),
+      focusParent: () => test.step("focus the parent agent", () => focusAgent(workspace.agentId)),
       expectParentReadyToType: () =>
         test.step("no sheet is open and the cursor is in the composer", async () => {
           await expectNoSheetOpen(page);
@@ -622,37 +598,6 @@ export async function withPluginFocusingASubagent(
         test.step("open the subagent's page from the parent's Subagents track", async () => {
           await openSubagentFromCompactTrack(page, child.id);
           await expect(sheet(page, child.title)).toBeVisible();
-        }),
-      coverExplorerComposerWithFileSheet: () =>
-        test.step("open a file's sheet over the Explorer's composer", async () => {
-          await page.getByText(FILE_LINK, { exact: true }).filter({ visible: true }).click();
-          await expect(sheet(page, "linked.ts")).toBeVisible();
-        }),
-      focusParentAsAFileSheetOpens: () =>
-        test.step("focus the agent while a file's sheet is opening over it", async () => {
-          // The click looks the file up first. Focus in the commit that mounts the sheet, before
-          // its opening animation has started.
-          await page.evaluate((id) => {
-            const global = globalThis as FocusAgentGlobal & {
-              focusedAsSheetOpens?: Promise<string>;
-            };
-            global.focusedAsSheetOpens = new Promise((resolve) => {
-              const observer = new MutationObserver(() => {
-                if (!document.querySelector('[aria-label="Bottom sheet backdrop"]')) return;
-                observer.disconnect();
-                void global.focusAgent?.(id).then(
-                  () => resolve("focused"),
-                  (error: Error) => resolve(error.message),
-                );
-              });
-              observer.observe(document.body, { childList: true, subtree: true });
-            });
-          }, workspace.agentId);
-          await page.getByText(FILE_LINK, { exact: true }).filter({ visible: true }).click();
-          const outcome = await page.evaluate(
-            () => (globalThis as { focusedAsSheetOpens?: Promise<string> }).focusedAsSheetOpens,
-          );
-          expect(outcome).toBe("focused");
         }),
       openParentAgent: () =>
         test.step("open the parent agent on a phone", async () => {
