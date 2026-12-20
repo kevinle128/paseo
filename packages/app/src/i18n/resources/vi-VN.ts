@@ -241,6 +241,8 @@ export const viVN: TranslationResources = {
     clientCommands: {
       archiveAgent: "Lưu trữ agent hiện tại",
       freshDraft: "Lưu trữ agent này và bắt đầu bản nháp mới",
+      sideChat: "Hỏi về agent này trong trò chuyện bên chỉ đọc",
+      sideChatUnavailableHere: "Trò chuyện bên không khả dụng ở đây.",
     },
     github: {
       searching: "Đang tìm kiếm...",
@@ -854,7 +856,13 @@ export const viVN: TranslationResources = {
         searchPlaceholder: "Tìm tệp hoặc nhập URL",
         searchFilesPlaceholder: "Tìm tệp",
         sideChat: "Trò chuyện bên",
-        comingSoon: "Sắp ra mắt",
+        sideChatNoAgent: "Chọn một agent ở khung chính để bắt đầu trò chuyện bên.",
+        sideChatUnsupportedProvider: "Nhà cung cấp này chưa hỗ trợ trò chuyện bên chỉ đọc.",
+        sideChatUpdateHost: "Hãy cập nhật máy chủ để dùng trò chuyện bên.",
+      },
+      sideChatTab: {
+        title: "Bên · {{parent}} · {{time}}",
+        titleWithoutParent: "Bên · {{time}}",
       },
       toasts: {
         copyFailed: "Sao chép thất bại",

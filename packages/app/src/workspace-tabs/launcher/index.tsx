@@ -13,6 +13,12 @@ import SquarePen from "lucide-react-native/icons/square-pen";
 import SquareTerminal from "lucide-react-native/icons/square-terminal";
 import invariant from "tiny-invariant";
 import { useToast } from "@/contexts/toast-context";
+import { useSessionStore } from "@/stores/session-store";
+import {
+  getSideChatBlock,
+  sideChatBlockMessage,
+  type SideChatParent,
+} from "@/workspace-tabs/side-chat";
 import { pluginIconComponent } from "@/plugins/icons";
 import { useInstalledPlugins } from "@/plugins/registry";
 import type { InstalledPlugin } from "@/plugins/types";
@@ -39,6 +45,10 @@ export interface NewTabLauncher {
   showPullRequest: boolean;
   showBrowser: boolean;
   terminalDisabled: boolean;
+  /** The agent selected in the focused Main pane, or null when none is. */
+  sideChatParent: SideChatParent | null;
+  /** Opens a side chat for `sideChatParent`; rejects with a message to show when it cannot. */
+  openSideChat: () => Promise<void>;
   launch: (selection: NewTabSelection, destination: WorkspaceTabLaunchDestination) => void;
 }
 
@@ -104,10 +114,14 @@ export function useWorkspaceTabLaunchCatalog(input: {
     },
     [launcher],
   );
-  const announceSideChat = useCallback(
-    () => toast.show(t("workspace.tabs.launcher.comingSoon")),
-    [t, toast],
-  );
+  const serverInfo = useSessionStore((state) => state.sessions[serverId]?.serverInfo ?? null);
+  const sideChatBlock = getSideChatBlock({ parent: launcher.sideChatParent, serverInfo });
+  const { openSideChat } = launcher;
+  const startSideChat = useCallback(() => {
+    void openSideChat().catch((error: unknown) => {
+      toast.error(error instanceof Error ? error.message : String(error));
+    });
+  }, [openSideChat, toast]);
 
   return useMemo(() => {
     const changesPresentation = getLaunchPresentation("changes_tree");
@@ -142,11 +156,11 @@ export function useWorkspaceTabLaunchCatalog(input: {
       sideChat: {
         id: "side-chat",
         label: t("workspace.tabs.launcher.sideChat"),
-        caption: t("workspace.tabs.launcher.comingSoon"),
+        caption: sideChatBlock ? sideChatBlockMessage(sideChatBlock) : undefined,
         Icon: MessageSquare,
-        disabled: false,
+        disabled: sideChatBlock !== null,
         panelKind: null,
-        launch: announceSideChat,
+        launch: startSideChat,
       },
       files: {
         id: "files",
@@ -185,7 +199,17 @@ export function useWorkspaceTabLaunchCatalog(input: {
       ...builtInItems,
       ...buildPluginWorkspaceTabLaunchItems({ plugins, serverId, host, launchSelection }),
     ];
-  }, [announceSideChat, host, launchSelection, launcher, plugins, purpose, serverId, t]);
+  }, [
+    host,
+    launchSelection,
+    launcher,
+    plugins,
+    purpose,
+    serverId,
+    sideChatBlock,
+    startSideChat,
+    t,
+  ]);
 }
 
 /**

@@ -70,6 +70,11 @@ export function classifyBulkClosableTabs(
       }
       continue;
     }
+    if (tab.target.kind === "side_chat") {
+      // Closing a side chat archives its agent, like an agent tab.
+      groups.archiveAgentTabs.push({ tabId: tab.tabId, agentId: tab.target.agentId });
+      continue;
+    }
     if (tab.target.kind === "terminal") {
       groups.terminalTabs.push({ tabId: tab.tabId, terminalId: tab.target.terminalId });
       continue;

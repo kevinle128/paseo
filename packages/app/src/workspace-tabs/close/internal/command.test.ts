@@ -469,6 +469,38 @@ describe("closing an agent tab", () => {
   });
 });
 
+describe("closing a side chat tab", () => {
+  it("archives the side agent without asking, even while it is running", async () => {
+    const { closeTab, dialog, daemon } = setup();
+    seedAgent("side-1", { status: "running", background: true });
+    const tabId = open({ kind: "side_chat", agentId: "side-1", workspaceId: WORKSPACE_ID });
+
+    await expect(closeTab(WORKSPACE_KEY, tabId)).resolves.toBe(true);
+
+    expect(openTabIds()).not.toContain(tabId);
+    expect(dialog.prompts).toEqual([]);
+    await vi.waitFor(() => expect(daemon.requests).toEqual([["archiveAgent", "side-1"]]));
+  });
+
+  it("archives it when the tab closes together with others", async () => {
+    const { closeTabs, dialog, daemon } = setup();
+    seedAgent("side-1", { background: true });
+    const sideTab = open({ kind: "side_chat", agentId: "side-1", workspaceId: WORKSPACE_ID });
+    const otherTab = open({ kind: "files" });
+    dialog.answer(true);
+
+    await closeTabs(WORKSPACE_KEY, [sideTab, otherTab], "others");
+
+    expect(openTabIds()).not.toContain(sideTab);
+    await vi.waitFor(() =>
+      expect(daemon.requests).toContainEqual([
+        "closeItems",
+        { agentIds: ["side-1"], terminalIds: [] },
+      ]),
+    );
+  });
+});
+
 describe("closing a pane", () => {
   function openSidePane(): { paneId: string; tabIds: string[] } {
     seedAgent("stays");

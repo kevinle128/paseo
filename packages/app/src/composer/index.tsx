@@ -913,7 +913,7 @@ interface ComposerProps {
   draftId?: string | null;
   isPaneFocused: boolean;
   onSubmitMessage?: (payload: MessagePayload) => Promise<void>;
-  onClientSlashCommand?: (command: ClientSlashCommand) => Promise<void>;
+  onClientSlashCommand?: (command: ClientSlashCommand, args?: string) => Promise<void>;
   /** When true, the submit button is enabled even without text or images (e.g. external attachment selected). */
   hasExternalContent?: boolean;
   /** When true, the composer can submit even with no text or attachments. */
@@ -1637,7 +1637,7 @@ function ComposerContentImpl({
   );
 
   const runClientSlashCommand = useCallback(
-    (command: ClientSlashCommand): boolean => {
+    (command: ClientSlashCommand, args?: string): boolean => {
       if (!onClientSlashCommand || !canRunClientSlashCommand(command)) return false;
 
       if (blurOnSubmit) {
@@ -1649,7 +1649,7 @@ function ComposerContentImpl({
       resetSuppression();
       setSendError(null);
       setIsProcessing(true);
-      void onClientSlashCommand(command)
+      void onClientSlashCommand(command, args)
         .catch((error) => {
           console.error("[Composer] Failed to run client slash command:", error);
           setSendError(error instanceof Error ? error.message : String(error));
@@ -1806,7 +1806,7 @@ function ComposerContentImpl({
           console.warn(`[Composer] Dropped ${text}: the draft changed while it waited`);
           return true;
         }
-        runClientSlashCommand(clientSlashCommand);
+        runClientSlashCommand(clientSlashCommand, clientSlashCommand.args);
         return true;
       }
       const pluginSlashCommand = resolvePluginClientSlashCommand({

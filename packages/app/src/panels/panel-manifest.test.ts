@@ -21,6 +21,7 @@ describe("panel manifest", () => {
       "working_diff",
       "pull_request",
       "commit_diff",
+      "side_chat",
     ] as const) {
       expect(panelSupportsHost(kind, "explorer")).toBe(true);
       expect(panelSupportsHost(kind, "main")).toBe(false);
@@ -46,6 +47,14 @@ describe("panel manifest", () => {
     expect(getPanelManifest("terminal").showCloseButton).toBe(true);
     expect(getPanelManifest("file").showCloseButton).toBe(true);
     expect(getPanelManifest("working_diff").showCloseButton).toBe(true);
+  });
+
+  it("allows many side chats and one tab per side agent", () => {
+    expect(getPanelManifest("side_chat").singleton).toBe(false);
+    expect(panelResourceKey({ kind: "side_chat", agentId: "side-1", workspaceId: "w" })).not.toBe(
+      panelResourceKey({ kind: "side_chat", agentId: "side-2", workspaceId: "w" }),
+    );
+    expect(panelCanLaunchInPane("side_chat", ["side_chat"])).toBe(true);
   });
 
   it("hides a singleton launch only when it already exists in the destination pane", () => {

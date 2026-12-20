@@ -1,3 +1,4 @@
+import { readSideChatTitle } from "@/workspace-tabs/side-chat";
 import type { ListTerminalsResponse } from "@getpaseo/protocol/messages";
 import { queryClient } from "@/data/query-client";
 import { useBrowserStore } from "@/desktop/browser/store";
@@ -47,6 +48,8 @@ export function readTabTitle({ serverId, workspaceId, target }: TabTitleInput): 
           .getState()
           .descriptors.get(providerSubagentKey(serverId, target.parentAgentId, target.subagentId)),
       );
+    case "side_chat":
+      return readSideChatTitle(serverId, target.agentId);
     case "terminal":
       return readTerminalTitle(serverId, workspaceId, target.terminalId);
     case "browser": {

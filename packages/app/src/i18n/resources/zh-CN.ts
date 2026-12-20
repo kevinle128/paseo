@@ -240,6 +240,8 @@ export const zhCN: TranslationResources = {
     clientCommands: {
       archiveAgent: "归档当前 Agent",
       freshDraft: "归档此 Agent 并开始新的草稿",
+      sideChat: "在只读侧边聊天中询问此 Agent",
+      sideChatUnavailableHere: "此处无法使用侧边聊天。",
     },
     github: {
       searching: "正在搜索...",
@@ -851,7 +853,13 @@ export const zhCN: TranslationResources = {
         searchPlaceholder: "搜索文件或输入网址",
         searchFilesPlaceholder: "搜索文件",
         sideChat: "侧边聊天",
-        comingSoon: "即将推出",
+        sideChatNoAgent: "请在主面板中选择一个 Agent 以开始侧边聊天。",
+        sideChatUnsupportedProvider: "此提供方暂不支持只读侧边聊天。",
+        sideChatUpdateHost: "请更新主机以使用侧边聊天。",
+      },
+      sideChatTab: {
+        title: "侧边 · {{parent}} · {{time}}",
+        titleWithoutParent: "侧边 · {{time}}",
       },
       toasts: {
         copyFailed: "复制失败",

@@ -242,6 +242,8 @@ export const ja: TranslationResources = {
     clientCommands: {
       archiveAgent: "現在のエージェントをアーカイブ",
       freshDraft: "このエージェントをアーカイブして新しい下書きを開始",
+      sideChat: "読み取り専用のサイドチャットでこのエージェントについて質問",
+      sideChatUnavailableHere: "ここではサイドチャットを利用できません。",
     },
     github: {
       searching: "検索中...",
@@ -858,7 +860,15 @@ export const ja: TranslationResources = {
         searchPlaceholder: "ファイルを検索、または URL を入力",
         searchFilesPlaceholder: "ファイルを検索",
         sideChat: "サイドチャット",
-        comingSoon: "近日公開",
+        sideChatNoAgent:
+          "サイドチャットを始めるには、メインパネルでエージェントを選択してください。",
+        sideChatUnsupportedProvider:
+          "このプロバイダーは読み取り専用のサイドチャットにまだ対応していません。",
+        sideChatUpdateHost: "サイドチャットを使うにはホストを更新してください。",
+      },
+      sideChatTab: {
+        title: "サイド · {{parent}} · {{time}}",
+        titleWithoutParent: "サイド · {{time}}",
       },
       toasts: {
         copyFailed: "コピーに失敗しました",

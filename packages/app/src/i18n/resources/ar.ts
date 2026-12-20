@@ -240,6 +240,8 @@ export const ar: TranslationResources = {
     clientCommands: {
       archiveAgent: "أرشفة الوكيل الحالي",
       freshDraft: "أرشفة هذا الوكيل وابدأ مسودة جديدة",
+      sideChat: "اسأل عن هذا الوكيل في محادثة جانبية للقراءة فقط",
+      sideChatUnavailableHere: "المحادثة الجانبية غير متاحة هنا.",
     },
     github: {
       searching: "جارٍ البحث...",
@@ -851,7 +853,13 @@ export const ar: TranslationResources = {
         searchPlaceholder: "ابحث عن الملفات أو أدخل عنوان URL",
         searchFilesPlaceholder: "ابحث عن الملفات",
         sideChat: "محادثة جانبية",
-        comingSoon: "قريبًا",
+        sideChatNoAgent: "حدّد وكيلًا في اللوحة الرئيسية لبدء محادثة جانبية.",
+        sideChatUnsupportedProvider: "هذا المزوّد لا يدعم محادثة جانبية للقراءة فقط بعد.",
+        sideChatUpdateHost: "حدّث المضيف لاستخدام المحادثات الجانبية.",
+      },
+      sideChatTab: {
+        title: "جانبي · {{parent}} · {{time}}",
+        titleWithoutParent: "جانبي · {{time}}",
       },
       toasts: {
         copyFailed: "فشل النسخ",

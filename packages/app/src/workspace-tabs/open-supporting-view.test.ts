@@ -20,6 +20,7 @@ import {
   openComposerChanges,
   openWorkspaceChanges,
   openWorkspacePullRequest,
+  openWorkspaceSideChat,
 } from "@/workspace-tabs/open-supporting-view";
 
 const WORKSPACE_KEY = "server-1:workspace-1";
@@ -227,5 +228,37 @@ describe("automatic PR placement", () => {
         "explorer",
       )!.tabIds,
     ).toEqual(["files", "pull_request"]);
+  });
+});
+
+describe("openWorkspaceSideChat", () => {
+  it("opens each side chat as its own tab in the Side panel and makes the new one active", () => {
+    seedFilesAndChanges();
+
+    const first = openWorkspaceSideChat({
+      workspaceKey: WORKSPACE_KEY,
+      agentId: "side-1",
+      workspaceId: "workspace-1",
+    });
+    const second = openWorkspaceSideChat({
+      workspaceKey: WORKSPACE_KEY,
+      agentId: "side-2",
+      workspaceId: "workspace-1",
+    });
+
+    expect(first).not.toBe(second);
+    const state = useWorkspaceLayoutStore.getState();
+    const layout = state.layoutByWorkspace[WORKSPACE_KEY];
+    const paneId = selectExplorerSidebarPaneId(state, WORKSPACE_KEY);
+    const pane = paneId ? findPaneById(layout.root, paneId) : null;
+    expect(pane?.tabIds).toEqual(expect.arrayContaining([first, second]));
+    expect(pane?.focusedTabId).toBe(second);
+    expect(activeExplorerKind()).toBe("side_chat");
+  });
+
+  it("does nothing without a workspace", () => {
+    expect(
+      openWorkspaceSideChat({ workspaceKey: null, agentId: "side-1", workspaceId: "w" }),
+    ).toBeNull();
   });
 });

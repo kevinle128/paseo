@@ -64,6 +64,25 @@ export function openWorkspacePullRequest(input: WorkspaceViewInput): string | nu
   return tabId;
 }
 
+/** Opens a side chat in the Side panel and makes it the active tab. */
+export function openWorkspaceSideChat(input: {
+  workspaceKey: string | null;
+  agentId: string;
+  workspaceId: string;
+}): string | null {
+  if (!input.workspaceKey) return null;
+  const store = useWorkspaceLayoutStore.getState();
+  const paneId = store.ensureExplorerSidebar(input.workspaceKey);
+  const tabId = store.openTab({
+    workspaceKey: input.workspaceKey,
+    target: { kind: "side_chat", agentId: input.agentId, workspaceId: input.workspaceId },
+    intent: "reveal",
+    placement: paneId ? { mode: "prefer", paneId } : undefined,
+  });
+  revealWorkspaceTab(input.workspaceKey, tabId);
+  return tabId;
+}
+
 /** Adds a detected desktop PR once without revealing or selecting its destination. */
 export function autoOpenWorkspacePullRequest(input: {
   workspaceKey: string | null;

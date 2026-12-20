@@ -586,3 +586,46 @@ it("moves an Explorer agent into a Main pane that survives when the focused pane
   expect(layout.focusedPaneId).toBe("second");
   expect(findPaneById(layout.root, "explorer")?.tabIds).toEqual([]);
 });
+
+it("restores a side chat tab in the Side panel after a reload and a reconcile", async () => {
+  const values = new Map<string, string>();
+  const storage: StateStorage = {
+    getItem: (name) => values.get(name) ?? null,
+    setItem: (name, value) => {
+      values.set(name, value);
+    },
+    removeItem: (name) => {
+      values.delete(name);
+    },
+  };
+  const store = createWorkspaceLayoutStore(undefined, storage);
+  await store.persist.rehydrate();
+  const workspaceKey = "server:workspace";
+  const paneId = store.getState().ensureExplorerSidebar(workspaceKey);
+  const tabId = store.getState().openTab({
+    workspaceKey,
+    target: { kind: "side_chat", agentId: "side-1", workspaceId: "workspace" },
+    intent: "reveal",
+    placement: paneId ? { mode: "prefer", paneId } : undefined,
+  });
+
+  const restored = createWorkspaceLayoutStore(undefined, storage);
+  await restored.persist.rehydrate();
+  restored.getState().reconcileTabs(workspaceKey, {
+    agentsHydrated: true,
+    terminalsHydrated: true,
+    activeAgentIds: [],
+    autoOpenAgentIds: [],
+    knownTerminalIds: [],
+    standaloneTerminalIds: [],
+  });
+
+  const layout = restored.getState().layoutByWorkspace[workspaceKey];
+  const explorerId = selectExplorerSidebarPaneId(restored.getState(), workspaceKey);
+  expect(findPaneById(layout.root, explorerId ?? "")?.tabIds).toContain(tabId);
+  expect(collectAllTabs(layout.root).find((tab) => tab.tabId === tabId)?.target).toEqual({
+    kind: "side_chat",
+    agentId: "side-1",
+    workspaceId: "workspace",
+  });
+});

@@ -162,6 +162,17 @@ const manifests = {
       toParams: ({ parentAgentId, subagentId }) => ({ parentAgentId, subagentId }),
     }),
   },
+  side_chat: {
+    kind: "side_chat",
+    supportedHosts: ["explorer"],
+    showCloseButton: true,
+    singleton: false,
+    oneTabPerInstance: true,
+    compactSheet: null,
+    resourceKey: (target) => target.agentId,
+    // A side chat is opened from an agent, so plugins have no params to name one by.
+    public: null,
+  },
   terminal: {
     kind: "terminal",
     supportedHosts: ["explorer"],

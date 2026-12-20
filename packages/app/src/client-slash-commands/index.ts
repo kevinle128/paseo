@@ -1,14 +1,20 @@
 import type { Agent } from "@/stores/session-store";
 import type { WorkspaceDraftTabSetup } from "@/workspace-tabs/model";
 
-export type ClientSlashCommandKind = "archive-agent" | "replace-agent-with-draft";
+export type ClientSlashCommandKind =
+  | "archive-agent"
+  | "replace-agent-with-draft"
+  | "open-side-chat";
 export type ClientSlashCommandExecution = "immediate" | "insert";
 
 export interface ClientSlashCommand {
   name: string;
   aliases: readonly string[];
   description: string;
-  descriptionKey: "composer.clientCommands.archiveAgent" | "composer.clientCommands.freshDraft";
+  descriptionKey:
+    | "composer.clientCommands.archiveAgent"
+    | "composer.clientCommands.freshDraft"
+    | "composer.clientCommands.sideChat";
   argumentHint: string;
   kind: ClientSlashCommandKind;
   execution: ClientSlashCommandExecution;
@@ -33,6 +39,15 @@ export const CLIENT_SLASH_COMMANDS: readonly ClientSlashCommand[] = [
     kind: "replace-agent-with-draft",
     execution: "immediate",
   },
+  {
+    name: "side",
+    aliases: [],
+    description: "Ask about this agent in a read-only side chat",
+    descriptionKey: "composer.clientCommands.sideChat",
+    argumentHint: "[question]",
+    kind: "open-side-chat",
+    execution: "immediate",
+  },
 ];
 
 const COMMAND_BY_NAME = new Map<string, ClientSlashCommand>();
@@ -43,10 +58,13 @@ for (const command of CLIENT_SLASH_COMMANDS) {
   }
 }
 
+/** A command as typed; `args` is what follows its name, empty for a command that takes none. */
+export type ClientSlashCommandInvocation = ClientSlashCommand & { args: string };
+
 export function resolveClientSlashCommand(input: {
   text: string;
   hasAttachments: boolean;
-}): ClientSlashCommand | null {
+}): ClientSlashCommandInvocation | null {
   if (input.hasAttachments) {
     return null;
   }
@@ -56,12 +74,13 @@ export function resolveClientSlashCommand(input: {
     return null;
   }
 
-  const commandName = trimmed.slice(1);
-  if (!commandName || /\s/.test(commandName)) {
+  const [commandName = ""] = trimmed.slice(1).split(/\s+/);
+  const command = COMMAND_BY_NAME.get(commandName);
+  const args = trimmed.slice(1 + commandName.length).trim();
+  if (!command || (args && !command.argumentHint)) {
     return null;
   }
-
-  return COMMAND_BY_NAME.get(commandName) ?? null;
+  return { ...command, args };
 }
 
 export function buildDraftAgentSetup(agent: Agent): WorkspaceDraftTabSetup {

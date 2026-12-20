@@ -347,6 +347,15 @@ export function createWorkspaceTabClose(ports: WorkspaceTabClosePorts) {
         closeAgentTab({ workspaceKey, serverId, tabId, agentId }),
       );
     }
+    if (target.kind === "side_chat") {
+      const { agentId } = target;
+      // No prompt: a side chat is a snapshot that stays reachable from History.
+      return whileClosing(workspaceKey, tabId, async () => {
+        removeTab(workspaceKey, serverId, tabId, target);
+        void archiveAgent(ports.queryClient, { serverId, agentId }).catch(() => {});
+        return true;
+      });
+    }
     return removeTab(workspaceKey, serverId, tabId, target);
   }
 

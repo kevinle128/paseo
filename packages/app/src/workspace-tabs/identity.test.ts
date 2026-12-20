@@ -105,6 +105,29 @@ describe("workspace utility panel identity", () => {
   );
 });
 
+describe("side chat tab identity", () => {
+  const target = { kind: "side_chat", agentId: " side-1 ", workspaceId: "w1" } as const;
+
+  it("round-trips through normalization and keys the tab by its agent", () => {
+    const normalized = normalizeWorkspaceTabTarget(target);
+
+    expect(normalized).toEqual({ kind: "side_chat", agentId: "side-1", workspaceId: "w1" });
+    expect(buildDeterministicWorkspaceTabId(normalized!)).toBe("side_chat_side-1");
+    expect(
+      workspaceTabTargetsEqual(normalized!, {
+        kind: "side_chat",
+        agentId: "side-1",
+        workspaceId: "w2",
+      }),
+    ).toBe(false);
+  });
+
+  it("drops a target that lacks its agent or workspace", () => {
+    expect(normalizeWorkspaceTabTarget({ ...target, agentId: " " })).toBeNull();
+    expect(normalizeWorkspaceTabTarget({ ...target, workspaceId: "" })).toBeNull();
+  });
+});
+
 describe("commit diff tab identity", () => {
   it("keys a commit diff tab by its sha", () => {
     expect(buildDeterministicWorkspaceTabId({ kind: "commit_diff", sha: "abc123" })).toBe(

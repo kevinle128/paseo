@@ -241,6 +241,8 @@ export const ptBR: TranslationResources = {
     clientCommands: {
       archiveAgent: "Arquivar o agente atual",
       freshDraft: "Arquivar este agente e iniciar um novo rascunho",
+      sideChat: "Pergunte sobre este agente em um chat lateral somente leitura",
+      sideChatUnavailableHere: "O chat lateral não está disponível aqui.",
     },
     github: {
       searching: "Buscando...",
@@ -856,7 +858,14 @@ export const ptBR: TranslationResources = {
         searchPlaceholder: "Pesquise arquivos ou digite uma URL",
         searchFilesPlaceholder: "Pesquisar arquivos",
         sideChat: "Chat lateral",
-        comingSoon: "Em breve",
+        sideChatNoAgent: "Selecione um agente no painel principal para iniciar um chat lateral.",
+        sideChatUnsupportedProvider:
+          "Este provedor ainda não oferece suporte a um chat lateral somente leitura.",
+        sideChatUpdateHost: "Atualize o host para usar chats laterais.",
+      },
+      sideChatTab: {
+        title: "Lateral · {{parent}} · {{time}}",
+        titleWithoutParent: "Lateral · {{time}}",
       },
       toasts: {
         copyFailed: "Falha ao copiar",

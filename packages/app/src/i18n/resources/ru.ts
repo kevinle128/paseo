@@ -242,6 +242,8 @@ export const ru: TranslationResources = {
     clientCommands: {
       archiveAgent: "Архивировать текущего агента",
       freshDraft: "Архивировать этого агента и создать новый черновик",
+      sideChat: "Спросить об этом агенте в боковом чате только для чтения",
+      sideChatUnavailableHere: "Боковой чат здесь недоступен.",
     },
     github: {
       searching: "Идет поиск...",
@@ -859,7 +861,14 @@ export const ru: TranslationResources = {
         searchPlaceholder: "Найдите файл или введите URL",
         searchFilesPlaceholder: "Поиск файлов",
         sideChat: "Боковой чат",
-        comingSoon: "Скоро",
+        sideChatNoAgent: "Выберите агента в основной панели, чтобы начать боковой чат.",
+        sideChatUnsupportedProvider:
+          "Этот провайдер пока не поддерживает боковой чат только для чтения.",
+        sideChatUpdateHost: "Обновите хост, чтобы использовать боковые чаты.",
+      },
+      sideChatTab: {
+        title: "Боковой · {{parent}} · {{time}}",
+        titleWithoutParent: "Боковой · {{time}}",
       },
       toasts: {
         copyFailed: "Не удалось скопировать",

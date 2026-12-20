@@ -59,6 +59,7 @@ describe("resolveClientSlashCommand", () => {
     ).toEqual([
       ["exit", ["quit", "q"], "immediate"],
       ["clear", ["new"], "immediate"],
+      ["side", [], "immediate"],
     ]);
   });
 
@@ -84,6 +85,21 @@ describe("resolveClientSlashCommand", () => {
       name: "clear",
       kind: "replace-agent-with-draft",
     });
+  });
+
+  it("reads the question after /side, and nothing when there is none", () => {
+    expect(resolveClientSlashCommand({ text: "/side", hasAttachments: false })).toMatchObject({
+      kind: "open-side-chat",
+      args: "",
+    });
+    expect(
+      resolveClientSlashCommand({
+        text: " /side why did it fail?\nthanks ",
+        hasAttachments: false,
+      }),
+    ).toMatchObject({ kind: "open-side-chat", args: "why did it fail?\nthanks" });
+    expect(resolveClientSlashCommand({ text: "/sidebar", hasAttachments: false })).toBeNull();
+    expect(resolveClientSlashCommand({ text: "/side q", hasAttachments: true })).toBeNull();
   });
 
   it("leaves provider commands, arguments, ordinary messages, and attachment submits alone", () => {

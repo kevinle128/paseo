@@ -243,6 +243,8 @@ export const fr: TranslationResources = {
     clientCommands: {
       archiveAgent: "Archiver l’agent actuel",
       freshDraft: "Archiver cet agent et démarrer un nouveau brouillon",
+      sideChat: "Posez une question sur cet agent dans une discussion latérale en lecture seule",
+      sideChatUnavailableHere: "La discussion latérale n'est pas disponible ici.",
     },
     github: {
       searching: "Recherche…",
@@ -858,7 +860,15 @@ export const fr: TranslationResources = {
         searchPlaceholder: "Rechercher des fichiers ou saisir une URL",
         searchFilesPlaceholder: "Rechercher des fichiers",
         sideChat: "Discussion latérale",
-        comingSoon: "Bientôt disponible",
+        sideChatNoAgent:
+          "Sélectionnez un agent dans le panneau principal pour démarrer une discussion latérale.",
+        sideChatUnsupportedProvider:
+          "Ce fournisseur ne prend pas encore en charge une discussion latérale en lecture seule.",
+        sideChatUpdateHost: "Mettez à jour l'hôte pour utiliser les discussions latérales.",
+      },
+      sideChatTab: {
+        title: "Latéral · {{parent}} · {{time}}",
+        titleWithoutParent: "Latéral · {{time}}",
       },
       toasts: {
         copyFailed: "Impossible de copier",
