@@ -53,9 +53,15 @@ function darkPixels(canvas: Locator): Promise<number> {
   return canvas.evaluate(darkPixelsOf);
 }
 
+// A deck opens in the Side panel, so its slide is fitted to that narrower width and has fewer
+// pixels than in a full-width pane. A blank canvas has none.
+const MIN_DARK_PIXELS_OF_A_DRAWN_SLIDE = 4_000;
+
 async function expectSlideDrawn(page: Page, number: number) {
   const canvas = filePane(page).locator(`[aria-label="Slide ${number}"] canvas`);
-  await expect.poll(() => darkPixels(canvas), { timeout: 60_000 }).toBeGreaterThan(20_000);
+  await expect
+    .poll(() => darkPixels(canvas), { timeout: 60_000 })
+    .toBeGreaterThan(MIN_DARK_PIXELS_OF_A_DRAWN_SLIDE);
 }
 
 test.describe("PowerPoint file preview", () => {
