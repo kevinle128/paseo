@@ -9994,7 +9994,10 @@ export class Session {
         return;
       }
       const snapshot = await this.buildAgentForkContext(parent.id);
-      const policy: SideChatPolicy = { parentAgentId: parent.id };
+      const policy: SideChatPolicy = {
+        parentAgentId: parent.id,
+        context: buildSideChatContextText(snapshot.attachment.text),
+      };
       const { agent } = await this.createSessionAgent(
         {
           type: "create_agent_request",
@@ -10009,9 +10012,6 @@ export class Session {
           },
           workspaceId: parent.workspaceId,
           initialPrompt: msg.initialPrompt,
-          attachments: [
-            { ...snapshot.attachment, text: buildSideChatContextText(snapshot.attachment.text) },
-          ],
           background: true,
           labels: {
             [PARENT_AGENT_ID_LABEL]: parent.id,

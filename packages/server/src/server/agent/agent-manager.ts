@@ -1,5 +1,9 @@
 import { supportsSideChat } from "@getpaseo/protocol/provider-manifest";
-import { isSideChatPermissionAllowed, SIDE_CHAT_DENY_MESSAGE } from "./side-chat-policy.js";
+import {
+  isSideChatPermissionAllowed,
+  SIDE_CHAT_DENY_MESSAGE,
+  type SideChatPolicy,
+} from "./side-chat-policy.js";
 import type {
   AttachedAgentTool,
   PluginSessionsRuntime,
@@ -212,6 +216,21 @@ function untrimmedPromptText(prompt: AgentPromptInput): string {
   return prompt
     .flatMap((block) => (block.type === "text" && !("mimeType" in block) ? [block.text] : []))
     .join("\n");
+}
+
+/** The side chat's held context goes in front of its first prompt. */
+function attachSideChatContext(
+  sideChat: SideChatPolicy | undefined,
+  prompt: AgentPromptInput,
+): AgentPromptInput {
+  if (!sideChat?.context) return prompt;
+  return prependHandoffAttachment(prompt, {
+    type: "text",
+    mimeType: "text/plain",
+    contextKind: "chat_history",
+    title: "Chat history",
+    text: sideChat.context,
+  });
 }
 
 function submittedPromptText(prompt: AgentPromptInput): string {
@@ -4834,6 +4853,7 @@ export class AgentManager {
       // A rewind still open from an earlier failure must settle before the conversation moves on.
       await this.settleOpenRewind(agent, { judge: false });
       effectivePrompt = await this.maybeAttachEmptySegmentHandoff(agent, prompt);
+      effectivePrompt = attachSideChatContext(agent.config.sideChat, effectivePrompt);
       this.trackPendingSubmittedPrompt(options, effectivePrompt);
       // Taken before the provider starts, so its first write is already inside the window.
       const startSnapshot = await this.snapshotForTurnStart(agent);
@@ -4846,6 +4866,11 @@ export class AgentManager {
         throw new Error(`Agent ${agentId} run was canceled before its turn started`);
       }
       this.openTurnSnapshot(agent, Promise.resolve(startSnapshot));
+      if (agent.config.sideChat?.context) {
+        // The context went out with this turn; later turns carry only the user's text.
+        agent.config.sideChat = { parentAgentId: agent.config.sideChat.parentAgentId };
+        this.emitState(agent);
+      }
       return { turnId: result.turnId, effectivePrompt };
     } catch (error) {
       this.clearPendingSubmittedPrompt(options);

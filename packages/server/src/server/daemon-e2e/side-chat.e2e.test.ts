@@ -45,7 +45,7 @@ test("opens a read-only background side chat that starts from the parent's snaps
   });
   await ctx.client.waitForFinish(agentId, 15_000);
   const sideTurn = turns.find((turn) => turn.config.sideChat);
-  expect(sideTurn?.config.sideChat).toEqual({ parentAgentId: parent.id });
+  expect(sideTurn?.config.sideChat).toMatchObject({ parentAgentId: parent.id });
   const firstPrompt = JSON.stringify(sideTurn?.prompt);
   expect(firstPrompt).toContain("Start background work");
   expect(firstPrompt).toContain("Side conversation boundary.");
@@ -59,6 +59,36 @@ test("opens a read-only background side chat that starts from the parent's snaps
     limit: 0,
   });
   expect(JSON.stringify(parentTimeline.entries)).not.toContain("What did you do?");
+}, 60_000);
+
+test("holds the snapshot until the first message, then sends it once, in front of that message", async () => {
+  const parent = await ctx.client.createAgent({ provider: "claude", cwd });
+  await ctx.client.sendMessage(parent.id, "Start background work");
+  expect((await ctx.client.waitForFinish(parent.id, 15_000)).status).toBe("idle");
+  const turnsBefore = turns.length;
+
+  const { agentId } = await ctx.client.createSideChat(parent.id);
+
+  // No question yet, so no turn starts and nothing is spent.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(turns).toHaveLength(turnsBefore);
+
+  await ctx.client.sendMessage(agentId, "What did you do?");
+  await ctx.client.waitForFinish(agentId, 15_000);
+  const first = JSON.stringify(turns.at(-1)?.prompt);
+  expect(first).toContain("Start background work");
+  expect(first).toContain("Side conversation boundary.");
+  expect(first.indexOf("Side conversation boundary.")).toBeLessThan(
+    first.indexOf("What did you do?"),
+  );
+  // The title comes from the user's text, not the snapshot.
+  expect((await ctx.client.fetchAgent(agentId))?.agent.title).toBe("What did you do?");
+
+  await ctx.client.sendMessage(agentId, "And then?");
+  await ctx.client.waitForFinish(agentId, 15_000);
+  const second = JSON.stringify(turns.at(-1)?.prompt);
+  expect(second).toContain("And then?");
+  expect(second).not.toContain("Side conversation boundary.");
 }, 60_000);
 
 test("refuses a provider that cannot enforce read-only, and an unknown parent", async () => {

@@ -8,6 +8,11 @@ import { PASEO_MCP_SERVER_NAME } from "./runtime-mcp-config.js";
  */
 export interface SideChatPolicy {
   parentAgentId: string;
+  /**
+   * The parent's snapshot and the boundary text, held until the first message. The daemon puts
+   * it in front of that message and then clears it, so the first turn starts from the user's text.
+   */
+  context?: string;
 }
 
 export const SIDE_CHAT_DENY_MESSAGE =
@@ -56,7 +61,6 @@ export const SIDE_CHAT_BOUNDARY_TEXT = [
   "You are in a side conversation, not the main thread. The inherited history is only reference context for answering the user's questions.",
   "You may read and search files, and use MCP tools and web search. Paseo enforces read-only access: you cannot change files, git state, permissions or configuration, you cannot run commands that write, and you cannot start other agents.",
   "Do not ask for approval to do any of this. Nothing you do here reaches the parent agent.",
-  "If no question follows this boundary, reply with one short sentence that you are ready.",
 ].join("\n");
 
 /** The snapshot text, then the boundary and policy that mark it as reference only. */
