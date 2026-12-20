@@ -73,7 +73,10 @@ async function assertHeldFileTransition(
   await expect(targetChip).toContainText(targetPath.split("/").pop() as string);
   await expect(page.getByTestId("file-preview-loading")).toBeVisible();
   await expect(page.getByTestId("file-preview-unsupported")).toHaveCount(0);
-  await expect(page.getByText("export const sourceA = true;")).toHaveCount(0);
+  // The previous file stays mounted in its own hidden Side panel tab; it must not show.
+  await expect(
+    page.getByText("export const sourceA = true;").filter({ visible: true }),
+  ).toHaveCount(0);
 
   const chipIdentity = await page.evaluate((tabTestId) => {
     const windowWithOriginal = window as typeof window & {

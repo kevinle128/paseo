@@ -19,8 +19,6 @@ import { getServerId } from "../support/helpers/server-id";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
 import { panZoomedImage } from "../support/helpers/zoomable-image";
 
-const APP_SETTINGS_KEY = "@paseo:app-settings";
-
 const RED_PIXEL = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=",
   "base64",
@@ -435,13 +433,7 @@ test.describe("CodeMirror workspace file editing", () => {
     }
   });
 
-  test("clicking the editor focuses its pane beside an agent", async ({ page }) => {
-    await page.addInitScript((settingsKey) => {
-      localStorage.setItem(
-        settingsKey,
-        JSON.stringify({ openInSidePane: { explorerFiles: true } }),
-      );
-    }, APP_SETTINGS_KEY);
+  test("clicking the editor focuses the Side panel beside an agent", async ({ page }) => {
     const target = "target.ts:42";
     const session = await seedAgentWithFileLink({
       target,
@@ -458,19 +450,17 @@ test.describe("CodeMirror workspace file editing", () => {
       await openAgentRoute(page, session);
 
       await openWorkspaceFile(page, "target.ts");
+      // The file opens in the Side panel, beside the agent in the Main panel.
       await expect(
-        page
-          .locator('[data-testid^="workspace-pane-"]')
-          .getByTestId("workspace-tabs-row")
-          .filter({ visible: true }),
-      ).toHaveCount(2);
+        page.getByTestId("workspace-explorer-sidebar").getByTestId("workspace-tab-file_target.ts"),
+      ).toBeVisible();
 
       await page
         .getByTestId(`workspace-tab-agent_${session.agentId}`)
         .filter({ visible: true })
         .click();
       await editor(page).click();
-      await page.keyboard.press("Alt+Shift+W");
+      await page.keyboard.press(process.platform === "darwin" ? "Meta+w" : "Alt+Shift+W");
 
       await expect(page.getByTestId("workspace-tab-file_target.ts")).not.toBeVisible();
       await expect(
@@ -785,7 +775,8 @@ test.describe("CodeMirror workspace file editing", () => {
     await openWorkspaceFile(page, "pixel.png");
     const image = visibleFilePane.locator("img");
     await expect(image).toBeVisible();
-    const imageCanvas = page.getByTestId("image-file-preview-canvas");
+    // Opened files are tabs of one Side panel; the others stay mounted but hidden.
+    const imageCanvas = page.getByTestId("image-file-preview-canvas").filter({ visible: true });
     await expect(imageCanvas).toBeVisible();
     await imageCanvas.hover();
     const transformedContent = imageCanvas.locator(":scope > div").first();
