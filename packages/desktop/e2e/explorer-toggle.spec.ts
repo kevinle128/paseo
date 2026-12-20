@@ -28,7 +28,7 @@ async function useDesktopWindowChrome(page: Page, mode: "native-mac" | "custom-w
 
 function explorerToggle(page: Page, expanded: boolean) {
   return page.getByRole("button", {
-    name: expanded ? "Close Explorer sidebar" : "Open Explorer sidebar",
+    name: expanded ? "Close Side panel" : "Open Side panel",
     exact: true,
     expanded,
   });
@@ -153,10 +153,8 @@ test("keeps the Explorer actions clear of Windows controls", async ({ page, with
   await open.click();
 
   const close = explorerToggle(page, true);
-  const newExplorerTab = explorerSidebar(page).getByRole("button", {
-    name: "New tab",
-    exact: true,
-  });
+  // An empty Side panel shows a launcher tab that is also named "New tab", so use the action's id.
+  const newExplorerTab = explorerSidebar(page).getByTestId("workspace-new-tab-button");
   await expectClearOfWindowControls(page, close);
   await expectClearOfWindowControls(page, newExplorerTab);
   await close.click();
