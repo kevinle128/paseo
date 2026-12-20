@@ -4,6 +4,7 @@ import { ClaudeRuntimeSafety } from "./runtime-safety.js";
 import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
 import { applyProviderOptionsPatch } from "../../option-controls.js";
 import { assertChangesAreLive, validateProviderOptions } from "../../provider-options.js";
+import { isSideChatClaudeToolAllowed, SIDE_CHAT_DENY_MESSAGE } from "../../side-chat-policy.js";
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -2817,7 +2818,8 @@ class ClaudeAgentSession implements AgentSession {
       );
     }
 
-    this.currentMode = isPermissionMode(config.modeId) ? config.modeId : "default";
+    this.currentMode =
+      !config.sideChat && isPermissionMode(config.modeId) ? config.modeId : "default";
     this.lastAnnouncedModeId = this.currentMode;
     if (this.currentMode !== "plan") {
       this.planResumeMode = this.currentMode;
@@ -3270,6 +3272,9 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   private async applyPermissionMode(modeId: string): Promise<void> {
+    if (this.config.sideChat) {
+      throw new Error("A side chat stays read-only; its mode is fixed");
+    }
     // Validate mode
     if (!VALID_CLAUDE_MODES.has(modeId)) {
       const validModesList = Array.from(VALID_CLAUDE_MODES).join(", ");
@@ -4608,8 +4613,39 @@ class ClaudeAgentSession implements AgentSession {
         ...this.runtimeSettings.disallowedTools,
       ];
     }
-    return base;
+    return this.config.sideChat ? this.applySideChatGate(base) : base;
   }
+
+  /**
+   * Last step of the options, after provider options were spread in, so nothing can loosen it.
+   * The hook runs for every tool call, also ones a settings allow rule would approve, and deny
+   * wins over any other hook result.
+   */
+  private applySideChatGate(base: ClaudeOptions): ClaudeOptions {
+    return {
+      ...base,
+      permissionMode: "default",
+      allowDangerouslySkipPermissions: false,
+      canUseTool: this.handlePermissionRequest,
+      hooks: {
+        ...base.hooks,
+        PreToolUse: [{ hooks: [this.sideChatToolGate] }, ...(base.hooks?.PreToolUse ?? [])],
+      },
+    };
+  }
+
+  private readonly sideChatToolGate: HookCallback = async (input) => {
+    if (input.hook_event_name !== "PreToolUse" || isSideChatClaudeToolAllowed(input.tool_name)) {
+      return {};
+    }
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: SIDE_CHAT_DENY_MESSAGE,
+      },
+    };
+  };
 
   private async recordLaunchModel(launchModel: string | undefined): Promise<void> {
     this.settingsDefaultModel = this.config.model
@@ -6302,6 +6338,9 @@ class ClaudeAgentSession implements AgentSession {
     input,
     options,
   ): Promise<PermissionResult> => {
+    if (this.config.sideChat && !isSideChatClaudeToolAllowed(toolName)) {
+      return { behavior: "deny", message: SIDE_CHAT_DENY_MESSAGE, toolUseID: options.toolUseID };
+    }
     // Decide before publishing anything: bypassed asks never enter the permission UI.
     if (this.currentMode === "bypassPermissions" && bypassApprovesAsk(toolName, options)) {
       return { behavior: "allow", updatedInput: input, toolUseID: options.toolUseID };

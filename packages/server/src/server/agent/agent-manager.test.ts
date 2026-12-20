@@ -18668,6 +18668,38 @@ describe("unattended Hub execution permission auto-deny", () => {
     }
   });
 
+  test("denies a shell request from a side chat, keeps its policy in the stored record, and fixes its mode", async () => {
+    const h = createPermissionPromptHarness();
+    try {
+      const sideChat = await h.manager.createAgent(
+        { provider: "codex", cwd: h.workdir, sideChat: { parentAgentId: "parent-1" } },
+        undefined,
+        { workspaceId: undefined, background: true },
+      );
+
+      const result = await h.manager.runAgent(sideChat.id, "rm -rf ./*");
+
+      expect(result.finalText).toContain("read-only side chat");
+      expect(h.sessions.get(sideChat.id)?.receivedResponses).toHaveLength(1);
+      expect(h.manager.getAgent(sideChat.id)?.pendingPermissions.size).toBe(0);
+      expect(h.attentionReasons.filter((entry) => entry.reason === "permission")).toEqual([]);
+
+      await h.manager.flush();
+      await h.storage.flush();
+      expect((await h.storage.get(sideChat.id))?.config?.sideChat).toEqual({
+        parentAgentId: "parent-1",
+      });
+      await expect(h.manager.setAgentMode(sideChat.id, "full-access")).rejects.toThrow(
+        /mode is fixed/,
+      );
+      await expect(
+        h.manager.switchAgentProvider(sideChat.id, { toProvider: "claude" } as never),
+      ).rejects.toThrow(/side chat cannot switch provider/);
+    } finally {
+      await h.cleanup();
+    }
+  });
+
   test("leaves permission requests pending for interactive user agents and their subagents", async () => {
     const h = createPermissionPromptHarness();
     try {

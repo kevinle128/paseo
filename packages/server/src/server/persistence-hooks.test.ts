@@ -176,6 +176,15 @@ describe("persistence hooks", () => {
     });
   });
 
+  test("buildSessionConfig keeps the side chat policy when a stored agent reloads", () => {
+    const record = createRecord({
+      provider: "claude",
+      config: { sideChat: { parentAgentId: "parent-1" } },
+    });
+
+    expect(buildSessionConfig(record)).toMatchObject({ sideChat: { parentAgentId: "parent-1" } });
+  });
+
   test("buildSessionConfig accepts providers from the canonical manifest", () => {
     const record = createRecord({
       provider: "claude",

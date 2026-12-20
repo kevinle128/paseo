@@ -4869,6 +4869,35 @@ export class DaemonClientCore {
     return payload;
   }
 
+  /** Opens a read-only side chat on a Codex or Claude agent; resolves with the side agent id. */
+  async createSideChat(
+    parentAgentId: string,
+    options: { initialPrompt?: string; requestId?: string } = {},
+  ): Promise<{ agentId: string }> {
+    const resolvedRequestId = this.createRequestId(options.requestId);
+    const message = this.codec.parseInbound({
+      type: "agent.side_chat.create.request",
+      parentAgentId,
+      requestId: resolvedRequestId,
+      ...(options.initialPrompt ? { initialPrompt: options.initialPrompt } : {}),
+    });
+    const payload = await this.sendRequest({
+      requestId: resolvedRequestId,
+      message,
+      timeout: 60000,
+      options: { skipQueue: true },
+      select: (msg) =>
+        msg.type === "agent.side_chat.create.response" &&
+        msg.payload.requestId === resolvedRequestId
+          ? msg.payload
+          : null,
+    });
+    if (payload.error || !payload.agentId) {
+      throw new Error(payload.error ?? "Side chat creation failed");
+    }
+    return { agentId: payload.agentId };
+  }
+
   // ============================================================================
   // Agent Interaction
   // ============================================================================

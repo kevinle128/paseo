@@ -38,6 +38,7 @@ const SERIALIZABLE_CONFIG_SCHEMA = z
       .optional(),
     systemPrompt: z.string().nullable().optional(),
     mcpServers: z.record(z.string(), z.any()).nullable().optional(),
+    sideChat: z.object({ parentAgentId: z.string() }).nullable().optional(),
   })
   .nullable()
   .optional();
@@ -104,6 +105,7 @@ export type SerializableAgentConfig = Pick<
   | "toolPolicy"
   | "systemPrompt"
   | "mcpServers"
+  | "sideChat"
 >;
 
 type RawStoredAgentRecord = z.infer<typeof RAW_STORED_AGENT_SCHEMA>;
