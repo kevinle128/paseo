@@ -3497,11 +3497,6 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
           workspaceId={normalizedWorkspaceId}
           ownsInput={workspaceOwnsInput}
         />
-        <WorkspaceViewedTimelineSource
-          sourceId={persistenceKey}
-          viewedTimelineSync={viewedTimelineSync}
-          agentIds={visibleAgentIds}
-        />
         <WorkspacePanelSurface
           launcher={newTabLauncher}
           workspaceKey={workspacePanelKey}
@@ -3547,6 +3542,8 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
 
   return (
     <PostRestoreOverlayShell
+      viewedTimelineSync={viewedTimelineSync}
+      visibleAgentIds={visibleAgentIds}
       isHoldingHandoff={isHoldingHandoff}
       revealHolds={revealHolds}
       overlay={gatedWorkspaceScreen}
@@ -3571,6 +3568,8 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
 
 /** Keeps mounted workspace chrome hidden beneath the restoring gate during layout settle. */
 function PostRestoreOverlayShell({
+  viewedTimelineSync,
+  visibleAgentIds,
   isHoldingHandoff,
   revealHolds,
   overlay,
@@ -3578,6 +3577,9 @@ function PostRestoreOverlayShell({
   sheetPaneHost,
   children,
 }: {
+  /** Published even while the gate holds the workspace back: the handoff waits on their sync. */
+  viewedTimelineSync: ViewedTimelineUiBridge | null;
+  visibleAgentIds: string[];
   isHoldingHandoff: boolean;
   revealHolds: PostRestoreRevealHolds;
   overlay: ReactNode;
@@ -3588,6 +3590,11 @@ function PostRestoreOverlayShell({
   const showContent = !overlay || isHoldingHandoff;
   return (
     <View style={styles.postRestoreOverlayHost}>
+      <WorkspaceViewedTimelineSource
+        sourceId={workspaceKey}
+        viewedTimelineSync={viewedTimelineSync}
+        agentIds={visibleAgentIds}
+      />
       {showContent ? (
         <View
           style={
