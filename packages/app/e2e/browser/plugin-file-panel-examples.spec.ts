@@ -14,7 +14,7 @@ import {
   openFileFromExplorer,
   expectFileTabOpen,
 } from "../support/helpers/file-explorer";
-import { ensureExplorerSidebar } from "../support/helpers/workspace-tabs";
+import { ensureExplorerSidebar, widenSidePanel } from "../support/helpers/workspace-tabs";
 
 // Full Chromium includes the PDF viewer; the default headless shell does not.
 test.use({ channel: "chromium" });
@@ -245,6 +245,8 @@ test("directory examples mount the PDF frame and write Markdown through the file
       ),
     ).toBe("application/pdf");
     await expectPdfViewerReady(page);
+    // The Side panel opens narrow, and a narrow viewer drops the page box from its toolbar.
+    await widenSidePanel(page, 600);
     await expect(
       (await pdfViewer(page)).getByRole("textbox", { name: "Page number", exact: true }),
     ).toHaveValue("1");
