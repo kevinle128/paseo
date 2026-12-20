@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { View, type LayoutChangeEvent } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
@@ -51,6 +51,34 @@ function useNarrowRowSidePanel(input: {
     if (step.action === "show") store.showExplorerSidebar(persistenceKey);
   }, [narrow, paneOpen, persistenceKey]);
   return narrow;
+}
+
+/**
+ * MobilePanelOverlay restarts chrome ownership for a full-window overlay. A dock sits inside its
+ * row, so it keeps the row's corners and the rail's offset. The scope renders in both cases so the
+ * Side panel host keeps one React position when the presentation changes between dock and overlay.
+ */
+function SidePanelChromeScope({
+  dock,
+  dockCorners,
+  dockLeadingOffset,
+  children,
+}: {
+  dock: boolean;
+  dockCorners: ReturnType<typeof useWindowChromeCorners>;
+  dockLeadingOffset: number;
+  children: ReactNode;
+}) {
+  const ownCorners = useWindowChromeCorners();
+  const ownLeadingOffset = useWindowChromeLeadingOffset();
+  return (
+    <WindowChromeRootRegion
+      corners={dock ? dockCorners : ownCorners}
+      leadingOffset={dock ? dockLeadingOffset : ownLeadingOffset}
+    >
+      {children}
+    </WindowChromeRootRegion>
+  );
 }
 
 function ExplorerFrameBase({
@@ -117,18 +145,13 @@ function ExplorerFrameBase({
           <View style={styles.content}>
             {resizeEnabled ? geometry.resizeHandle : null}
             <NarrowRowSidePanelContext value={narrowRow}>
-              {overlay ? (
-                children
-              ) : (
-                // MobilePanelOverlay restarts chrome ownership for a full-window overlay. A dock
-                // sits inside its row, so it keeps the row's corners and the rail's offset.
-                <WindowChromeRootRegion
-                  corners={inheritedCorners}
-                  leadingOffset={inheritedLeadingOffset}
-                >
-                  {children}
-                </WindowChromeRootRegion>
-              )}
+              <SidePanelChromeScope
+                dock={!overlay}
+                dockCorners={inheritedCorners}
+                dockLeadingOffset={inheritedLeadingOffset}
+              >
+                {children}
+              </SidePanelChromeScope>
             </NarrowRowSidePanelContext>
           </View>
         </MobilePanelOverlay>
