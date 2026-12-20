@@ -250,7 +250,7 @@ export async function runWorkspaceSwitcherDesktopRegression({
   await expect(newTabButton).toBeVisible({ timeout: 15_000 });
   await newTabButton.click();
   const newTerminalItem = page
-    .getByTestId("workspace-new-tab-menu-terminal")
+    .getByTestId("workspace-new-tab-terminal")
     .filter({ visible: true })
     .first();
   await expect(newTerminalItem).toBeVisible({ timeout: 15_000 });
