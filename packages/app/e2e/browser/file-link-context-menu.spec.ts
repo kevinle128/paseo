@@ -125,6 +125,8 @@ test("links in chat and file tabs offer file actions and reveal the file in File
     await page.getByTestId("file-explorer-tree-scroll").hover();
     await page.mouse.wheel(0, -100_000);
     await expect(selectedTreeRow(page)).not.toBeInViewport();
+    // Command Center acts on the active tab, so select the file's tab (hiding the mounted tree).
+    await fileTab.click({ position: { x: 12, y: 13 } });
     const commandCenter = await openCommandCenter(page);
     await commandCenter.getByTestId("command-center-input").fill("Reveal in Files");
     await commandCenterSection(commandCenter, "Reveal in Files").click();

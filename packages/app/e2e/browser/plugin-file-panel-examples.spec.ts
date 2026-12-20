@@ -14,6 +14,7 @@ import {
   openFileFromExplorer,
   expectFileTabOpen,
 } from "../support/helpers/file-explorer";
+import { ensureExplorerSidebar } from "../support/helpers/workspace-tabs";
 
 // Full Chromium includes the PDF viewer; the default headless shell does not.
 test.use({ channel: "chromium" });
@@ -65,10 +66,13 @@ async function captureWideAndCompact(
   // after a resize. Check `ready` only once the shell reports the new layout.
   await page.setViewportSize(COMPACT);
   await expect(page.getByTestId("compact-shell")).toBeVisible();
+  // A layout change closes the Side panel, and the file lives in it.
+  await ensureExplorerSidebar(page);
   await ready();
   await capture(page, testInfo, `${name}-compact`);
   await page.setViewportSize(WIDE);
   await expect(page.getByTestId("wide-shell")).toBeVisible();
+  await ensureExplorerSidebar(page);
   await ready();
 }
 
@@ -310,6 +314,8 @@ test("directory examples mount the PDF frame and write Markdown through the file
     );
     await expect(page.getByText("Open .md files with", { exact: true })).toBeHidden();
     await page.setViewportSize(COMPACT);
+    await expect(page.getByTestId("compact-shell")).toBeVisible();
+    await ensureExplorerSidebar(page);
     await expectMarkdownEditor(page, "Remembered panel");
   } finally {
     await client.removePlugin("pdf-panel");

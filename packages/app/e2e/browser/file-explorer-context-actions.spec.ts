@@ -8,7 +8,7 @@ import {
   openFileFromExplorer,
   openFileExplorer,
 } from "../support/helpers/file-explorer";
-import { openChangesPanel } from "../support/helpers/workspace-tabs";
+import { openChangesPanel, openFilesPanel } from "../support/helpers/workspace-tabs";
 import { gotoWorkspace } from "../support/helpers/launcher";
 import { daemonWsRoutePattern, getE2EDaemonPort } from "../support/helpers/daemon-port";
 import { parseWsJsonFrame } from "../support/helpers/ws-frames";
@@ -159,6 +159,8 @@ test("creates, renames, copies, and deletes entries through the file explorer", 
   await page.getByText("New file", { exact: true }).click();
   await nameInput.fill("child.txt");
   await nameInput.press("Enter");
+  // A new file opens in the Side panel, so bring the Files tab back.
+  await openFilesPanel(page);
   await expect(entry("child.txt")).toBeVisible();
 
   await entry("folder").click({ button: "right" });
@@ -187,10 +189,13 @@ test("creates, renames, copies, and deletes entries through the file explorer", 
   await page.getByTestId("files-new-file").click();
   await nameInput.fill("created.txt");
   await nameInput.press("Enter");
+  await openFilesPanel(page);
   await expect(entry("created.txt")).toBeVisible();
   await expect(entry("created.txt")).toHaveCSS("user-select", "none");
   await entry("created.txt").dblclick();
   expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
+  // Opening the file hid the tree: bring the Files tab back.
+  await openFilesPanel(page);
 
   const folderRow = entry("folder").locator(
     "xpath=ancestor::*[starts-with(@data-testid, 'file-explorer-row-')][1]",
@@ -278,13 +283,20 @@ test("creates, renames, copies, and deletes entries through the file explorer", 
   await page.getByText("Rename", { exact: true }).click();
   await nameInput.fill("README.md");
   await nameInput.press("Enter");
-  await expect(page.getByText('"README.md" already exists', { exact: true })).toBeVisible();
+  // The earlier duplicate-name toast can still be on screen: the newest one is the last.
+  await expect(page.getByText('"README.md" already exists', { exact: true }).last()).toBeVisible();
   await expect(entry("created.txt")).toBeVisible();
 
   await entry("created.txt").click({ button: "right" });
   await page.getByText("Rename", { exact: true }).click();
   await nameInput.fill("renamed.txt");
   await nameInput.press("Tab");
+  // Renaming the open file selects its tab: bring the Files tab back once the rename settled.
+  await expect(nameInput).toBeHidden();
+  await expect(
+    page.getByTestId("workspace-explorer-sidebar").getByTestId("workspace-tab-file_renamed.txt"),
+  ).toBeVisible();
+  await openFilesPanel(page);
   await expect(entry("renamed.txt")).toBeVisible();
   await expect(entry("created.txt")).toBeHidden();
 

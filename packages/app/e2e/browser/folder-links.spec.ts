@@ -7,7 +7,6 @@ import {
   openFileExplorer,
   openFileFromExplorer,
 } from "../support/helpers/file-explorer";
-import { ensureWorkspaceAgentPaneVisible } from "../support/helpers/workspace-tabs";
 
 async function openMarkdownPreview(page: Page) {
   await openFileExplorer(page);
@@ -17,7 +16,6 @@ async function openMarkdownPreview(page: Page) {
     .getByTestId("file-panel-bar")
     .getByRole("button", { name: "Preview", exact: true })
     .click();
-  await ensureWorkspaceAgentPaneVisible(page);
 }
 
 async function followPreviewLink(page: Page, name: string) {

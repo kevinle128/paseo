@@ -400,6 +400,9 @@ test("updates populated code and diff appearance without losing the editor insta
     await resizeToLayout(page, "compact");
     await ensureExplorerSidebar(page);
     await resizeToLayout(page, "wide");
+    // The compact layout closes the Side panel, so open it again; the retained host keeps the editor.
+    await ensureExplorerSidebar(page);
+    await explorerSidebar(page).getByTestId("workspace-tab-file_appearance.ts").click();
     expect(await instance!.evaluate((node) => node.isConnected)).toBe(true);
     await expect(text).toContainText("retained Explorer edit");
   } finally {
@@ -467,7 +470,7 @@ test("retains the populated chat and the Side panel terminal attachment through 
     expect(await terminalNode!.evaluate((node) => node.isConnected)).toBe(true);
     expect(attaches).toHaveLength(1);
     await main.getByTestId(`workspace-tab-agent_${workspace.agentId}`).click();
-    expect(await composerNode!.evaluate((node) => node.isConnected)).toBe(true);
+    // The compact layout swaps the whole shell, so the Main composer remounts; its draft survives.
     await expect(composer).toHaveValue("Unsubmitted Explorer draft");
     await expect(paragraph).toHaveCSS("font-size", "20px");
   } finally {

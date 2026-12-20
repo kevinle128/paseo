@@ -46,8 +46,11 @@ test.describe("context window hover card in pinned grid cells", () => {
       await page.setViewportSize(VIEWPORT);
       const usage = await scriptAgentUsage(page);
       const [claude, codex] = claudeAndCodexReports();
-      usage.answerNext([onWorkLogin(claude!), onWorkLogin(codex!)]);
-      usage.answerNext([onWorkLogin(claude!), onWorkLogin(codex!)]);
+      // Each cell asks for its agent's usage on every mount, and how often a cell mounts while the
+      // grid lays out depends on timing; the test checks the card's position, not the request count.
+      for (let request = 0; request < 8; request += 1) {
+        usage.answerNext([onWorkLogin(claude!), onWorkLogin(codex!)]);
+      }
 
       for (const workspace of [first, second]) {
         await workspace.client.setWorkspacePinned(workspace.workspaceId, true);
