@@ -3200,7 +3200,7 @@ describe("ACP session history replay", () => {
     }
   });
 
-  it("merges transformer sessionMeta alongside _paseo on new and loaded sessions", async () => {
+  it("sends transformer sessionOpen metadata on new and loaded sessions", async () => {
     const harness = connectorHarness({ capabilities: { loadSession: true } });
     const registration = runAcpProvider({
       id: "meta-acp",
@@ -3208,10 +3208,10 @@ describe("ACP session history replay", () => {
       connector: harness.connector,
       transformers: [
         {
-          sessionMeta(config) {
-            return config.systemPrompt
-              ? { vendor: { systemPrompt: { append: config.systemPrompt } } }
-              : undefined;
+          sessionOpen(context) {
+            return context.systemPrompt
+              ? { metadata: { vendor: { systemPrompt: { append: context.systemPrompt } } } }
+              : {};
           },
         },
       ],
@@ -3244,13 +3244,11 @@ describe("ACP session history replay", () => {
 
       const newReq = harness.instances[1]!.requests.find((req) => req.method === "session/new");
       const loadReq = harness.instances[2]!.requests.find((req) => req.method === "session/load");
-      expect((newReq?.params as { _meta?: unknown } | undefined)?._meta).toMatchObject({
+      expect((newReq?.params as { _meta?: unknown } | undefined)?._meta).toEqual({
         vendor: { systemPrompt: { append: "APPEND_ME" } },
-        _paseo: { systemPrompt: "APPEND_ME" },
       });
-      expect((loadReq?.params as { _meta?: unknown } | undefined)?._meta).toMatchObject({
+      expect((loadReq?.params as { _meta?: unknown } | undefined)?._meta).toEqual({
         vendor: { systemPrompt: { append: "APPEND_LOADED" } },
-        _paseo: { systemPrompt: "APPEND_LOADED" },
       });
     } finally {
       await connection.close();

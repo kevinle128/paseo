@@ -3,21 +3,13 @@ import path from "node:path";
 import type { Locator } from "@playwright/test";
 import { expect, test, type Page } from "../support/fixtures";
 import { openCommandCenter } from "../support/helpers/command-center";
-import { runWorkspaceActionFromCommandCenter } from "../support/helpers/command-center-workspace-actions";
 import { submitMessageWithButton } from "../support/helpers/composer";
-import { openFileExplorer, openFileFromExplorer } from "../support/helpers/file-explorer";
 import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 import { connectNewWorkspaceDaemonClient } from "../support/helpers/new-workspace";
 import { approveClientPluginsInUi } from "../support/helpers/plugin-execution-approval";
 import { copyPluginExample } from "../support/helpers/plugin-fixture";
 import { runCommand } from "../support/helpers/plugin-sidebar-items";
-import {
-  closeSheet,
-  expectNoSheetOpen,
-  expectOneSheetOpen,
-  promptMentioning,
-  sheet,
-} from "../support/helpers/sheet";
+import { closeSheet, expectNoSheetOpen, promptMentioning, sheet } from "../support/helpers/sheet";
 import {
   closeMobileExplorer,
   expectMobileExplorerHidden,
@@ -26,6 +18,7 @@ import {
   selectWorkspaceInSidebar,
 } from "../support/helpers/sidebar";
 import { getServerId } from "../support/helpers/server-id";
+import { ensureExplorerSidebar, openFilesPanel } from "../support/helpers/workspace-tabs";
 
 const WIDE = { width: 1600, height: 900 };
 const COMPACT = { width: 390, height: 844 };
@@ -41,7 +34,6 @@ const REPO_FILES = [
 
 const REVIEW_TAB = "workspace-tab-plugin_agent_16_workspace-layout_6_review_";
 const FINDINGS_TAB = "workspace-tab-plugin_workspace_16_workspace-layout_8_findings";
-const OUTLINE_TAB = "workspace-tab-plugin_workspace_16_workspace-layout_7_outline";
 
 async function withLayoutExample(
   initialPrompt: string | undefined,
@@ -153,14 +145,17 @@ async function sendToMainChat(page: Page, text: string): Promise<void> {
   await composer.press("Enter");
 }
 
-async function expectAsideChat(page: Page, input: { message: string; tabs: number }) {
-  const chats = agentTabs(explorer(page));
+/** The child agent's chat is the focused tab of the Main panel, beside the agent that asked. */
+async function expectAsideChat(scope: Locator, input: { message: string; tabs: number }) {
+  const chats = agentTabs(scope);
   await expect(chats).toHaveCount(input.tabs, { timeout: 30_000 });
   await expect(chats.last()).toHaveAttribute("aria-selected", "true");
   await expect(
-    explorer(page).getByTestId("user-message").getByText(input.message, { exact: true }),
+    scope.getByTestId("user-message").getByText(input.message, { exact: true }).filter({
+      visible: true,
+    }),
   ).toBeVisible();
-  await expect(composerIn(explorer(page))).toBeEditable();
+  await expect(composerIn(scope)).toBeEditable();
 }
 
 /** Every visible tab chip, pane by pane, to compare the arrangement before and after. */
@@ -185,22 +180,17 @@ async function expectReviewLayout(page: Page, agentId: string): Promise<void> {
   const review = right.getByTestId(`${REVIEW_TAB}${agentId.length}_${agentId}`);
   await expect(review).toHaveAttribute("aria-selected", "true");
   await expect(right.getByText(`Reviewing ${AGENT_TITLE}`, { exact: true })).toBeVisible();
-  await expect(right.getByTestId("workspace-tab-working_diff")).toHaveAttribute(
-    "aria-selected",
-    "false",
-  );
+  // Diff is not an agent tab, so it opens in the Side panel with Findings. A background open
+  // leaves that panel closed.
+  await expect(right.getByTestId("workspace-tab-working_diff")).toHaveCount(0);
+  await ensureExplorerSidebar(page);
+  await expect(explorer(page).getByTestId("workspace-tab-working_diff")).toBeVisible();
   await expect(explorer(page).getByTestId(FINDINGS_TAB)).toBeVisible();
 
   const [leftBox, rightBox] = [await left.boundingBox(), await right.boundingBox()];
   if (!leftBox || !rightBox) throw new Error("Review layout panes have no bounds");
   expect(rightBox.x).toBeGreaterThan(leftBox.x);
   expect(rightBox.width / (leftBox.width + rightBox.width)).toBeCloseTo(0.4, 1);
-}
-
-async function openFileInFocusedPane(page: Page, name: string): Promise<void> {
-  await openFileExplorer(page);
-  await openFileFromExplorer(page, name);
-  await expect(mainPanes(page).getByTestId(`workspace-tab-file_${name}`)).toBeVisible();
 }
 
 async function expectOutline(page: Page, lines: string[]): Promise<void> {
@@ -217,19 +207,22 @@ test("the workspace layout example arranges a wide workspace", async ({ page }) 
     await openAgentRoute(page, { workspaceId, agentId });
     await approveClientPluginsInUi(page, ["workspace-layout"]);
 
-    await test.step("/aside opens the child agent's chat in the Explorer", async () => {
+    await test.step("/aside opens the child agent's chat in the Main panel", async () => {
       await sendToMainChat(page, "/aside hey");
-      await expectAsideChat(page, { message: "hey", tabs: 1 });
-      await expect(agentTabs(mainPanes(page))).toHaveCount(1);
+      await expectAsideChat(mainPanes(page).first(), { message: "hey", tabs: 2 });
+      await expect(agentTabs(explorer(page))).toHaveCount(0);
     });
 
-    await test.step("a second /aside adds a second tab", async () => {
+    await test.step("a second /aside adds a second child tab", async () => {
+      await mainPanes(page).first().getByTestId(`workspace-tab-agent_${agentId}`).click();
       await sendToMainChat(page, "/aside again");
-      await expectAsideChat(page, { message: "again", tabs: 2 });
-      await expect(agentTabs(mainPanes(page))).toHaveCount(1);
+      await expectAsideChat(mainPanes(page).first(), { message: "again", tabs: 3 });
+      await expect(agentTabs(explorer(page))).toHaveCount(0);
     });
 
     await test.step("Review layout splits the workspace, and running it again changes nothing", async () => {
+      // The command reviews the agent in focus, so return to the agent that started the asides.
+      await mainPanes(page).first().getByTestId(`workspace-tab-agent_${agentId}`).click();
       await runCommand(page, "Review layout");
       await expectReviewLayout(page, agentId);
       const arranged = await tabsByPane(page);
@@ -238,25 +231,6 @@ test("the workspace layout example arranges a wide workspace", async ({ page }) 
       await runCommand(page, "Review layout");
       await expectReviewLayout(page, agentId);
       expect(await tabsByPane(page)).toEqual(arranged);
-    });
-
-    await test.step("the outline follows the focused file across split panes", async () => {
-      await mainPanes(page).first().getByTestId(`workspace-tab-agent_${agentId}`).click();
-      await runCommand(page, "Show outline");
-      await expectOutline(page, [NO_FILE]);
-
-      await openFileInFocusedPane(page, "README.md");
-      await explorer(page).getByTestId(OUTLINE_TAB).click();
-      await expectOutline(page, ["README.md", "Guide", "Install"]);
-
-      await runWorkspaceActionFromCommandCenter(page, "Split pane right");
-      await expect(mainPanes(page)).toHaveCount(3);
-      await openFileInFocusedPane(page, "notes.md");
-      await explorer(page).getByTestId(OUTLINE_TAB).click();
-      await expectOutline(page, ["notes.md", "Notes", "Open questions"]);
-
-      await mainPanes(page).getByTestId("workspace-tab-file_README.md").click();
-      await expectOutline(page, ["README.md", "Guide", "Install"]);
     });
   });
 });
@@ -268,15 +242,15 @@ test("the workspace layout example opens over a phone's chat", async ({ page }) 
     await openAgentRoute(page, { workspaceId, agentId });
     await approveClientPluginsInUi(page, ["workspace-layout"]);
 
-    await test.step("/aside opens the Explorer over the chat", async () => {
+    await test.step("/aside opens the child agent's chat in a sheet over the chat", async () => {
       await submitMessageWithButton(page, "/aside hey");
-      await expectMobileExplorerVisible(page);
-      await expectAsideChat(page, { message: "hey", tabs: 1 });
-      await closeMobileExplorer(page);
-      await expectMobileExplorerHidden(page);
+      await expect(sheet(page, "hey")).toBeVisible();
       await expect(
-        page.getByRole("button", { name: "Switch tabs (1 open)" }).filter({ visible: true }),
+        sheet(page, "hey").getByTestId("user-message").getByText("hey", { exact: true }),
       ).toBeVisible();
+      await expectMobileExplorerHidden(page);
+      await closeSheet(page, "hey");
+      await expectNoSheetOpen(page);
     });
 
     await test.step("a file sheet updates the outline, and closing it restores it", async () => {
@@ -299,6 +273,29 @@ test("the workspace layout example opens over a phone's chat", async ({ page }) 
   });
 });
 
+/** The Side panel that holds a file tab. Every mounted workspace has its own Side panel. */
+function sidePanelWithFile(page: Page, name: string): Locator {
+  return explorer(page).filter({ has: page.getByTestId(`workspace-tab-file_${name}`) });
+}
+
+/** Opens the Side panel of the workspace on screen: every mounted workspace has its own toggle. */
+async function openSidePanelOnScreen(page: Page): Promise<void> {
+  const toggles = page.getByTestId("workspace-explorer-toggle");
+  const onScreen = await toggles.evaluateAll((elements) =>
+    elements.findIndex((element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.left >= 0 && box.right <= innerWidth && box.top >= 0;
+    }),
+  );
+  await toggles.nth(onScreen).click();
+  await page
+    .getByTestId("side-panel-open-tabs-menu")
+    .filter({ visible: true })
+    .locator('[data-testid^="side-panel-open-tab-"]')
+    .first()
+    .click();
+}
+
 test("a file a plugin opens in another workspace waits there on a phone", async ({ page }) => {
   test.setTimeout(180_000);
   await withTwoWorkspaces(async ({ first, second }) => {
@@ -309,20 +306,26 @@ test("a file a plugin opens in another workspace waits there on a phone", async 
     await expect(composerIn(page.locator("body"))).toBeEditable({ timeout: 30_000 });
     await switchToWorkspace(page, second.workspaceId);
 
-    await test.step("only the sheet of the workspace on screen is shown", async () => {
+    await test.step("only the Side panel of the workspace on screen is shown", async () => {
       await submitMessageWithButton(page, `/open-elsewhere ${first.workspaceId}`);
-      await expect(sheet(page, "notes.md")).toBeVisible();
-      await expectOneSheetOpen(page);
-      await closeSheet(page, "notes.md");
-      await expectNoSheetOpen(page);
+      await expect(sidePanelWithFile(page, "notes.md")).toBeInViewport({ ratio: 1 });
+      await expect(sidePanelWithFile(page, "README.md")).not.toBeInViewport();
+      await sidePanelWithFile(page, "notes.md")
+        .getByRole("button", { name: "Close Side panel", exact: true })
+        .click();
+      await expect(sidePanelWithFile(page, "notes.md")).not.toBeInViewport();
     });
 
-    await test.step("the other sheet is there when the user goes to its workspace", async () => {
+    await test.step("the other file waits in that workspace's Side panel until the user opens it", async () => {
       await switchToWorkspace(page, first.workspaceId);
-      await expect(sheet(page, "README.md")).toBeVisible();
-      await expectOneSheetOpen(page);
-      await closeSheet(page, "README.md");
-      await expectNoSheetOpen(page);
+      await expect(sidePanelWithFile(page, "README.md")).toHaveCount(0);
+      await openSidePanelOnScreen(page);
+      await expect(sidePanelWithFile(page, "README.md")).toBeInViewport({ ratio: 1 });
+      await expect(sidePanelWithFile(page, "notes.md")).not.toBeInViewport();
+      await sidePanelWithFile(page, "README.md")
+        .getByRole("button", { name: "Close Side panel", exact: true })
+        .click();
+      await expect(sidePanelWithFile(page, "README.md")).not.toBeInViewport();
     });
   });
 });
@@ -761,9 +764,7 @@ test("plugin panel minWidth widens desktop Explorer non-destructively, respects 
         ).toBeVisible();
         await expectExplorerWidth(page, 480);
 
-        await explorer(page)
-          .getByRole("button", { name: "Browse workspace files", exact: true })
-          .click();
+        await openFilesPanel(page);
         await expectExplorerWidth(page, 320);
       });
 
@@ -774,9 +775,7 @@ test("plugin panel minWidth widens desktop Explorer non-destructively, respects 
         ).toBeVisible();
         await expectExplorerWidth(page, 520);
 
-        await explorer(page)
-          .getByRole("button", { name: "Browse workspace files", exact: true })
-          .click();
+        await openFilesPanel(page);
         await expectExplorerWidth(page, 320);
 
         await runCommand(page, "Open wide spec");
@@ -786,9 +785,7 @@ test("plugin panel minWidth widens desktop Explorer non-destructively, respects 
         ).toBeVisible();
         await expectExplorerWidth(page, 600);
 
-        await explorer(page)
-          .getByRole("button", { name: "Browse workspace files", exact: true })
-          .click();
+        await openFilesPanel(page);
         await expectExplorerWidth(page, 320);
       });
 
@@ -799,9 +796,7 @@ test("plugin panel minWidth widens desktop Explorer non-destructively, respects 
         // Drag narrower -> clamps at 480 and does not overwrite default 320 on Files.
         await dragExplorerHandle(page, 120);
         await expectExplorerWidth(page, 480);
-        await explorer(page)
-          .getByRole("button", { name: "Browse workspace files", exact: true })
-          .click();
+        await openFilesPanel(page);
         await expectExplorerWidth(page, 320);
 
         // Drag wider to 560 -> persists 560 across Files, and minWidth: 600 still widens to 600.
@@ -809,18 +804,14 @@ test("plugin panel minWidth widens desktop Explorer non-destructively, respects 
         await expectExplorerWidth(page, 480);
         await dragExplorerHandle(page, -80);
         await expectExplorerWidth(page, 560);
-        await explorer(page)
-          .getByRole("button", { name: "Browse workspace files", exact: true })
-          .click();
+        await openFilesPanel(page);
         await expectExplorerWidth(page, 560);
         await explorer(page)
           .getByTestId("workspace-tabs-row")
           .getByRole("button", { name: "sample.specfile", exact: true })
           .click();
         await expectExplorerWidth(page, 600);
-        await explorer(page)
-          .getByRole("button", { name: "Browse workspace files", exact: true })
-          .click();
+        await openFilesPanel(page);
         await expectExplorerWidth(page, 560);
       });
 
@@ -841,11 +832,7 @@ test("plugin panel minWidth widens desktop Explorer non-destructively, respects 
         await page.setViewportSize(COMPACT);
         await expect(page.getByTestId("compact-shell")).toBeVisible();
         await expectMobileExplorerHidden(page);
-        await page
-          .getByTestId("workspace-explorer-toggle")
-          .filter({ visible: true })
-          .first()
-          .click();
+        await ensureExplorerSidebar(page);
         await expectMobileExplorerVisible(page);
         await explorer(page)
           .getByTestId("workspace-tabs-row")

@@ -49,7 +49,8 @@ async function playMuted(page: Page) {
   await page
     .getByTestId("workspace-file-pane")
     .first()
-    .click({ position: { x: 2, y: 2 } });
+    // Inside the pane, clear of the Side panel's resize handle on its leading edge.
+    .click({ position: { x: 40, y: 40 } });
   await page.locator(AUDIO).evaluate((audio: HTMLAudioElement) => {
     audio.muted = true;
     return audio.play();

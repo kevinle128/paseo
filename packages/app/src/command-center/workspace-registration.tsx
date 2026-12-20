@@ -37,6 +37,7 @@ import { useWorkspaceDirectory, useWorkspaceFields } from "@/stores/session-stor
 import {
   collectAllTabs,
   findPaneById,
+  selectExplorerSidebarPaneId,
   useWorkspaceLayoutStore,
 } from "@/stores/workspace-layout-store";
 import { shouldShowWorkspaceSetup } from "@/stores/workspace-setup-store";
@@ -48,7 +49,8 @@ import {
   workspaceLabels,
 } from "@/workspace-labels";
 import { getLabelCommandCenterIcon } from "@/workspace-labels/command-center-icon";
-import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
+import { buildWorkspaceTabPersistenceKey, type WorkspaceTabTarget } from "@/workspace-tabs/model";
+import { useIsSidePanelCurrent } from "@/screens/workspace/side-panel-focus";
 import { getCommandCenterIcon } from "./icon";
 import type { CommandCenterIcon } from "./contributions";
 import { useCommandCenterActionRunner, useCommandCenterActions } from "./provider";
@@ -178,6 +180,35 @@ function useWorkspaceFileSearchAction(
   });
 }
 
+interface CurrentTabState {
+  kind: WorkspaceTabTarget["kind"] | null;
+  index: number;
+  count: number;
+}
+
+const NO_CURRENT_TAB: CurrentTabState = { kind: null, index: -1, count: 0 };
+
+/**
+ * "The current tab" with its kind, position and the size of its pane: the Side panel's active tab
+ * while that panel holds the user's focus, the focused Main pane's otherwise. Kind, index and count
+ * come from one pane, so Close Left, Close Right and Close Others follow the same tab.
+ */
+function useCurrentTabState(
+  layout: ReturnType<typeof useWorkspaceLayoutStore.getState>["layoutByWorkspace"][string] | null,
+  workspaceKey: string | null,
+): CurrentTabState {
+  const sidePanelCurrent = useIsSidePanelCurrent();
+  const explorerPaneId = useWorkspaceLayoutStore((state) =>
+    workspaceKey ? selectExplorerSidebarPaneId(state, workspaceKey) : null,
+  );
+  if (!layout) return NO_CURRENT_TAB;
+  const paneId = sidePanelCurrent && explorerPaneId ? explorerPaneId : layout.focusedPaneId;
+  const pane = findPaneById(layout.root, paneId);
+  const tabs = collectAllTabs(layout.root).filter((tab) => pane?.tabIds.includes(tab.tabId));
+  const index = tabs.findIndex((tab) => tab.tabId === pane?.focusedTabId);
+  return { kind: tabs[index]?.target.kind ?? null, index, count: tabs.length };
+}
+
 export function useWorkspaceCommandCenterActions(): void {
   const actionRegistry = useCommandCenterActionRunner();
   const bindings = useKeybindings();
@@ -190,13 +221,11 @@ export function useWorkspaceCommandCenterActions(): void {
   const layout = useWorkspaceLayoutStore((state) =>
     workspaceKey ? (state.layoutByWorkspace[workspaceKey] ?? null) : null,
   );
-  const focusedPane = layout ? findPaneById(layout.root, layout.focusedPaneId) : null;
-  const focusedTabs = layout
-    ? collectAllTabs(layout.root).filter((tab) => focusedPane?.tabIds.includes(tab.tabId))
-    : [];
-  const activeTabIndex = focusedTabs.findIndex((tab) => tab.tabId === focusedPane?.focusedTabId);
-  const activeTabKind =
-    activeTabIndex >= 0 ? (focusedTabs[activeTabIndex]?.target.kind ?? null) : null;
+  const {
+    kind: activeTabKind,
+    index: activeTabIndex,
+    count: activeTabCount,
+  } = useCurrentTabState(layout, workspaceKey);
   // One narrow projection for the workspace management contribution fields. The registry's snapshot
   // dedup is unreachable (registry.ts spreads a fresh object per contribution, then compares by
   // reference), so the array-identity guard in registry.replace() is the only thing stopping a
@@ -319,7 +348,7 @@ export function useWorkspaceCommandCenterActions(): void {
         },
         activeTabKind,
         activeTabIndex,
-        activeTabCount: focusedTabs.length,
+        activeTabCount,
         currentBranch,
         isPinned,
         labelCatalog,
@@ -334,6 +363,7 @@ export function useWorkspaceCommandCenterActions(): void {
         toggleLabel,
       }),
     [
+      activeTabCount,
       activeTabIndex,
       archiveWorkspace,
       activeTabKind,
@@ -342,7 +372,6 @@ export function useWorkspaceCommandCenterActions(): void {
       copyBranchName,
       copyPath,
       currentBranch,
-      focusedTabs.length,
       gitActions,
       isCompact,
       isGit,

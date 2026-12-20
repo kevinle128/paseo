@@ -245,7 +245,7 @@ test.describe("Pinned grid add cell", () => {
 
       await addCell(page).focus();
       await page.keyboard.press("Enter");
-      const search = page.getByRole("textbox").last();
+      const search = page.getByPlaceholder("Search workspaces to pin");
       await expect(addOption(page, serverId, freeA.workspaceId)).toBeVisible();
       await expect(addOption(page, serverId, freeB.workspaceId)).toBeVisible();
       for (const workspace of pinned) {

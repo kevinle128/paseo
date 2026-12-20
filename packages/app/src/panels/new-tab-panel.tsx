@@ -23,6 +23,8 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { FormTextInput } from "@/components/ui/form-field";
 import type { EditingTextInputHandle } from "@/components/ui/text-input";
 import { isWeb } from "@/constants/platform";
+import { Shortcut } from "@/components/ui/shortcut";
+import { useShortcutKeys } from "@/keyboard";
 import { useToast } from "@/contexts/toast-context";
 import { useActionHandler, useActionScope } from "@/actions";
 import { usePaneContext, usePaneFocus } from "@/panels/pane-context";
@@ -101,6 +103,11 @@ function cardStyle({
   ];
 }
 
+function LauncherShortcut({ actionId }: { actionId: string }): ReactElement | null {
+  const keys = useShortcutKeys(actionId);
+  return keys ? <Shortcut chord={keys} /> : null;
+}
+
 function LauncherCard({ item }: { item: WorkspaceTabLaunchItem }) {
   const { tabId } = usePaneContext();
   const handlePress = useCallback(() => {
@@ -128,6 +135,7 @@ function LauncherCard({ item }: { item: WorkspaceTabLaunchItem }) {
             {item.caption}
           </Text>
         ) : null}
+        {item.shortcutActionId ? <LauncherShortcut actionId={item.shortcutActionId} /> : null}
       </View>
     </Pressable>
   );

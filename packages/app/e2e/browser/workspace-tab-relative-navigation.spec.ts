@@ -3,10 +3,13 @@ import { expect, test } from "../support/fixtures";
 import {
   clickNewTerminal,
   gotoWorkspace,
-  openNewTabMenuWithShortcut,
+  terminalSurfaceLocator,
 } from "../support/helpers/launcher";
 import { seedWorkspace } from "../support/helpers/seed-client";
-import { waitForWorkspaceTabsVisible } from "../support/helpers/workspace-tabs";
+import {
+  openSidePanelNewTab,
+  waitForWorkspaceTabsVisible,
+} from "../support/helpers/workspace-tabs";
 
 // The browser owns Cmd+Shift+brackets for its own tabs, so web keeps
 // Alt+Shift+brackets on every OS. Desktop bindings live in the desktop suite.
@@ -26,6 +29,8 @@ test("web switches to the previous and next tab with Alt+Shift+[ and ]", async (
     const second = terminalTabs.nth(1);
     await expect(second).toHaveAttribute("aria-selected", "true");
 
+    // Tab commands act on the Side panel only while keyboard focus is inside it.
+    await second.focus();
     await page.keyboard.press("Alt+Shift+BracketLeft");
     await expect(first).toHaveAttribute("aria-selected", "true");
 
@@ -38,9 +43,14 @@ test("web switches to the previous and next tab with Alt+Shift+[ and ]", async (
 
 async function openBlankTabAfterTerminal(page: Page) {
   await clickNewTerminal(page);
-  await page.getByRole("button", { name: "Terminal 1", exact: true }).focus();
-  await openNewTabMenuWithShortcut(page);
+  // Cmd+T opens its launcher in the Main panel, so press the Side panel's + to get a blank tab
+  // next to the terminal.
+  await expect(terminalSurfaceLocator(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("terminal-attach-loading")).toBeHidden();
+  await openSidePanelNewTab(page);
   return page
+    .getByTestId("workspace-explorer-sidebar")
+    .filter({ visible: true })
     .getByRole("button", { name: "New tab", exact: true })
     .and(page.locator('[aria-selected="true"]'));
 }

@@ -22,7 +22,7 @@ export function arrangeReviewLayout({ workspaceLayout, agent }: PluginAgentComma
   });
   // `paneId` is null for a tab shown over a phone's workspace. There is then no pane to split or
   // target, so the placement is left out and the default applies.
-  const review = workspaceLayout.open(
+  workspaceLayout.open(
     { panelId: "review", params: { agentId: agent.id } },
     {
       placement: agentTab.paneId
@@ -30,14 +30,8 @@ export function arrangeReviewLayout({ workspaceLayout, agent }: PluginAgentComma
         : undefined,
     },
   );
-  workspaceLayout.open(
-    { panelId: "paseo/diff" },
-    {
-      placement: review.paneId ? { type: "pane", paneId: review.paneId } : undefined,
-      intent: "background",
-    },
-  );
-  // Findings only lives in the Explorer, so it needs no placement.
+  workspaceLayout.open({ panelId: "paseo/diff" }, { intent: "background" });
+  // Diff and Findings only live in the Explorer, so they need no placement.
   workspaceLayout.open({ panelId: "findings" }, { intent: "background" });
 }
 

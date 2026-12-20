@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { openSidePanel } from "./side-panel.electron.mjs";
 
 async function switchToWorkspace(page, serverId, workspaceId) {
   const row = page.getByTestId(`sidebar-workspace-row-${serverId}:${workspaceId}`);
@@ -232,14 +233,12 @@ export async function runWorkspaceSwitcherDesktopRegression({
 
   // 3. Open a real terminal tab in evictOne, focus xterm, and verify physical Ctrl+Tab switches to original.
   await switchToWorkspace(page, serverId, evictOneId);
-  const newTabButton = page
-    .getByTestId("workspace-new-tab-button")
-    .filter({ visible: true })
-    .first();
+  // A terminal opens in the Side panel, which starts closed and empty in a new workspace.
+  const newTabButton = (await openSidePanel(page)).getByTestId("workspace-new-tab-button");
   await expect(newTabButton).toBeVisible({ timeout: 15_000 });
   await newTabButton.click();
   const newTerminalItem = page
-    .getByTestId("workspace-new-tab-menu-terminal")
+    .getByTestId("workspace-new-tab-terminal")
     .filter({ visible: true })
     .first();
   await expect(newTerminalItem).toBeVisible({ timeout: 15_000 });

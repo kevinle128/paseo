@@ -51,15 +51,18 @@ test.describe("New tab keyboard launcher", () => {
       await expect(launcher).toBeVisible({ timeout: 30_000 });
       await expectLauncherSelection(launcher, "Agent");
 
+      // The Side panel launcher holds the non-agent targets and takes the same arrow keys.
+      const explorer = await openExplorerWithKeyboard(page);
+      const sideLauncher = explorer.getByTestId("workspace-new-tab-panel");
+      await expect(sideLauncher).toBeVisible();
+      await sideLauncher.getByRole("button", { name: "Terminal", exact: true }).focus();
       await page.keyboard.press("ArrowDown");
-      await expectLauncherSelection(launcher, "Terminal");
-      await page.keyboard.press("ArrowDown");
-      await expectLauncherSelection(launcher, "Diff");
+      await expect(sideLauncher.getByTestId("workspace-new-tab-changes")).toBeFocused();
       await page.keyboard.press("Enter");
 
-      await expect(page.getByTestId("working-diff-panel").filter({ visible: true })).toBeVisible({
-        timeout: 30_000,
-      });
+      await expect(
+        page.getByTestId("changes-repository-header").filter({ visible: true }).first(),
+      ).toBeVisible({ timeout: 30_000 });
     } finally {
       await workspace.cleanup();
     }

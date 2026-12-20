@@ -7,6 +7,7 @@ import { waitForWorkspaceInReplicaCache } from "../support/helpers/replica-cache
 import { openSettingsSection, clickSettingsBackToWorkspace } from "../support/helpers/settings";
 import { expect, test } from "../support/fixtures";
 import {
+  clickNewTerminal,
   gotoWorkspace,
   pressNewTabShortcut,
   expectTabTitleFits,
@@ -15,6 +16,7 @@ import { seedWorkspace } from "../support/helpers/seed-client";
 import { parseWsJsonFrame } from "../support/helpers/ws-frames";
 import {
   ensureExplorerSidebar,
+  openChangesTreePanel,
   openFilesPanel,
   waitForWorkspaceTabsVisible,
   dragTabIntoExplorer,
@@ -58,8 +60,8 @@ async function expectExplorerActiveTabForeground(
   await expect(activeFiles.getByText("Files", { exact: true })).toHaveCSS("color", foreground);
 }
 
-test.describe("Explorer sidebar", () => {
-  test("starts with Files and Changes, switches views, and toggles without changing main", async ({
+test.describe("Side panel", () => {
+  test("starts empty, opens Files and Changes from the launcher, keeps them on reload, and toggles without changing main", async ({
     page,
   }) => {
     const workspace = await seedWorkspace({ repoPrefix: "explorer-sidebar-defaults-" });
@@ -73,15 +75,22 @@ test.describe("Explorer sidebar", () => {
         .count();
 
       const explorer = await ensureExplorerSidebar(page);
-      await expect(explorer.getByTestId("workspace-tab-files")).toBeVisible();
-      await expect(explorer.getByTestId("workspace-tab-changes_tree")).toBeVisible();
-      await expect(explorer.getByTestId("workspace-new-tab-button")).toHaveCount(1);
+      // A new workspace's Side panel has no Files or Changes tab, only the launcher.
+      await expect(explorer.getByTestId("workspace-new-tab-panel")).toBeVisible();
+      await expect(explorer.getByTestId("workspace-tab-files")).toHaveCount(0);
+      await expect(explorer.getByTestId("workspace-tab-changes_tree")).toHaveCount(0);
 
-      await expectExplorerActiveTabForeground(page);
+      await openFilesPanel(page);
       await expect(explorer.getByTestId("file-explorer-tree-scroll")).toBeVisible();
+      await expectExplorerActiveTabForeground(page);
 
-      await explorer.getByTestId("workspace-tab-changes_tree").click();
+      await openChangesTreePanel(page);
       await expect(explorer.getByTestId("changes-tree-panel")).toBeVisible();
+
+      await page.reload();
+      const reloaded = await ensureExplorerSidebar(page);
+      await expect(reloaded.getByTestId("workspace-tab-files")).toBeVisible();
+      await expect(reloaded.getByTestId("workspace-tab-changes_tree")).toBeVisible();
 
       await page.getByTestId("workspace-explorer-toggle").first().click();
       await expect(explorerSidebar(page)).toHaveCount(0);
@@ -94,27 +103,14 @@ test.describe("Explorer sidebar", () => {
   });
 });
 
-async function launchExplorerPanel(
-  page: Parameters<typeof ensureExplorerSidebar>[0],
-  name: string,
-) {
-  const explorer = explorerSidebar(page);
-  await explorer.getByRole("button", { name: "New tab", exact: true }).click();
-  await page.getByRole("menuitem", { name: new RegExp(`^${name}`) }).click();
-  await explorer.getByRole("button", { name: "New tab", exact: true }).click();
-  await expect(page.getByRole("menuitem", { name: new RegExp(`^${name}`) })).toHaveCount(0);
-  await page.keyboard.press("Escape");
-}
-
 async function closeExplorerFilesFromContextMenu(
   page: Parameters<typeof ensureExplorerSidebar>[0],
 ) {
   const explorer = explorerSidebar(page);
   const files = explorer.getByRole("button", { name: "Browse workspace files", exact: true });
+  // Every Side panel tab, Files and Changes included, shows its close button on hover.
   await files.hover();
-  await expect(explorer.getByTestId("workspace-files-close")).toHaveCount(0);
-  await explorer.getByTestId("workspace-tab-changes_tree").hover();
-  await expect(explorer.getByTestId("workspace-working-diff-close-changes_tree")).toHaveCount(0);
+  await expect(explorer.getByRole("button", { name: "Close", exact: true })).toHaveCount(2);
   await files.click({ button: "right", position: { x: 12, y: 13 } });
   await page.getByRole("menuitem", { name: "Close", exact: true }).click();
   await expect(files).toHaveCount(0);
@@ -144,7 +140,7 @@ async function closeOtherExplorerTabs(page: Parameters<typeof ensureExplorerSide
   await confirmation;
 }
 
-test("Explorer keeps Files and Changes close actions in the context menu", async ({
+test("Side panel tabs close from their button and context menu, and bulk close stays in the panel", async ({
   page,
 }, testInfo) => {
   const workspace = await seedWorkspace({ repoPrefix: "explorer-shared-tabs-" });
@@ -154,11 +150,9 @@ test("Explorer keeps Files and Changes close actions in the context menu", async
     const main = page.getByTestId("workspace-pane-main");
     const mainTabsBefore = await main.getByTestId("workspace-tabs-row").getByRole("button").count();
     const explorer = await ensureExplorerSidebar(page);
-    await expectTabTitleFits(page, "Files", { min: 64, max: 90 });
 
     await test.step("the Side panel launcher offers tools, and the Main launcher offers agents", async () => {
-      await explorer.getByRole("button", { name: "New tab", exact: true }).click();
-      const launcher = page.getByTestId("workspace-new-tab-panel").filter({ visible: true });
+      const launcher = explorer.getByTestId("workspace-new-tab-panel").filter({ visible: true });
       await expect(launcher).toBeVisible();
       await expect(launcher.getByRole("button", { name: /^Agent/ })).toHaveCount(0);
       await expect(launcher.getByRole("button", { name: /^Terminal/ })).toBeVisible();
@@ -171,24 +165,27 @@ test("Explorer keeps Files and Changes close actions in the context menu", async
       await expect(mainLauncher.getByRole("button", { name: /^Terminal/ })).toHaveCount(0);
     });
 
-    await test.step("Files and Changes omit X, and + restores Files after context-menu close", async () => {
+    await test.step("Files and Changes close like any tab, and the launcher reopens them", async () => {
+      await openFilesPanel(page);
+      await openChangesTreePanel(page);
+      await expectTabTitleFits(page, "Files", { min: 64, max: 90 });
       await expectWorkspaceCloseOnHover(page);
       await closeExplorerFilesFromContextMenu(page);
-      await launchExplorerPanel(page, "Files");
+      await openFilesPanel(page);
       await expect(
         explorer.getByRole("button", { name: "Browse workspace files", exact: true }),
       ).toBeVisible();
       await expect(explorer.getByTestId("file-explorer-tree-scroll")).toBeVisible();
     });
 
-    await test.step("standard bulk-close menus affect only Explorer tabs", async () => {
+    await test.step("standard bulk-close menus affect only Side panel tabs", async () => {
       await closeOtherExplorerTabs(page);
       await expect(explorer.getByTestId("workspace-tab-changes_tree")).toHaveCount(0);
       await expect(explorer.getByTestId("workspace-tab-files")).toBeVisible();
       await expect(main.getByTestId("workspace-tabs-row").getByRole("button")).toHaveCount(
         mainTabsBefore,
       );
-      await launchExplorerPanel(page, "Changes");
+      await openChangesTreePanel(page);
       await expect(explorer.getByTestId("changes-tree-panel")).toBeVisible();
     });
 
@@ -237,7 +234,7 @@ test("refuses to drop an agent tab into the Side panel", async ({ page }, testIn
   }
 });
 
-test("tablet prototype keeps Explorer tabs when resizing down to a phone", async ({
+test("tablet prototype keeps Side panel tabs when resizing down to a phone", async ({
   page,
 }, testInfo) => {
   const workspace = await seedWorkspace({ repoPrefix: "tablet-explorer-" });
@@ -246,14 +243,16 @@ test("tablet prototype keeps Explorer tabs when resizing down to a phone", async
     await gotoWorkspace(page, workspace.workspaceId);
     await waitForWorkspaceTabsVisible(page);
     await ensureExplorerSidebar(page);
+    await openFilesPanel(page);
+    await openChangesTreePanel(page);
     await expect(
       explorerSidebar(page).getByRole("button", { name: "Browse workspace files", exact: true }),
     ).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("tablet-951.png") });
-    await openExplorerAgentDraft(page);
-    await page.screenshot({ path: testInfo.outputPath("tablet-agent-draft.png") });
     await resizeToLayout(page, "compact");
     await revealPhoneExplorer(page);
+    await expect(explorerSidebar(page).getByTestId("workspace-tab-files")).toBeVisible();
+    await expect(explorerSidebar(page).getByTestId("workspace-tab-changes_tree")).toBeVisible();
     await expect(
       explorerSidebar(page).getByRole("button", { name: "New tab", exact: true }),
     ).toBeVisible();
@@ -263,14 +262,9 @@ test("tablet prototype keeps Explorer tabs when resizing down to a phone", async
   }
 });
 
-async function openExplorerAgentDraft(page: Parameters<typeof ensureExplorerSidebar>[0]) {
-  await explorerSidebar(page).getByRole("button", { name: "New tab", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Agent/ }).click();
-  await expect(explorerSidebar(page).getByRole("textbox").first()).toBeVisible();
-}
-
 async function revealPhoneExplorer(page: Parameters<typeof ensureExplorerSidebar>[0]) {
-  await page.getByRole("button", { name: "Open Side panel", exact: true }).click();
+  // A closed Side panel that has tabs asks which one to open; the helper picks the first.
+  await ensureExplorerSidebar(page);
   await expect(explorerSidebar(page)).toBeVisible();
   await expect(
     explorerSidebar(page).getByRole("button", { name: "Close Side panel", exact: true }),
@@ -336,6 +330,7 @@ test("reorders compact Explorer tabs with a pointer without changing selection",
   try {
     await gotoWorkspace(page, workspace.workspaceId);
     await resizeToLayout(page, "compact");
+    await openChangesTreePanel(page);
     await openFilesPanel(page);
     await reorderCompactExplorerTabs(page);
     await expect(
@@ -380,7 +375,7 @@ test("updates populated code and diff appearance without losing the editor insta
       node.scrollTop = 400;
     });
     const scrollBefore = await scroller.evaluate((node) => node.scrollTop);
-    await explorerSidebar(page).getByTestId("workspace-tab-changes_tree").click();
+    await openChangesTreePanel(page);
     const diff = explorerSidebar(page).getByTestId("git-diff-canvas");
     await expect(diff).toBeVisible();
     await page.keyboard.press("Control+,");
@@ -388,31 +383,34 @@ test("updates populated code and diff appearance without losing the editor insta
     await page.getByLabel("Code font size", { exact: true }).fill("19");
     await page.getByLabel("Code font size", { exact: true }).press("Tab");
     await clickSettingsBackToWorkspace(page);
+    await expect(diff).toHaveCSS("font-size", "19px");
+    // The file and the diff are tabs of one Side panel: bring the file back to read its editor.
+    await explorerSidebar(page).getByTestId("workspace-tab-file_appearance.ts").click();
     await expect(text).toHaveCSS("font-size", "19px");
     expect(await instance!.evaluate((node) => node.isConnected)).toBe(true);
     await expect(text).toContainText("unsaved local edit");
     expect(await scroller.evaluate((node) => node.scrollTop)).toBe(scrollBefore);
-    await expect(diff).toHaveCSS("font-size", "19px");
     await cycleWorkspaceTheme(page);
     expect(await instance!.evaluate((node) => node.isConnected)).toBe(true);
     await expect(text).toContainText("unsaved local edit");
-    await dragTabIntoExplorer(page, "file_appearance.ts");
+    // The file is a Side panel tab like the diff, so bring its tab back instead of moving it.
+    await explorerSidebar(page).getByTestId("workspace-tab-file_appearance.ts").click();
     await expect(explorerSidebar(page).getByTestId("file-source-editor")).toBeVisible();
-    const explorerEditor = await explorerSidebar(page)
-      .getByTestId("file-source-editor")
-      .elementHandle();
     await text.fill(`${source}\n// retained Explorer edit`);
     await resizeToLayout(page, "compact");
     await ensureExplorerSidebar(page);
     await resizeToLayout(page, "wide");
-    expect(await explorerEditor!.evaluate((node) => node.isConnected)).toBe(true);
+    // The compact layout closes the Side panel, so open it again; the retained host keeps the editor.
+    await ensureExplorerSidebar(page);
+    await explorerSidebar(page).getByTestId("workspace-tab-file_appearance.ts").click();
+    expect(await instance!.evaluate((node) => node.isConnected)).toBe(true);
     await expect(text).toContainText("retained Explorer edit");
   } finally {
     await workspace.cleanup();
   }
 });
 
-test("retains populated Explorer chat and terminal attachments through appearance, hide and fold", async ({
+test("retains the populated chat and the Side panel terminal attachment through appearance, hide and fold", async ({
   page,
 }) => {
   const workspace = await seedMockAgentWorkspace({
@@ -437,11 +435,12 @@ test("retains populated Explorer chat and terminal attachments through appearanc
   try {
     await openAgentRoute(page, workspace);
     await ensureExplorerSidebar(page);
-    await dragTabIntoExplorer(page, `agent_${workspace.agentId}`);
     const explorer = explorerSidebar(page);
-    const paragraph = explorer.getByText("Explorer populated paragraph.", { exact: true });
+    // Agents live in the Main panel; the Side panel keeps its terminal.
+    const main = page.getByTestId("workspace-pane-main");
+    const paragraph = main.getByText("Explorer populated paragraph.", { exact: true });
     await expect(paragraph).toBeVisible();
-    const composer = explorer.getByRole("textbox", { name: "Message agent..." });
+    const composer = main.getByRole("textbox", { name: "Message agent..." });
     await composer.fill("Unsubmitted Explorer draft");
     const composerNode = await composer.elementHandle();
     await page.keyboard.press("Control+,");
@@ -457,11 +456,7 @@ test("retains populated Explorer chat and terminal attachments through appearanc
     await expect
       .poll(() => paragraph.evaluate((node) => getComputedStyle(node).color))
       .not.toBe(previousColor);
-    await explorer.getByRole("button", { name: "New tab", exact: true }).click();
-    await page
-      .getByRole("menuitem", { name: /^Terminal/ })
-      .first()
-      .click();
+    await clickNewTerminal(page);
     const terminal = explorer.getByTestId("terminal-surface");
     await expect(terminal).toBeVisible();
     await expect.poll(() => attaches.length).toBe(1);
@@ -474,8 +469,8 @@ test("retains populated Explorer chat and terminal attachments through appearanc
     await cycleWorkspaceTheme(page);
     expect(await terminalNode!.evaluate((node) => node.isConnected)).toBe(true);
     expect(attaches).toHaveLength(1);
-    await explorer.getByTestId(`workspace-tab-agent_${workspace.agentId}`).click();
-    expect(await composerNode!.evaluate((node) => node.isConnected)).toBe(true);
+    await main.getByTestId(`workspace-tab-agent_${workspace.agentId}`).click();
+    // The compact layout swaps the whole shell, so the Main composer remounts; its draft survives.
     await expect(composer).toHaveValue("Unsubmitted Explorer draft");
     await expect(paragraph).toHaveCSS("font-size", "20px");
   } finally {
@@ -513,7 +508,7 @@ async function toggleCommentInMainEditor(page: Parameters<typeof ensureExplorerS
   await expect(editor).toHaveText("// public class Example {}");
 }
 
-test("keeps the comment shortcut in the editor beside an Explorer agent", async ({ page }) => {
+test("keeps the comment shortcut in the Side panel editor beside the chat", async ({ page }) => {
   const workspace = await seedMockAgentWorkspace({
     repoPrefix: "explorer-comment-shortcut-",
     title: "Chat beside the editor",
@@ -525,14 +520,8 @@ test("keeps the comment shortcut in the editor beside an Explorer agent", async 
     await expect(
       page.getByRole("button", { name: "Select model (Ten second stream)" }),
     ).toBeVisible();
-    await ensureExplorerSidebar(page);
-    await dragTabIntoExplorer(page, `agent_${workspace.agentId}`);
-    await expect(
-      explorerSidebar(page).getByRole("button", { name: "Select model (Ten second stream)" }),
-    ).toBeVisible();
     await openFilesPanel(page);
     await openFileFromExplorer(page, "comment.cs");
-    await explorerSidebar(page).getByTestId(`workspace-tab-agent_${workspace.agentId}`).click();
     await toggleCommentInMainEditor(page);
     await expect(page.getByPlaceholder(/Search (all )?models/)).toBeHidden();
   } finally {

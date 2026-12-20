@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "../support/fixtures";
 import { openFileExplorer, openFileFromExplorer } from "../support/helpers/file-explorer";
+import { ensureExplorerSidebar, widenSidePanel } from "../support/helpers/workspace-tabs";
 import { runWorkspaceActionFromCommandCenter } from "../support/helpers/command-center-workspace-actions";
 import { installDaemonWebSocketGate } from "../support/helpers/daemon-websocket-gate";
 
@@ -14,9 +15,27 @@ function query(page: Page) {
 function status(page: Page) {
   return page.getByRole("status", { name: "Find matches" });
 }
-async function openSource(page: Page, filename: string) {
+async function openSource(page: Page, filename: string, options: { widen?: boolean } = {}) {
+  // The file opens in the Side panel, which starts narrow: widen it so Find keeps its top-right
+  // place instead of moving down to uncover the match.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await openFileExplorer(page);
   await openFileFromExplorer(page, filename);
+  await expect(source(page)).toBeVisible();
+  if (options.widen ?? true) await widenSidePanel(page, 700);
+}
+
+/** The compact layout closes the Side panel; reopen it on the file's tab. */
+async function showFileOnCompact(page: Page, filename: string) {
+  await expect(page.getByTestId("compact-shell")).toBeVisible();
+  await ensureExplorerSidebar(page);
+  // The panel reopens on the tab it showed; select the file's tab only when it is another one.
+  if (!(await source(page).isVisible())) {
+    await page
+      .getByTestId("workspace-explorer-sidebar")
+      .getByTestId(`workspace-tab-file_${filename}`)
+      .click();
+  }
   await expect(source(page)).toBeVisible();
 }
 async function findInSource(page: Page, text: string) {
@@ -178,26 +197,26 @@ test("searches read-only source beyond the viewport without replace controls", a
   await expect(status(page)).toHaveText("1 of 10000+");
 });
 
-test("targets the focused source in split panes and refocuses an open query", async ({
+test("targets the focused source and refocuses an open query", async ({
   page,
   withWorkspace,
 }, testInfo) => {
-  const workspace = await withWorkspace({ prefix: "pane-find-split-" });
+  // The Side panel never splits, so only one source is in view at a time: Find follows the file
+  // the panel shows, and an open query refocuses when the editor is chosen again.
+  const workspace = await withWorkspace({ prefix: "pane-find-two-files-" });
   await writeFile(path.join(workspace.repoPath, "left.txt"), "left needle\n");
   await writeFile(path.join(workspace.repoPath, "right.txt"), "right needle\nright needle\n");
   await workspace.navigateTo();
   await openSource(page, "left.txt");
-  await runWorkspaceActionFromCommandCenter(page, "Split pane right");
-  await openFileFromExplorer(page, "right.txt");
   const left = source(page).filter({ hasText: "left needle" });
-  const right = source(page).filter({ hasText: "right needle" });
-  await expect(left).toBeVisible();
-  await expect(right).toBeVisible();
   await left.click();
   await left.press("ControlOrMeta+f");
   await query(page).fill("needle");
   await expect(status(page)).toHaveText("1 of 1");
   await query(page).press("Escape");
+  await openFileFromExplorer(page, "right.txt");
+  const right = source(page).filter({ hasText: "right needle" });
+  await expect(right).toBeVisible();
   await right.click();
   await right.press("ControlOrMeta+f");
   await query(page).fill("needle");
@@ -206,7 +225,7 @@ test("targets the focused source in split panes and refocuses an open query", as
   await right.press("ControlOrMeta+f");
   await expect(query(page)).toBeFocused();
   await expect(query(page)).toHaveValue("needle");
-  await page.screenshot({ path: testInfo.outputPath("split-find.png") });
+  await page.screenshot({ path: testInfo.outputPath("two-file-find.png") });
 });
 
 test.describe("narrow touch browser", () => {
@@ -218,8 +237,9 @@ test.describe("narrow touch browser", () => {
     const workspace = await withWorkspace({ prefix: "pane-find-touch-" });
     await writeFile(path.join(workspace.repoPath, "touch.txt"), "touch needle\nnext needle\n");
     await workspace.navigateTo();
-    await openSource(page, "touch.txt");
+    await openSource(page, "touch.txt", { widen: false });
     await page.setViewportSize({ width: 390, height: 844 });
+    await showFileOnCompact(page, "touch.txt");
     await expect(page.getByRole("button", { name: "Find", exact: true })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("touch-find-closed.png") });
     await source(page).focus();
@@ -341,8 +361,9 @@ test.describe("the active match stays visible under the floating widget", () => 
       const workspace = await withWorkspace({ prefix: "pane-find-cover-touch-" });
       await writeFile(path.join(workspace.repoPath, "touch.txt"), "touch needle\nnext needle\n");
       await workspace.navigateTo();
-      await openSource(page, "touch.txt");
+      await openSource(page, "touch.txt", { widen: false });
       await page.setViewportSize({ width: 390, height: 844 });
+      await showFileOnCompact(page, "touch.txt");
       await source(page).focus();
       await source(page).press("ControlOrMeta+f");
       await expect(query(page)).toBeFocused();
@@ -367,7 +388,7 @@ test.describe("the active match stays visible under the floating widget", () => 
     await writeFile(path.join(workspace.repoPath, "left.txt"), "left filler\n");
     await writeFile(path.join(workspace.repoPath, "right.txt"), "needle one\nplain\n");
     await workspace.navigateTo();
-    await openSource(page, "left.txt");
+    await openSource(page, "left.txt", { widen: false });
     await runWorkspaceActionFromCommandCenter(page, "Split pane right");
     await openFileFromExplorer(page, "right.txt");
     const right = source(page).filter({ hasText: "needle one" });

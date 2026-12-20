@@ -7,7 +7,7 @@ paseo plugin add /absolute/path/to/paseo/plugin-examples/workspace-layout
 ```
 
 - `/aside <message>` in an agent's composer starts a child agent and opens its chat as a tab in
-  the Explorer (`client/aside.ts`).
+  the Main panel (`client/aside.ts`).
 - **Review layout** in the Command Center puts the agent's chat on the left and a review panel on
   the right, with Diff and Findings ready (`client/review.tsx`). The findings are the repository's
   `TODO` and `FIXME` lines.

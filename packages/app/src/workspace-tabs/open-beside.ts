@@ -49,6 +49,36 @@ function canReplacePreview(input: {
   );
 }
 
+type PaneTab = ReturnType<typeof collectAllTabs>[number];
+
+/**
+ * The preview a new selection replaces: the active tab when it is a replaceable preview, else the
+ * latest replaceable preview the same source tab opened. A file tree shares the Side panel with the
+ * files it opens, so the tree is usually the active tab when the next file is chosen.
+ */
+function findReplaceablePreviewTab(args: {
+  input: OpenWorkspacePreviewInput;
+  activeTab: PaneTab | null;
+  paneTabs: PaneTab[];
+  parentTabIdByTabId: Record<string, string>;
+}): PaneTab | null {
+  const { input, activeTab, paneTabs, parentTabIdByTabId } = args;
+  const replaceable = (tab: PaneTab) =>
+    canReplacePreview({
+      serverId: input.serverId,
+      workspaceId: input.workspaceId,
+      tabId: tab.tabId,
+      currentTarget: tab.target,
+      nextTarget: input.target,
+    });
+  if (activeTab && replaceable(activeTab)) return activeTab;
+  if (!input.parentTabId) return null;
+  const opened = paneTabs.filter(
+    (tab) => parentTabIdByTabId[tab.tabId] === input.parentTabId && replaceable(tab),
+  );
+  return opened.at(-1) ?? null;
+}
+
 /**
  * Opens an implicit target where its kind belongs: tool kinds in the Side panel, which this
  * reveals, and agent kinds in the pane of the tab they were opened from. Compact layouts keep
@@ -101,22 +131,18 @@ export function openWorkspacePreview(input: OpenWorkspacePreviewInput): string |
   if (!destinationPaneId) return null;
   const nextLayout = useWorkspaceLayoutStore.getState().layoutByWorkspace[input.workspaceKey];
   const destinationPane = nextLayout ? findPaneById(nextLayout.root, destinationPaneId) : null;
-  const activeTab = nextLayout
-    ? collectAllTabs(nextLayout.root).find((tab) => tab.tabId === destinationPane?.focusedTabId)
-    : null;
-  if (
-    activeTab &&
-    canReplacePreview({
-      serverId: input.serverId,
-      workspaceId: input.workspaceId,
-      tabId: activeTab.tabId,
-      currentTarget: activeTab.target,
-      nextTarget: input.target,
-    })
-  ) {
+  const paneTabs = nextLayout ? collectAllTabs(nextLayout.root) : [];
+  const activeTab = paneTabs.find((tab) => tab.tabId === destinationPane?.focusedTabId) ?? null;
+  const replaceableTab = findReplaceablePreviewTab({
+    input,
+    activeTab,
+    paneTabs: paneTabs.filter((tab) => destinationPane?.tabIds.includes(tab.tabId)),
+    parentTabIdByTabId: nextLayout?.parentTabIdByTabId ?? {},
+  });
+  if (replaceableTab) {
     return revealWorkspaceTab(
       input.workspaceKey,
-      store.replaceTab(input.workspaceKey, activeTab.tabId, input.target),
+      store.replaceTab(input.workspaceKey, replaceableTab.tabId, input.target),
     );
   }
   return revealWorkspaceTab(

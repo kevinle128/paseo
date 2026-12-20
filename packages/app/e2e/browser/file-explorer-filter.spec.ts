@@ -27,6 +27,11 @@ test.afterEach(async () => {
   await workspace?.cleanup();
 });
 
+/** Selects the Files tab without waiting for the tree, which a filter replaces with its matches. */
+async function showFilesTab(page: Page) {
+  await page.getByTestId("workspace-explorer-sidebar").getByTestId("workspace-tab-files").click();
+}
+
 function filterInput(page: Page) {
   return page.getByTestId("files-filter-input");
 }
@@ -69,6 +74,8 @@ test("finds files in collapsed folders and acts on them", async ({ page }) => {
 
   await match(page, "report.csv").click();
   await expectFileTabOpen(page, "data/nested/report.csv");
+  // The opened file is a tab of the same Side panel, so bring the Files tab back.
+  await showFilesTab(page);
 
   // Escape restores the tree with its expanded folders.
   await filterInput(page).press("Escape");
@@ -141,6 +148,8 @@ test("renames and deletes a match without leaving the filter", async ({ page }) 
   const nameInput = page.getByTestId("file-explorer-name-input");
   await nameInput.fill("guide-v2.md");
   await nameInput.press("Enter");
+  // A renamed file opens in the Side panel; bring the Files tab and its filter back.
+  await showFilesTab(page);
   await expect(match(page, "guide-v2.md")).toBeVisible();
 
   page.once("dialog", (dialog) => void dialog.accept());

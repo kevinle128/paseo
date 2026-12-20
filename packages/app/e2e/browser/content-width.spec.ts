@@ -14,6 +14,7 @@ import {
 } from "../support/helpers/content-width";
 import { openFileExplorer, openFileFromExplorer } from "../support/helpers/file-explorer";
 import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
+import { widenSidePanel } from "../support/helpers/workspace-tabs";
 
 const ULTRAWIDE_VIEWPORT = { width: 2560, height: 1080 };
 const DESKTOP_VIEWPORT = { width: 1440, height: 900 };
@@ -98,13 +99,20 @@ test("updates an open Markdown preview when the content width changes", async ({
     await openFileExplorer(page);
     await openFileFromExplorer(page, "README.md");
     const preview = page.getByTestId("markdown-preview-frame").first();
+    // The preview lives in the Side panel. Widen it past the Wide column by more than the panel's
+    // padding, so a Full column cannot be mistaken for a Wide one.
+    const panelWidth = await widenSidePanel(page, WIDE_COLUMN.max + 300);
     await expectContentColumnWidth(preview, DEFAULT_COLUMN);
 
     await chooseContentWidth(page, "Wide");
     await expectContentColumnWidth(preview, WIDE_COLUMN);
 
+    // Full fills the Side panel, less its padding, and is wider than any Wide column.
     await chooseContentWidth(page, "Full");
-    await expectContentColumnWidth(preview, { min: 1500, max: ULTRAWIDE_VIEWPORT.width });
+    await expectContentColumnWidth(preview, {
+      min: Math.max(panelWidth - 140, WIDE_COLUMN.max + 1),
+      max: panelWidth,
+    });
   } finally {
     await agent.cleanup();
   }

@@ -235,8 +235,11 @@ describe("OpenDocument spreadsheet panel", () => {
     await vi.waitFor(() => expect(menuItem("ods-sheet-0")).not.toBeNull());
     const last = menuItem("ods-sheet-99");
     if (!last) throw new Error("The last sheet has no menu item");
-    // The menu is bounded to the window and scrolls: the last item starts out of view.
-    expect(last.getBoundingClientRect().bottom).toBeGreaterThan(window.innerHeight);
+    // The menu is bounded to the window and scrolls: the last item starts out of view. The menu is
+    // placed after its first layout, so wait for the bounded placement.
+    await vi.waitFor(() =>
+      expect(last.getBoundingClientRect().bottom).toBeGreaterThan(window.innerHeight),
+    );
     await act(async () => {
       last.scrollIntoView();
     });

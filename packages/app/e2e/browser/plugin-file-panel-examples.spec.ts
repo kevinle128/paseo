@@ -14,6 +14,7 @@ import {
   openFileFromExplorer,
   expectFileTabOpen,
 } from "../support/helpers/file-explorer";
+import { ensureExplorerSidebar, widenSidePanel } from "../support/helpers/workspace-tabs";
 
 // Full Chromium includes the PDF viewer; the default headless shell does not.
 test.use({ channel: "chromium" });
@@ -53,24 +54,63 @@ async function capture(page: Page, testInfo: TestInfo, name: string) {
   await testInfo.attach(name, { path: file, contentType: "image/png" });
 }
 
+/** A layout change closes the Side panel and forgets its active tab, and the file lives there. */
+async function showFileInSidePanel(page: Page, fileName: string) {
+  const sidePanel = await ensureExplorerSidebar(page);
+  await sidePanel.getByTestId(`workspace-tab-file_${fileName}`).click();
+}
+
+type Reveal = (page: Page, fileName: string) => Promise<void>;
+
 /** Captures the current state wide, then compact once `ready` holds there, and returns to wide. */
 async function captureWideAndCompact(
   page: Page,
   testInfo: TestInfo,
   name: string,
+  fileName: string,
   ready: () => Promise<void>,
+  reveal: { compact: Reveal; wide: Reveal } = {
+    compact: showFileInSidePanel,
+    wide: showFileInSidePanel,
+  },
 ) {
   await capture(page, testInfo, `${name}-wide`);
   // The shell survives the breakpoint, so the previous layout's copy can still be on screen right
   // after a resize. Check `ready` only once the shell reports the new layout.
   await page.setViewportSize(COMPACT);
   await expect(page.getByTestId("compact-shell")).toBeVisible();
+  await reveal.compact(page, fileName);
   await ready();
   await capture(page, testInfo, `${name}-compact`);
   await page.setViewportSize(WIDE);
   await expect(page.getByTestId("wide-shell")).toBeVisible();
+  await reveal.wide(page, fileName);
   await ready();
 }
+
+/**
+ * Going from wide to compact drops the "Open with" picker together with the Side panel, so showing
+ * the picker in the compact layout means opening the file afresh. The old picker animates out
+ * first, and its backdrop would block the Side panel until it is gone.
+ */
+async function reopenFileCompact(page: Page, fileName: string) {
+  await expect(page.getByRole("button", { name: "Use", exact: true })).toHaveCount(0);
+  const sidePanel = await ensureExplorerSidebar(page);
+  const tabId = `workspace-tab-file_${fileName}`;
+  if ((await sidePanel.getByTestId(tabId).count()) > 0) {
+    await sidePanel.getByTestId(tabId).click({ button: "right" });
+    await page
+      .locator('[data-testid^="workspace-tab-context-file_"][data-testid$="-close"]')
+      .filter({ visible: true })
+      .click();
+    await expect(sidePanel.getByTestId(tabId)).toHaveCount(0);
+  }
+  // The compact sheet can close on open, so the tab is not always on screen to wait for.
+  await openFileFromExplorer(page, fileName);
+}
+
+/** Going from compact to wide keeps the picker open, so there is nothing to reveal. */
+async function keepPicker() {}
 
 /** Turns on vim keybindings without discarding settings the test writes later. */
 async function enableVimKeybindings(page: Page) {
@@ -166,7 +206,7 @@ test("a PDF opens in Paseo's own PDF panel with no plugin installed", async ({
     // The highlight follows the query at once; the status waits for the document search.
     await expect(pane.getByText("1 of 1", { exact: true })).toBeVisible();
     await expect(pane.locator(".pdf-find-match").first()).toHaveText(/\S/);
-    await captureWideAndCompact(page, testInfo, "builtin-pdf", async () => {
+    await captureWideAndCompact(page, testInfo, "builtin-pdf", "report.pdf", async () => {
       await expect(pane.getByText("1 / 1 page", { exact: true })).toBeInViewport();
     });
   } finally {
@@ -235,10 +275,12 @@ test("directory examples mount the PDF frame and write Markdown through the file
       ),
     ).toBe("application/pdf");
     await expectPdfViewerReady(page);
+    // The Side panel opens narrow, and a narrow viewer drops the page box from its toolbar.
+    await widenSidePanel(page, 600);
     await expect(
       (await pdfViewer(page)).getByRole("textbox", { name: "Page number", exact: true }),
     ).toHaveValue("1");
-    await captureWideAndCompact(page, testInfo, "pdf-example", async () => {
+    await captureWideAndCompact(page, testInfo, "pdf-example", "report.pdf", async () => {
       await expect(page.getByTitle("Document preview", { exact: true })).toBeInViewport();
       await expectPdfViewerReady(page);
     });
@@ -249,14 +291,21 @@ test("directory examples mount the PDF frame and write Markdown through the file
       page.getByRole("radio", { name: "Rich Markdown — markdown-panel", exact: true }),
     ).toBeVisible();
     await expect(page.getByRole("radio")).toHaveCount(2);
-    await captureWideAndCompact(page, testInfo, "markdown-example-picker", async () => {
-      // The previous layout's picker animates out (the sheet slides down, the dialog fades), so
-      // both pickers are mounted for a moment after a resize.
-      await expect(page.getByRole("button", { name: "Use", exact: true })).toHaveCount(1);
-      await expect(page.getByRole("button", { name: "Use", exact: true })).toBeInViewport({
-        ratio: 1,
-      });
-    });
+    await captureWideAndCompact(
+      page,
+      testInfo,
+      "markdown-example-picker",
+      "notes.md",
+      async () => {
+        // The previous layout's picker animates out (the sheet slides down, the dialog fades), so
+        // both pickers are mounted for a moment after a resize.
+        await expect(page.getByRole("button", { name: "Use", exact: true })).toHaveCount(1);
+        await expect(page.getByRole("button", { name: "Use", exact: true })).toBeInViewport({
+          ratio: 1,
+        });
+      },
+      { compact: reopenFileCompact, wide: keepPicker },
+    );
     await chooseRichMarkdown(page);
     await expect(page.getByRole("textbox", { name: "Rich Markdown editor" })).toContainText(
       "Markdown panel example",
@@ -271,9 +320,15 @@ test("directory examples mount the PDF frame and write Markdown through the file
       .poll(() => readFile(path.join(workspace.repoPath, "notes.md"), "utf8"))
       .toBe("# Edited by Rich Markdown\n\nSaved by the panel.\n");
     await expect(page.getByTestId("workspace-tab-modified-file_notes.md")).toBeHidden();
-    await captureWideAndCompact(page, testInfo, "markdown-example-rich-markdown", async () => {
-      await expectMarkdownEditor(page, "Edited by Rich Markdown");
-    });
+    await captureWideAndCompact(
+      page,
+      testInfo,
+      "markdown-example-rich-markdown",
+      "notes.md",
+      async () => {
+        await expectMarkdownEditor(page, "Edited by Rich Markdown");
+      },
+    );
 
     await rememberMarkdownViewAcrossReload(page, "Preview");
     await rememberMarkdownViewAcrossReload(page, "Source");
@@ -310,6 +365,8 @@ test("directory examples mount the PDF frame and write Markdown through the file
     );
     await expect(page.getByText("Open .md files with", { exact: true })).toBeHidden();
     await page.setViewportSize(COMPACT);
+    await expect(page.getByTestId("compact-shell")).toBeVisible();
+    await showFileInSidePanel(page, "second.md");
     await expectMarkdownEditor(page, "Remembered panel");
   } finally {
     await client.removePlugin("pdf-panel");

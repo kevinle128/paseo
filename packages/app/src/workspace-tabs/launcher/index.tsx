@@ -59,6 +59,8 @@ export interface WorkspaceTabLaunchItem {
   /** A second line under the label, for an item that is announced but not ready. */
   caption?: string;
   disabled: boolean;
+  /** The action whose key binding the card shows, when it has one. */
+  shortcutActionId?: string;
   /** The panel this item opens, or null when it opens none. */
   panelKind: WorkspaceTabTarget["kind"] | null;
   launch: (destination: WorkspaceTabLaunchDestination) => void;
@@ -130,6 +132,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
     const builtIns: Record<BuiltInLaunchItemId, WorkspaceTabLaunchItem & { hidden?: boolean }> = {
       agent: {
         id: "agent",
+        shortcutActionId: "paseo/workspace.tab.target.agent",
         label: t("workspace.tabs.fallback.agent"),
         Icon: SquarePen,
         disabled: false,
@@ -138,6 +141,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
       },
       terminal: {
         id: "terminal",
+        shortcutActionId: "paseo/workspace.terminal.new",
         label: t("workspace.tabs.fallback.terminal"),
         Icon: SquareTerminal,
         disabled: launcher.terminalDisabled,
@@ -146,6 +150,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
       },
       changes: {
         id: "changes",
+        shortcutActionId: "paseo/workspace.tab.target.changes",
         label: changesPresentation.label(t),
         Icon: changesPresentation.icon,
         disabled: false,
@@ -164,6 +169,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
       },
       files: {
         id: "files",
+        shortcutActionId: "paseo/workspace.tab.target.files",
         label: filesPresentation.label(t),
         Icon: filesPresentation.icon,
         disabled: false,
@@ -172,6 +178,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
       },
       browser: {
         id: "browser",
+        shortcutActionId: "paseo/workspace.tab.target.browser",
         label: t("workspace.tabs.fallback.browser"),
         Icon: Globe,
         disabled: false,

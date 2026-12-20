@@ -1059,7 +1059,18 @@ class AcpRuntime {
     }
     this.modes = response.modes ?? null;
     this.configOptions = response.configOptions ?? [];
-    await this.applyInitialConfig(input.config);
+    // Hold back the partial session.config updates that each opening change would emit, so Paseo
+    // sees one settled snapshot after session.opened.
+    this.configTransaction = true;
+    this.stagedTransformerConfig = null;
+    try {
+      await this.applyInitialConfig(input.config);
+      await this.drainNotifications();
+    } finally {
+      this.configTransaction = false;
+    }
+    const stagedConfig = this.stagedTransformerConfig;
+    this.stagedTransformerConfig = null;
     const sessionCapabilities = connectionCapabilities.filter(
       (capability) =>
         capability !== "session.configure" ||
@@ -1078,7 +1089,8 @@ class AcpRuntime {
       title: input.config.title,
       cwd: input.config.cwd,
     });
-    this.emitConfig();
+    if (stagedConfig) this.emitConfigSnapshot(stagedConfig);
+    else this.emitConfig();
     await this.finishSessionOpen(isConnectionClosed);
     this.canReopen =
       input.config.persist &&

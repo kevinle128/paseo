@@ -8,7 +8,7 @@ import {
   openFileFromExplorer,
   openFileExplorer,
 } from "../support/helpers/file-explorer";
-import { openChangesPanel } from "../support/helpers/workspace-tabs";
+import { openChangesPanel, openFilesPanel } from "../support/helpers/workspace-tabs";
 import { gotoWorkspace } from "../support/helpers/launcher";
 import { daemonWsRoutePattern, getE2EDaemonPort } from "../support/helpers/daemon-port";
 import { parseWsJsonFrame } from "../support/helpers/ws-frames";
@@ -159,6 +159,8 @@ test("creates, renames, copies, and deletes entries through the file explorer", 
   await page.getByText("New file", { exact: true }).click();
   await nameInput.fill("child.txt");
   await nameInput.press("Enter");
+  // A new file opens in the Side panel, so bring the Files tab back.
+  await openFilesPanel(page);
   await expect(entry("child.txt")).toBeVisible();
 
   await entry("folder").click({ button: "right" });
@@ -187,10 +189,17 @@ test("creates, renames, copies, and deletes entries through the file explorer", 
   await page.getByTestId("files-new-file").click();
   await nameInput.fill("created.txt");
   await nameInput.press("Enter");
+  await openFilesPanel(page);
   await expect(entry("created.txt")).toBeVisible();
   await expect(entry("created.txt")).toHaveCSS("user-select", "none");
   await entry("created.txt").dblclick();
-  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
+  // The first click opens the file in the Side panel, so the second lands in the file's content.
+  // What must not happen is selecting the entry's name.
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).not.toContain(
+    "created.txt",
+  );
+  // Opening the file hid the tree: bring the Files tab back.
+  await openFilesPanel(page);
 
   const folderRow = entry("folder").locator(
     "xpath=ancestor::*[starts-with(@data-testid, 'file-explorer-row-')][1]",
@@ -276,15 +285,24 @@ test("creates, renames, copies, and deletes entries through the file explorer", 
 
   await entry("created.txt").click({ button: "right" });
   await page.getByText("Rename", { exact: true }).click();
+  // Creating README.md earlier showed the same toast, so let it go before the rename shows its own.
+  const duplicateNameToast = page.getByText('"README.md" already exists', { exact: true });
+  await expect(duplicateNameToast).toHaveCount(0, { timeout: 15_000 });
   await nameInput.fill("README.md");
   await nameInput.press("Enter");
-  await expect(page.getByText('"README.md" already exists', { exact: true })).toBeVisible();
+  await expect(duplicateNameToast).toBeVisible();
   await expect(entry("created.txt")).toBeVisible();
 
   await entry("created.txt").click({ button: "right" });
   await page.getByText("Rename", { exact: true }).click();
   await nameInput.fill("renamed.txt");
   await nameInput.press("Tab");
+  // Renaming the open file selects its tab: bring the Files tab back once the rename settled.
+  await expect(nameInput).toBeHidden();
+  await expect(
+    page.getByTestId("workspace-explorer-sidebar").getByTestId("workspace-tab-file_renamed.txt"),
+  ).toBeVisible();
+  await openFilesPanel(page);
   await expect(entry("renamed.txt")).toBeVisible();
   await expect(entry("created.txt")).toBeHidden();
 

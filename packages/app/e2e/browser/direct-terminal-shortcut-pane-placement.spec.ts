@@ -9,13 +9,14 @@ import {
 } from "../support/helpers/launcher";
 import { seedWorkspace } from "../support/helpers/seed-client";
 import {
+  ensureExplorerSidebar,
   launchFromSidePanel,
   waitForWorkspaceTabsVisible,
 } from "../support/helpers/workspace-tabs";
 
 test.describe("Direct terminal shortcut pane placement", () => {
   test.use({ viewport: { width: 1600, height: 900 } });
-  test("opens a terminal in the focused pane", async ({ page }) => {
+  test("opens a terminal in the Side panel, not in the focused Main pane", async ({ page }) => {
     const workspace = await seedWorkspace({ repoPrefix: "direct-terminal-shortcut-pane-" });
 
     try {
@@ -44,9 +45,11 @@ test.describe("Direct terminal shortcut pane placement", () => {
 
       await pressDirectNewTabShortcut(page, "t");
 
-      await expect(focusedPane.locator('[data-testid^="workspace-tab-terminal_"]')).toHaveCount(1, {
+      const sidePanel = await ensureExplorerSidebar(page);
+      await expect(sidePanel.locator('[data-testid^="workspace-tab-terminal_"]')).toHaveCount(1, {
         timeout: 30_000,
       });
+      await expect(focusedPane.locator('[data-testid^="workspace-tab-terminal_"]')).toHaveCount(0);
       await expect(originalPane.locator('[data-testid^="workspace-tab-terminal_"]')).toHaveCount(0);
     } finally {
       await workspace.cleanup();

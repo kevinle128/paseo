@@ -452,7 +452,7 @@ async function expectBrowserHostNameInCommandCenter(page, name) {
   await expect(page.getByText("Copied", { exact: true })).toBeVisible();
 }
 
-async function verifyBrowserHostRouting({ page, client, targetUrl, workspaceKey }) {
+async function verifyBrowserHostRouting({ page, client, targetUrl, workspaceKey, agentId }) {
   await openBrowserWorkspace(page, workspaceKey);
   await expect.poll(async () => (await listBrowserHosts(client)).length).toBe(1);
   const [firstHost] = await listBrowserHosts(client);
@@ -475,17 +475,34 @@ async function verifyBrowserHostRouting({ page, client, targetUrl, workspaceKey 
     });
     expect((await callBrowserTool(client, "browser_list_tabs")).tabs).toEqual([]);
 
+    const composer = page
+      .getByRole("textbox", { name: "Message agent..." })
+      .filter({ visible: true })
+      .first();
+    await composer.click();
     const { browserId, browserHost } = await callBrowserTool(client, "browser_new_tab", {
       url: targetUrl,
       browserHostId: firstHost.browserHostId,
     });
     expect(browserHost).toEqual(firstHost);
-    // Only the tab's test ID carries the exact ID returned by the agent tool.
-    await expect(page.getByTestId(`workspace-tab-browser_${browserId}`)).toBeVisible();
-    await expect(secondWindow.getByTestId(`workspace-tab-browser_${browserId}`)).toHaveCount(0);
+    // An agent's browser opens in the Side panel and becomes its active tab, but the Main panel's
+    // agent tab and the keyboard focus in the composer stay where they were.
     expect((await callBrowserTool(client, "browser_list_tabs")).tabs).toMatchObject([
-      { browserId, browserHost: firstHost, isActive: false },
+      { browserId, browserHost: firstHost, isActive: true },
     ]);
+    // Only the tab's test ID carries the exact ID returned by the agent tool.
+    const deck = page.getByTestId(`workspace-deck-entry-${workspaceKey}`);
+    const browserTab = deck
+      .getByTestId("workspace-explorer-sidebar")
+      .getByTestId(`workspace-tab-browser_${browserId}`);
+    await expect(browserTab).toBeVisible();
+    await expect(browserTab).toHaveAttribute("aria-selected", "true");
+    await expect(deck.getByTestId(`workspace-tab-agent_${agentId}`)).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(await composer.evaluate((element) => element === document.activeElement)).toBe(true);
+    await expect(secondWindow.getByTestId(`workspace-tab-browser_${browserId}`)).toHaveCount(0);
     await callBrowserTool(client, "browser_wait", { browserId, text: "Bridge target" });
     await callBrowserTool(client, "browser_close_tab", { browserId });
   } finally {
@@ -1030,7 +1047,6 @@ async function runRegression({
   client,
   serverId,
   targetUrl,
-  callerAgentId,
   typingAgent,
   artifactDir,
   inspectorPort,
@@ -1175,7 +1191,12 @@ async function runRegression({
   await selectDeviceSize(page, "Responsive");
   const responsiveViewport = await readViewport(client, browserId);
 
-  await originalDeck.getByTestId(`workspace-tab-agent_${callerAgentId}`).click();
+  // The agent lives in the Main panel and stays on screen beside the Side panel, so a browser
+  // becomes inactive when another Side panel tab takes its place.
+  await originalDeck
+    .getByTestId("workspace-explorer-sidebar")
+    .getByTestId("workspace-new-tab-button")
+    .click();
   await page.waitForFunction(
     ({ id, webContentsId }) => {
       const webview = document.querySelector(`[data-paseo-browser-id="${id}"]`);
@@ -1456,28 +1477,11 @@ async function runRegression({
   await page.screenshot({ path: path.join(artifactDir, "local-page-screenshot-selector.png") });
   await originalDeck.getByRole("button", { name: "Cancel element selector" }).click();
 
-  // This journey selects tabs from both pane rails. Keep both columns above the compact-header
-  // breakpoint; narrow panes deliberately replace their rail with a tab dropdown.
-  await resizeDesktopWindow(inspectorPort, { width: 1920, height: 1080 });
-  await page.waitForFunction(() => innerWidth >= 1920, null, { timeout: timeoutMs });
-  await originalDeck.getByTestId(`workspace-tab-agent_${callerAgentId}`).click();
-  await page.getByTestId("sidebar-search").click();
-  await page.getByTestId("command-center-input").fill("Split pane right");
-  await page.getByText("Split pane right", { exact: true }).click();
-  assert(
-    (await originalDeck.getByTestId("workspace-tabs-row").filter({ visible: true }).count()) === 2,
-    "Split pane command did not produce two visible panes",
-  );
-  await originalDeck.getByTestId(`workspace-tab-browser_${browserId}`).last().click();
-  await originalDeck
-    .getByTestId(`browser-webview-clip-${browserId}`)
-    .waitFor({ state: "visible", timeout: timeoutMs });
-
-  const splitAnnotateButton = originalDeck.getByRole("button", { name: "Annotate element" });
-  await splitAnnotateButton.click();
+  // The comment box must paint and take input above the browser surface in the Side panel.
+  await originalDeck.getByRole("button", { name: "Annotate element" }).click();
   assert(
     await waitForGuestSelector(client, browserId),
-    "Element selector did not start in the split browser pane",
+    "Element selector did not start in the Side panel browser",
   );
   assert(
     await selectElementAndReadAnnotationPaint({
@@ -1488,14 +1492,6 @@ async function runRegression({
     }),
     "Element annotation comment box did not paint or receive input above the browser surface",
   );
-
-  // Close the launcher's only tab to undo this regression's right split.
-  const paneRails = originalDeck.getByTestId("workspace-tabs-row").filter({ visible: true });
-  await paneRails
-    .last()
-    .getByTestId(/^workspace-tab-tab_/)
-    .click({ button: "middle", timeout: timeoutMs });
-  await expect(paneRails).toHaveCount(1);
 
   if (failures.length > 0) {
     throw new Error(`Browser viewport regressions:\n- ${failures.join("\n- ")}`);
@@ -1819,7 +1815,6 @@ async function main() {
       serverId: status.serverId,
       targetUrl: target.url,
       inspectorPort,
-      callerAgentId,
       typingAgent,
       artifactDir,
     });
@@ -1847,6 +1842,7 @@ async function main() {
         client: routingClient,
         targetUrl: target.url,
         workspaceKey: `${status.serverId}:${typingAgent.workspaceId}`,
+        agentId: typingAgent.agentId,
       });
     } finally {
       await routingClient.close();

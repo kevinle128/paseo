@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { expect } from "@playwright/test";
+import { openSidePanel } from "./side-panel.electron.mjs";
 
 export function accountFixture(requestCookie) {
   return `<!doctype html><meta charset=utf-8><title>Account fixture</title>
@@ -110,12 +111,13 @@ export async function runProfileJourney({
   };
 
   async function blank() {
-    const launcher = page.locator('[data-testid="workspace-new-tab-browser"]:visible').first();
-    if (await launcher.isVisible()) await launcher.click();
-    else {
-      await page.locator('[data-testid="workspace-new-tab-button"]:visible').first().click();
-      await page.getByTestId("workspace-new-tab-menu-browser").click();
+    // A browser lives in the Side panel, so its New tab launcher is the only one that offers it.
+    const sidebar = await openSidePanel(page);
+    const launcher = sidebar.locator('[data-testid="workspace-new-tab-browser"]:visible').first();
+    if (!(await launcher.isVisible())) {
+      await sidebar.getByTestId("workspace-new-tab-button").first().click();
     }
+    await launcher.click();
     await expect(picker()).toBeVisible({ timeout: 15000 });
     await expect(address()).toHaveValue("");
     expect(await active().evaluate((view) => view.getURL())).toBe("about:blank");

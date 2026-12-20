@@ -179,18 +179,27 @@ test.describe("Tab creation", () => {
     await expect(agent).toBeFocused();
   });
 
-  test("the Command Center's New terminal row replaces a focused New tab", async ({ page }) => {
+  test("the Command Center's New terminal row opens the terminal in the Side panel", async ({
+    page,
+  }) => {
     await gotoWorkspace(page, workspace.workspaceId);
     await openNewTabMenuWithShortcut(page);
-    const tabs = (await getTabTestIds(page)).length;
+    const main = page.getByTestId("workspace-pane-main");
+    const mainTabs = await main
+      .locator('[data-testid^="workspace-tab-"]:not([data-testid^="workspace-tab-context-"])')
+      .count();
 
     await runCommandCenterItem(page, "New terminal");
 
-    await expect(
-      page.getByTestId("workspace-new-tab-panel").filter({ visible: true }),
-    ).toBeHidden();
+    // The terminal is a Side panel tab: it takes the Side panel's launcher and leaves the Main
+    // panel's New tab alone.
+    const sidePanel = page.getByTestId("workspace-explorer-sidebar");
+    await expect(sidePanel.getByTestId("workspace-new-tab-panel")).toHaveCount(0);
     await expectTerminalSurfaceVisible(page);
-    await expect.poll(async () => (await getTabTestIds(page)).length).toBe(tabs);
+    await expect(sidePanel.locator('[data-testid^="workspace-tab-terminal_"]')).toHaveCount(1);
+    await expect(
+      main.locator('[data-testid^="workspace-tab-"]:not([data-testid^="workspace-tab-context-"])'),
+    ).toHaveCount(mainTabs);
   });
 
   test("the Agent menu creates a draft and shows its composer within the visual budget", async ({

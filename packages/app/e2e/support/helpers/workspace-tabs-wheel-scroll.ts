@@ -1,9 +1,18 @@
 import { expect, type Page } from "@playwright/test";
 import { pressNewTabShortcut } from "./launcher";
 
+/** Opens a New tab launcher. The Main panel keeps one launcher at a time. */
 export async function createWorkspaceTabs(page: Page, count: number) {
   for (let index = 0; index < count; index += 1) {
     await pressNewTabShortcut(page);
+  }
+}
+
+/** Opens `count` more New Agent tabs, each from its own launcher. */
+export async function createAgentDraftTabs(page: Page, count: number) {
+  for (let index = 0; index < count; index += 1) {
+    await pressNewTabShortcut(page);
+    await openWorkspaceTabTarget(page, "Agent");
   }
 }
 
@@ -14,7 +23,7 @@ function workspaceTabs(page: Page) {
     .and(page.locator("[aria-selected]"));
 }
 
-export async function openWorkspaceTabTarget(page: Page, target: "Diff" | "Agent") {
+export async function openWorkspaceTabTarget(page: Page, target: "Agent") {
   await page
     .getByTestId("workspace-new-tab-panel")
     .filter({ visible: true })

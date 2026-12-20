@@ -16,6 +16,7 @@ import {
   storedFilePanelAssociations,
 } from "../support/helpers/markdown-file-panel-plugin";
 import { approveClientPluginsInUi } from "../support/helpers/plugin-execution-approval";
+import { ensureExplorerSidebar } from "../support/helpers/workspace-tabs";
 
 async function choosePanel(page: Page, option: string, options: { remember: boolean }) {
   await page.getByRole("radio", { name: option, exact: true }).click();
@@ -84,6 +85,12 @@ test("opens Markdown with the built-in panel and its Preview and Source without 
     await expectBuiltinMarkdown(page, "notes heading");
 
     await page.setViewportSize({ width: 390, height: 844 });
+    // The compact layout closes the Side panel: reopen it on the file's tab.
+    await ensureExplorerSidebar(page);
+    await page
+      .getByTestId("workspace-explorer-sidebar")
+      .getByTestId("workspace-tab-file_notes.md")
+      .click();
     await expectBuiltinMarkdown(page, "notes heading");
     await expect(
       viewControl(page).getByRole("button", { name: "Source", exact: true }),
@@ -162,6 +169,12 @@ test("asks once which panel opens Markdown and remembers it when told to", async
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
+    // The compact layout starts with the Side panel closed: reopen it on the file's tab.
+    await ensureExplorerSidebar(page);
+    await page
+      .getByTestId("workspace-explorer-sidebar")
+      .getByTestId("workspace-tab-file_fourth.md")
+      .click();
     await expect(filePanelPicker(page)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Use", exact: true })).toBeInViewport({
       ratio: 1,

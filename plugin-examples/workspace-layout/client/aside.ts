@@ -15,10 +15,7 @@ export function addAsideCommand(client: PluginClientContext) {
         parent: agent.id,
         prompt: args,
       });
-      workspaceLayout.open(
-        { panelId: "paseo/agent", params: { agentId: aside.id } },
-        { placement: { type: "explorer" } },
-      );
+      workspaceLayout.open({ panelId: "paseo/agent", params: { agentId: aside.id } });
     },
   });
 }
