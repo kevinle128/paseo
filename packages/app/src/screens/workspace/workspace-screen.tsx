@@ -193,7 +193,7 @@ import {
   createWorkspaceAgentVisibilitySelector,
   workspaceAgentVisibilityEqual,
 } from "@/workspace-tabs/agent-visibility";
-import { isKeyboardFocusInSidePanel } from "@/screens/workspace/side-panel-focus";
+import { isSidePanelCurrent } from "@/screens/workspace/side-panel-focus";
 import { deriveWorkspacePaneState } from "@/screens/workspace/workspace-pane-state";
 import {
   buildWorkspacePaneContentModel,
@@ -1468,8 +1468,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
   );
   // Tab commands act on the Side panel's active tab while keyboard focus is inside it.
   const resolveCurrentTabState = useCallback(
-    () =>
-      sidePanelTabState && isKeyboardFocusInSidePanel() ? sidePanelTabState : focusedPaneTabState,
+    () => (sidePanelTabState && isSidePanelCurrent() ? sidePanelTabState : focusedPaneTabState),
     [focusedPaneTabState, sidePanelTabState],
   );
   const viewedTimelineSync = useSessionStore(
