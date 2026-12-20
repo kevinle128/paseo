@@ -126,6 +126,9 @@ export async function expectIndependentExplorerPanelTabs(
   await expect(tabs.getByRole("button", { name: "Other review", exact: true })).toBeVisible();
   await expect(tabs.getByRole("button", { name: "Review summary", exact: true })).toBeVisible();
   const files = tabs.getByRole("button", { name: "Browse workspace files", exact: true });
+  // The Side panel starts empty, so open Files before closing it.
+  await expect(files).toHaveCount(0);
+  await launchExplorerView(page, /^Files/);
   await expect(files).toHaveCount(1);
   await files.click({ button: "right", position: { x: 12, y: 13 } });
   await page.getByRole("menuitem", { name: "Close", exact: true }).click();
