@@ -193,7 +193,7 @@ import {
   createWorkspaceAgentVisibilitySelector,
   workspaceAgentVisibilityEqual,
 } from "@/workspace-tabs/agent-visibility";
-import { isSidePanelCurrent } from "@/screens/workspace/side-panel-focus";
+import { forgetSidePanelFocus, isSidePanelCurrent } from "@/screens/workspace/side-panel-focus";
 import { deriveWorkspacePaneState } from "@/screens/workspace/workspace-pane-state";
 import {
   buildWorkspacePaneContentModel,
@@ -1394,11 +1394,12 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
     tabs: uiTabs,
     enabled: hasHydratedWorkspaceLayoutStore,
   });
+  // The visibility ExplorerFrame renders with: open, and not hidden by desktop focus mode.
+  const isSidePanelVisible = isExplorerSidebarShowing && !desktopFocusModeEnabled;
   useSyncWorkspaceActiveBrowser({
     workspaceLayout,
     explorerSidebarPaneId,
-    // The same visibility ExplorerFrame renders with.
-    sidePanelVisible: isExplorerSidebarShowing && !desktopFocusModeEnabled,
+    sidePanelVisible: isSidePanelVisible,
     serverId: normalizedServerId,
     workspaceId: normalizedWorkspaceId,
   });
@@ -1455,17 +1456,25 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       }),
     [uiTabs, workspaceLayout, unfocusedPaneId],
   );
+  // A hidden Side panel has no current tab: commands and heartbeats must not reach into it.
   const sidePanelTabState = useMemo(
     () =>
-      explorerSidebarPaneId
+      explorerSidebarPaneId && isSidePanelVisible
         ? deriveWorkspacePaneState({
             layout: workspaceLayout,
             tabs: uiTabs,
             paneId: explorerSidebarPaneId,
           })
         : null,
-    [explorerSidebarPaneId, uiTabs, workspaceLayout],
+    [explorerSidebarPaneId, isSidePanelVisible, uiTabs, workspaceLayout],
   );
+  // Focus that was last in the Side panel must not outlive the panel or the workspace.
+  useEffect(() => {
+    if (workspaceOwnsInput && !isSidePanelVisible) forgetSidePanelFocus();
+  }, [isSidePanelVisible, workspaceOwnsInput]);
+  useEffect(() => {
+    if (workspaceOwnsInput) forgetSidePanelFocus();
+  }, [persistenceKey, workspaceOwnsInput]);
   // Tab commands act on the Side panel's active tab while keyboard focus is inside it.
   const resolveCurrentTabState = useCallback(
     () => (sidePanelTabState && isSidePanelCurrent() ? sidePanelTabState : focusedPaneTabState),
@@ -1512,11 +1521,9 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
     if (mainTarget?.kind === "terminal") {
       return mainTarget.terminalId;
     }
-    const sideTarget = isExplorerSidebarShowing
-      ? sidePanelTabState?.activeTab?.descriptor.target
-      : null;
+    const sideTarget = sidePanelTabState?.activeTab?.descriptor.target;
     return sideTarget?.kind === "terminal" ? sideTarget.terminalId : null;
-  }, [focusedPaneTabState.activeTab, isExplorerSidebarShowing, sidePanelTabState]);
+  }, [focusedPaneTabState.activeTab, sidePanelTabState]);
 
   const {
     displayedRouteState: displayedWorkspaceRouteState,
@@ -2222,7 +2229,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
 
   const handleWorkspaceCurrentTabMetadataAction = useCallback(
     (invocation: ActionInvocation): void | ActionDeclined => {
-      const descriptor = activeTab?.descriptor;
+      const descriptor = resolveCurrentTabState().activeTab?.descriptor;
       switch (invocation.actionId) {
         case "paseo/workspace.tab.rename-current":
           if (descriptor) handleRenameTab(descriptor);
@@ -2248,12 +2255,12 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       }
     },
     [
-      activeTab,
       handleCopyAgentId,
       handleCopyResumeCommand,
       handleCopyTerminalId,
       handleReloadAgent,
       handleRenameTab,
+      resolveCurrentTabState,
     ],
   );
 
@@ -2273,23 +2280,30 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
 
   const handleWorkspaceCurrentTabCloseAction = useCallback(
     (invocation: ActionInvocation): void | ActionDeclined => {
-      const currentTabId = resolveCurrentTabState().activeTabId;
+      const current = resolveCurrentTabState();
+      const currentTabId = current.activeTabId;
       if (!currentTabId) return;
+      const paneTabs = current.tabs.map((tab) => tab.descriptor);
       if (invocation.actionId === "paseo/workspace.tab.close-left") {
-        void handleCloseTabsToLeft(currentTabId);
+        void handleCloseTabsToLeftInPane(currentTabId, paneTabs);
         return;
       }
       if (invocation.actionId === "paseo/workspace.tab.close-right") {
-        void handleCloseTabsToRight(currentTabId);
+        void handleCloseTabsToRightInPane(currentTabId, paneTabs);
         return;
       }
       if (invocation.actionId === "paseo/workspace.tab.close-others") {
-        void handleCloseOtherTabs(currentTabId);
+        void handleCloseOtherTabsInPane(currentTabId, paneTabs);
         return;
       }
       return DECLINED;
     },
-    [handleCloseOtherTabs, handleCloseTabsToLeft, handleCloseTabsToRight, resolveCurrentTabState],
+    [
+      handleCloseOtherTabsInPane,
+      handleCloseTabsToLeftInPane,
+      handleCloseTabsToRightInPane,
+      resolveCurrentTabState,
+    ],
   );
 
   const handleWorkspaceTabAction = useCallback(
@@ -3404,7 +3418,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
         presentation={isMobile ? "overlay" : "dock"}
         isWorkspaceActive={isWorkspacePresented}
         persistenceKey={persistenceKey}
-        isOpen={isExplorerSidebarShowing && !desktopFocusModeEnabled}
+        isOpen={isSidePanelVisible}
         minWidth={explorerMinWidth}
       >
         {dock}
@@ -3420,7 +3434,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
     isWorkspacePresented,
     isPaneRouteFocused,
     effectivePaneFocusSuspended,
-    isExplorerSidebarShowing,
+    isSidePanelVisible,
     closingTabIds,
     hoveredCloseTabKey,
     selectTabInPane,
@@ -3440,7 +3454,6 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
     explorerControls.dockAction,
     explorerControls.headerAction,
     explorerControls.inDesktopTitlebar,
-    desktopFocusModeEnabled,
     explorerMinWidth,
   ]);
 

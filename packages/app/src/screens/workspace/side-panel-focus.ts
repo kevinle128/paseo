@@ -29,6 +29,13 @@ if (isWeb && typeof document !== "undefined") {
   );
 }
 
+/** Drops the memory of focus in the Side panel, once the panel is hidden or the workspace changes. */
+export function forgetSidePanelFocus(): void {
+  if (lastPanel === "main") return;
+  lastPanel = "main";
+  for (const listener of listeners) listener();
+}
+
 /**
  * True when "the current tab" is the Side panel's active tab: keyboard focus is inside the Side
  * panel, or focus sits outside both panels (the Command Center, a dialog) and the Side panel held
