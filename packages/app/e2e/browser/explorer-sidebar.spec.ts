@@ -263,7 +263,8 @@ test("tablet prototype keeps Side panel tabs when resizing down to a phone", asy
 });
 
 async function revealPhoneExplorer(page: Parameters<typeof ensureExplorerSidebar>[0]) {
-  await page.getByRole("button", { name: "Open Side panel", exact: true }).click();
+  // A closed Side panel that has tabs asks which one to open; the helper picks the first.
+  await ensureExplorerSidebar(page);
   await expect(explorerSidebar(page)).toBeVisible();
   await expect(
     explorerSidebar(page).getByRole("button", { name: "Close Side panel", exact: true }),
