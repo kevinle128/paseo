@@ -481,14 +481,14 @@ async function verifyBrowserHostRouting({ page, client, targetUrl, workspaceKey 
       browserHostId: firstHost.browserHostId,
     });
     expect(browserHost).toEqual(firstHost);
-    // Only the tab's test ID carries the exact ID returned by the agent tool. The browser tab lives
-    // in the Side panel, which may be closed.
-    await openSidePanel(page);
-    await expect(page.getByTestId(`workspace-tab-browser_${browserId}`)).toBeVisible();
-    await expect(secondWindow.getByTestId(`workspace-tab-browser_${browserId}`)).toHaveCount(0);
     expect((await callBrowserTool(client, "browser_list_tabs")).tabs).toMatchObject([
       { browserId, browserHost: firstHost, isActive: false },
     ]);
+    // Only the tab's test ID carries the exact ID returned by the agent tool. The browser tab lives
+    // in the Side panel, which may be closed, and revealing it presents the browser.
+    await openSidePanel(page);
+    await expect(page.getByTestId(`workspace-tab-browser_${browserId}`)).toBeVisible();
+    await expect(secondWindow.getByTestId(`workspace-tab-browser_${browserId}`)).toHaveCount(0);
     await callBrowserTool(client, "browser_wait", { browserId, text: "Bridge target" });
     await callBrowserTool(client, "browser_close_tab", { browserId });
   } finally {
