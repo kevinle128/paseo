@@ -29,7 +29,6 @@ import { runSettingsMemoryRegression } from "./settings-memory.electron.mjs";
 
 import { seedPluginLinks, runPluginLinksRegression } from "./plugin-links.electron.mjs";
 import { runWorkspaceSwitcherDesktopRegression } from "./workspace-switcher.electron.mjs";
-import { openSidePanel } from "./side-panel.electron.mjs";
 import {
   runVideoPreviewRegression,
   seedVideoPreviewFixtures,
@@ -453,7 +452,7 @@ async function expectBrowserHostNameInCommandCenter(page, name) {
   await expect(page.getByText("Copied", { exact: true })).toBeVisible();
 }
 
-async function verifyBrowserHostRouting({ page, client, targetUrl, workspaceKey }) {
+async function verifyBrowserHostRouting({ page, client, targetUrl, workspaceKey, agentId }) {
   await openBrowserWorkspace(page, workspaceKey);
   await expect.poll(async () => (await listBrowserHosts(client)).length).toBe(1);
   const [firstHost] = await listBrowserHosts(client);
@@ -476,18 +475,33 @@ async function verifyBrowserHostRouting({ page, client, targetUrl, workspaceKey 
     });
     expect((await callBrowserTool(client, "browser_list_tabs")).tabs).toEqual([]);
 
+    const composer = page
+      .getByRole("textbox", { name: "Message agent..." })
+      .filter({ visible: true })
+      .first();
+    await composer.click();
     const { browserId, browserHost } = await callBrowserTool(client, "browser_new_tab", {
       url: targetUrl,
       browserHostId: firstHost.browserHostId,
     });
     expect(browserHost).toEqual(firstHost);
+    // An agent's browser opens in the Side panel and becomes its active tab, but the Main panel's
+    // agent tab and the keyboard focus in the composer stay where they were.
     expect((await callBrowserTool(client, "browser_list_tabs")).tabs).toMatchObject([
-      { browserId, browserHost: firstHost, isActive: false },
+      { browserId, browserHost: firstHost, isActive: true },
     ]);
-    // Only the tab's test ID carries the exact ID returned by the agent tool. The browser tab lives
-    // in the Side panel, which may be closed, and revealing it presents the browser.
-    await openSidePanel(page);
-    await expect(page.getByTestId(`workspace-tab-browser_${browserId}`)).toBeVisible();
+    // Only the tab's test ID carries the exact ID returned by the agent tool.
+    const deck = page.getByTestId(`workspace-deck-entry-${workspaceKey}`);
+    const browserTab = deck
+      .getByTestId("workspace-explorer-sidebar")
+      .getByTestId(`workspace-tab-browser_${browserId}`);
+    await expect(browserTab).toBeVisible();
+    await expect(browserTab).toHaveAttribute("aria-selected", "true");
+    await expect(deck.getByTestId(`workspace-tab-agent_${agentId}`)).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(await composer.evaluate((element) => element === document.activeElement)).toBe(true);
     await expect(secondWindow.getByTestId(`workspace-tab-browser_${browserId}`)).toHaveCount(0);
     await callBrowserTool(client, "browser_wait", { browserId, text: "Bridge target" });
     await callBrowserTool(client, "browser_close_tab", { browserId });
@@ -1828,6 +1842,7 @@ async function main() {
         client: routingClient,
         targetUrl: target.url,
         workspaceKey: `${status.serverId}:${typingAgent.workspaceId}`,
+        agentId: typingAgent.agentId,
       });
     } finally {
       await routingClient.close();
