@@ -1175,7 +1175,12 @@ async function runRegression({
   await selectDeviceSize(page, "Responsive");
   const responsiveViewport = await readViewport(client, browserId);
 
-  await originalDeck.getByTestId(`workspace-tab-agent_${callerAgentId}`).click();
+  // The agent lives in the Main panel and stays on screen beside the Side panel, so a browser
+  // becomes inactive when another Side panel tab takes its place.
+  await originalDeck
+    .getByTestId("workspace-explorer-sidebar")
+    .getByTestId("workspace-new-tab-button")
+    .click();
   await page.waitForFunction(
     ({ id, webContentsId }) => {
       const webview = document.querySelector(`[data-paseo-browser-id="${id}"]`);
@@ -1456,46 +1461,8 @@ async function runRegression({
   await page.screenshot({ path: path.join(artifactDir, "local-page-screenshot-selector.png") });
   await originalDeck.getByRole("button", { name: "Cancel element selector" }).click();
 
-  // This journey selects tabs from both pane rails. Keep both columns above the compact-header
-  // breakpoint; narrow panes deliberately replace their rail with a tab dropdown.
-  await resizeDesktopWindow(inspectorPort, { width: 1920, height: 1080 });
-  await page.waitForFunction(() => innerWidth >= 1920, null, { timeout: timeoutMs });
-  await originalDeck.getByTestId(`workspace-tab-agent_${callerAgentId}`).click();
-  await page.getByTestId("sidebar-search").click();
-  await page.getByTestId("command-center-input").fill("Split pane right");
-  await page.getByText("Split pane right", { exact: true }).click();
-  assert(
-    (await originalDeck.getByTestId("workspace-tabs-row").filter({ visible: true }).count()) === 2,
-    "Split pane command did not produce two visible panes",
-  );
-  await originalDeck.getByTestId(`workspace-tab-browser_${browserId}`).last().click();
-  await originalDeck
-    .getByTestId(`browser-webview-clip-${browserId}`)
-    .waitFor({ state: "visible", timeout: timeoutMs });
-
-  const splitAnnotateButton = originalDeck.getByRole("button", { name: "Annotate element" });
-  await splitAnnotateButton.click();
-  assert(
-    await waitForGuestSelector(client, browserId),
-    "Element selector did not start in the split browser pane",
-  );
-  assert(
-    await selectElementAndReadAnnotationPaint({
-      page,
-      client,
-      browserId,
-      artifactDir,
-    }),
-    "Element annotation comment box did not paint or receive input above the browser surface",
-  );
-
-  // Close the launcher's only tab to undo this regression's right split.
-  const paneRails = originalDeck.getByTestId("workspace-tabs-row").filter({ visible: true });
-  await paneRails
-    .last()
-    .getByTestId(/^workspace-tab-tab_/)
-    .click({ button: "middle", timeout: timeoutMs });
-  await expect(paneRails).toHaveCount(1);
+  // The Side panel never splits and holds every browser, so there is no browser in a split pane to
+  // annotate. The element selector above already runs in the Side panel's browser.
 
   if (failures.length > 0) {
     throw new Error(`Browser viewport regressions:\n- ${failures.join("\n- ")}`);
