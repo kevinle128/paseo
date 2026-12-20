@@ -240,6 +240,8 @@ export const ko: TranslationResources = {
     clientCommands: {
       archiveAgent: "현재 에이전트 보관",
       freshDraft: "이 에이전트를 보관하고 새 초안을 시작합니다",
+      sideChat: "읽기 전용 사이드 채팅에서 이 에이전트에 대해 질문",
+      sideChatUnavailableHere: "여기서는 사이드 채팅을 사용할 수 없습니다.",
     },
     github: {
       searching: "검색 중...",
@@ -853,7 +855,13 @@ export const ko: TranslationResources = {
         searchPlaceholder: "파일 검색 또는 URL 입력",
         searchFilesPlaceholder: "파일 검색",
         sideChat: "사이드 채팅",
-        comingSoon: "곧 제공 예정",
+        sideChatNoAgent: "사이드 채팅을 시작하려면 메인 패널에서 에이전트를 선택하세요.",
+        sideChatUnsupportedProvider: "이 제공자는 아직 읽기 전용 사이드 채팅을 지원하지 않습니다.",
+        sideChatUpdateHost: "사이드 채팅을 사용하려면 호스트를 업데이트하세요.",
+      },
+      sideChatTab: {
+        title: "사이드 · {{parent}} · {{time}}",
+        titleWithoutParent: "사이드 · {{time}}",
       },
       toasts: {
         copyFailed: "복사 실패",

@@ -387,6 +387,11 @@ interface CodexModePreset {
   approvalsReviewer: "user" | "auto_review";
 }
 
+/** The read-only preset is part of a side chat, whatever mode the config carries. */
+function withSideChatMode(config: AgentSessionConfig): AgentSessionConfig {
+  return config.sideChat ? { ...config, modeId: "read-only" } : config;
+}
+
 const MODE_PRESETS: Record<string, CodexModePreset> = {
   "read-only": {
     approvalPolicy: "on-request",
@@ -4055,13 +4060,16 @@ export class CodexAppServerAgentSession implements AgentSession {
       provider: CODEX_PROVIDER,
       agentId: this.agentId,
     });
+    config = withSideChatMode(config);
     if (config.modeId !== undefined) {
       validateCodexMode(config.modeId);
     }
     this.hasWorkflowModeOverride = config.modeId !== undefined;
     this.currentMode = config.modeId ?? DEFAULT_CODEX_MODE_ID;
-    this.providerOptions =
-      validateProviderOptions("codex", CodexProviderOptionsSchema, config.providerOptions) ?? {};
+    this.providerOptions = this.lockSideChatOptions(
+      validateProviderOptions("codex", CodexProviderOptionsSchema, config.providerOptions) ?? {},
+      config,
+    );
     this.config = config;
     this.instructionSnapshot = new CodexInstructionSnapshot(
       composeAgentSystemPrompt(config),
@@ -5361,6 +5369,9 @@ export class CodexAppServerAgentSession implements AgentSession {
   }
 
   async setMode(modeId: string): Promise<void | AgentProviderNotice> {
+    if (this.config.sideChat) {
+      throw new Error("A side chat stays read-only; its mode is fixed");
+    }
     validateCodexMode(modeId);
     this.currentMode = modeId;
     this.hasWorkflowModeOverride = true;
@@ -5432,7 +5443,10 @@ export class CodexAppServerAgentSession implements AgentSession {
       // The session keeps the catalog's id for the tier, so a later model switch sees what runs.
       accepted = requested && (this.resolveServiceTier(requested) ?? requested);
     }
-    this.providerOptions = { ...valid, ...(accepted ? { service_tier: accepted } : {}) };
+    this.providerOptions = this.lockSideChatOptions(
+      { ...valid, ...(accepted ? { service_tier: accepted } : {}) },
+      this.config,
+    );
     this.requestedServiceTier = accepted || null;
     if ("plan_mode" in options) this.setPlanMode(options.plan_mode === true);
     this.cachedRuntimeInfo = null;
@@ -6341,6 +6355,7 @@ export class CodexAppServerAgentSession implements AgentSession {
     const responseApprovalsReviewer =
       typeof response?.approvalsReviewer === "string" ? response.approvalsReviewer : undefined;
     if (
+      !this.config.sideChat &&
       shouldPromoteThreadResponseToAutoReview({
         approvalsReviewer: responseApprovalsReviewer,
         approvalPolicy: approvalPolicy ?? String(this.providerOptions.approval_policy ?? ""),
@@ -8237,7 +8252,26 @@ export class CodexAppServerAgentSession implements AgentSession {
     );
   }
 
+  /**
+   * The read-only preset decides the sandbox and approvals; options may not widen them. Native
+   * sub-agents stay off too, because a side chat cannot start other agents.
+   */
+  private lockSideChatOptions(
+    options: CodexProviderOptions,
+    config: AgentSessionConfig,
+  ): CodexProviderOptions {
+    if (!config.sideChat) return options;
+    const {
+      sandbox_mode: _sandboxMode,
+      approval_policy: _approvalPolicy,
+      sandbox_workspace_write: _workspaceWrite,
+      ...locked
+    } = options;
+    return { ...locked, features: { ...locked.features, multi_agent_v2: false } };
+  }
+
   private handleCommandApprovalRequest(params: unknown): Promise<unknown> {
+    if (this.config.sideChat) return Promise.resolve({ decision: "decline" });
     const parsed = z
       .object({
         itemId: z.string(),
@@ -8291,6 +8325,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   }
 
   private async handleFileChangeApprovalRequest(params: unknown): Promise<unknown> {
+    if (this.config.sideChat) return { decision: "decline" };
     await this.pendingNotifications;
     const parsed = z
       .object({

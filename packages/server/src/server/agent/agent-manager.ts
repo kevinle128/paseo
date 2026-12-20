@@ -1,3 +1,9 @@
+import { supportsSideChat } from "@getpaseo/protocol/provider-manifest";
+import {
+  isSideChatPermissionAllowed,
+  SIDE_CHAT_DENY_MESSAGE,
+  type SideChatPolicy,
+} from "./side-chat-policy.js";
 import type {
   AttachedAgentTool,
   PluginSessionsRuntime,
@@ -212,6 +218,21 @@ function untrimmedPromptText(prompt: AgentPromptInput): string {
     .join("\n");
 }
 
+/** The side chat's held context goes in front of its first prompt. */
+function attachSideChatContext(
+  sideChat: SideChatPolicy | undefined,
+  prompt: AgentPromptInput,
+): AgentPromptInput {
+  if (!sideChat?.context) return prompt;
+  return prependHandoffAttachment(prompt, {
+    type: "text",
+    mimeType: "text/plain",
+    contextKind: "chat_history",
+    title: "Chat history",
+    text: sideChat.context,
+  });
+}
+
 function submittedPromptText(prompt: AgentPromptInput): string {
   return typeof prompt === "string" ? prompt : untrimmedPromptText(prompt).trim();
 }
@@ -229,6 +250,7 @@ function toSerializableAgentConfig(config: AgentSessionConfig): SerializableAgen
       : {}),
     ...(config.systemPrompt ? { systemPrompt: config.systemPrompt } : {}),
     ...(config.mcpServers ? { mcpServers: config.mcpServers } : {}),
+    ...(config.sideChat ? { sideChat: config.sideChat } : {}),
   };
 }
 
@@ -1140,6 +1162,7 @@ function toResumeConfigFromStored(storedRecord: StoredAgentRecord): AgentSession
     toolPolicy: storedRecord.config?.toolPolicy ?? undefined,
     systemPrompt: storedRecord.config?.systemPrompt ?? undefined,
     mcpServers: storedRecord.config?.mcpServers ?? undefined,
+    sideChat: storedRecord.config?.sideChat ?? undefined,
   };
 }
 
@@ -2219,7 +2242,12 @@ export class AgentManager {
           convert: (values) => this.convertLegacyOptions(request.config.provider, values),
         }),
         internal: config.internal,
+        // A plugin hook cannot lift the side chat policy, nor move the agent to a provider that lacks it.
+        sideChat: config.sideChat,
       };
+      if (config.sideChat && !supportsSideChat(config.provider)) {
+        throw new Error("A plugin moved a side chat to a provider that cannot keep it read-only");
+      }
       options = { ...options, env: request.env, metadata: request.metadata ?? options.metadata };
     }
     if (history === "keep") this.discardRuntimeState(resolvedAgentId);
@@ -2895,6 +2923,12 @@ export class AgentManager {
     });
   }
 
+  private assertNotSideChat(agentId: string, storedRecord: StoredAgentRecord | null): void {
+    if (this.agents.get(agentId)?.config.sideChat ?? storedRecord?.config?.sideChat) {
+      throw new Error("A side chat cannot switch provider");
+    }
+  }
+
   private async switchAgentProviderUnlocked(
     agentId: string,
     input: SwitchAgentProviderInput,
@@ -2905,6 +2939,7 @@ export class AgentManager {
 
     const scope: TimelineScope = { agentId };
     const storedRecord = this.registry ? await this.registry.get(agentId) : null;
+    this.assertNotSideChat(agentId, storedRecord);
     if (input.interruptRunning) await this.interruptRunForSwitch(agentId, input.toProvider);
     const existingLive = await this.ensureSourceAgentReadyForSwitch(agentId, scope, storedRecord);
     const source = await this.extractSwitchSourceContext(agentId, existingLive, storedRecord);
@@ -3869,6 +3904,8 @@ export class AgentManager {
       this.withLiveInteractiveSessionUnlocked(
         agentId,
         async (agent) => {
+          if (agent.config.sideChat)
+            throw new Error("A side chat stays read-only; its mode is fixed");
           const notice = (await agent.session.setMode(modeId)) ?? null;
           await this.drainSessionEvents(agentId);
           const currentMode = (await agent.session.getCurrentMode()) ?? modeId;
@@ -4816,6 +4853,7 @@ export class AgentManager {
       // A rewind still open from an earlier failure must settle before the conversation moves on.
       await this.settleOpenRewind(agent, { judge: false });
       effectivePrompt = await this.maybeAttachEmptySegmentHandoff(agent, prompt);
+      effectivePrompt = attachSideChatContext(agent.config.sideChat, effectivePrompt);
       this.trackPendingSubmittedPrompt(options, effectivePrompt);
       // Taken before the provider starts, so its first write is already inside the window.
       const startSnapshot = await this.snapshotForTurnStart(agent);
@@ -4828,6 +4866,11 @@ export class AgentManager {
         throw new Error(`Agent ${agentId} run was canceled before its turn started`);
       }
       this.openTurnSnapshot(agent, Promise.resolve(startSnapshot));
+      if (agent.config.sideChat?.context) {
+        // The context went out with this turn; later turns carry only the user's text.
+        agent.config.sideChat = { parentAgentId: agent.config.sideChat.parentAgentId };
+        this.emitState(agent);
+      }
       return { turnId: result.turnId, effectivePrompt };
     } catch (error) {
       this.clearPendingSubmittedPrompt(options);
@@ -7644,6 +7687,35 @@ export class AgentManager {
     flags: StreamEventFlags;
   }): Promise<void> {
     const { agent, event, options, flags } = params;
+    // Defense in depth: the provider gates already refuse these, so this only sees what slipped past.
+    if (
+      !options?.fromHistory &&
+      agent.config.sideChat &&
+      !isSideChatPermissionAllowed(event.request)
+    ) {
+      // Fail closed: the request never reaches a person, even when the denial cannot be delivered.
+      flags.shouldDispatchEvent = false;
+      flags.shouldNotifyWaiters = false;
+      try {
+        await this.respondToPermission(agent.id, event.request.id, {
+          behavior: "deny",
+          message: SIDE_CHAT_DENY_MESSAGE,
+        });
+      } catch (error) {
+        this.logger.warn(
+          { err: error, agentId: agent.id, requestId: event.request.id },
+          "Failed to auto-deny permission request from a side chat; stopping its turn",
+        );
+        // The provider still waits for an answer, so the turn would hang without this.
+        void this.cancelAgentRun(agent.id).catch((cancelError: unknown) => {
+          this.logger.warn(
+            { err: cancelError, agentId: agent.id },
+            "Failed to stop a side chat turn after a failed auto-deny",
+          );
+        });
+      }
+      return;
+    }
     if (
       !options?.fromHistory &&
       (await isUnattendedHubExecutionAgent(agent, (agentId) =>
@@ -8403,10 +8475,12 @@ export class AgentManager {
       resolveDefaultModel: options.resolveDefaultModel,
     });
     const voiceActive = this.hasActiveVoiceTools(agentId);
-    const paseoToolPolicy = this.paseoToolsEnabled
+    // Paseo's own tools start and steer agents, so a side chat gets none of them.
+    const paseoToolsOn = this.paseoToolsEnabled && !storedConfig.sideChat;
+    const paseoToolPolicy = paseoToolsOn
       ? this.resolvePaseoToolPolicy(storedConfig.provider)
       : { enabled: false };
-    const generalEnabled = this.paseoToolsEnabled && isPaseoToolPolicyEnabled(paseoToolPolicy);
+    const generalEnabled = paseoToolsOn && isPaseoToolPolicyEnabled(paseoToolPolicy);
     const launchConfig = this.applyDaemonAppendSystemPrompt(
       withRuntimePaseoMcpServer({
         config: storedConfig,

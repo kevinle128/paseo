@@ -1,3 +1,4 @@
+import { useStartSideChat, type SideChatParent } from "@/workspace-tabs/side-chat";
 import {
   AdaptiveWorkspaceChrome,
   type WorkspaceCompactHeaderTabs,
@@ -2958,12 +2959,38 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
     [createTerminalMutation.isPending, pendingTerminalCreateInput],
   );
   const showCreateBrowserTab = getIsElectron();
+  const focusedPaneAgentProvider = useSessionStore((state) => {
+    if (!focusedPaneAgentId) return null;
+    const session = state.sessions[normalizedServerId];
+    // A fetched agent outside the directory lives only in agentDetails, as in AgentPanel.
+    const agent =
+      session?.agents.get(focusedPaneAgentId) ?? session?.agentDetails.get(focusedPaneAgentId);
+    return agent?.provider ?? null;
+  });
+  const sideChatParent = useMemo<SideChatParent | null>(
+    () =>
+      focusedPaneAgentId && focusedPaneAgentProvider
+        ? {
+            agentId: focusedPaneAgentId,
+            provider: focusedPaneAgentProvider,
+            workspaceId: normalizedWorkspaceId,
+          }
+        : null,
+    [focusedPaneAgentId, focusedPaneAgentProvider, normalizedWorkspaceId],
+  );
+  const startSideChat = useStartSideChat(normalizedServerId);
+  const openSideChat = useCallback(
+    () => startSideChat({ parent: sideChatParent }),
+    [sideChatParent, startSideChat],
+  );
   const newTabLauncher = useMemo<NewTabLauncher>(
     () => ({
       showChanges: isGitCheckout,
       showPullRequest: hasPullRequest,
       showBrowser: showCreateBrowserTab,
       terminalDisabled: createTerminalDisabled,
+      sideChatParent,
+      openSideChat,
       launch: launchWorkspaceTab,
     }),
     [
@@ -2971,7 +2998,9 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       hasPullRequest,
       isGitCheckout,
       launchWorkspaceTab,
+      openSideChat,
       showCreateBrowserTab,
+      sideChatParent,
     ],
   );
   const focusedPaneIdOrUndefined = useMemo(() => focusedPaneId ?? undefined, [focusedPaneId]);

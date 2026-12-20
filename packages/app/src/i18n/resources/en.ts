@@ -238,6 +238,8 @@ export const en = {
     clientCommands: {
       archiveAgent: "Archive the current agent",
       freshDraft: "Archive this agent and start a fresh draft",
+      sideChat: "Ask about this agent in a read-only side chat",
+      sideChatUnavailableHere: "Side chat is not available here.",
     },
     github: {
       searching: "Searching...",
@@ -850,7 +852,13 @@ export const en = {
         searchPlaceholder: "Search files or enter a URL",
         searchFilesPlaceholder: "Search files",
         sideChat: "Side chat",
-        comingSoon: "Coming soon",
+        sideChatNoAgent: "Select an agent in the main panel to start a side chat.",
+        sideChatUnsupportedProvider: "This provider does not support a read-only side chat yet.",
+        sideChatUpdateHost: "Update the host to use side chats.",
+      },
+      sideChatTab: {
+        title: "Side · {{parent}} · {{time}}",
+        titleWithoutParent: "Side · {{time}}",
       },
       toasts: {
         copyFailed: "Copy failed",

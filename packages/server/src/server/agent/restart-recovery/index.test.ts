@@ -107,6 +107,49 @@ test("opt-out consumes pending recovery and excludes archived, private, owned an
   }
 });
 
+test("a side chat that was mid-turn stays idle after a restart", async () => {
+  const root = await mkdtemp(join(tmpdir(), "restart-recovery-"));
+  try {
+    const storage = new AgentStorage(root, createTestLogger());
+    for (const [id, config] of [
+      ["side", { sideChat: { parentAgentId: "parent" } }],
+      ["normal", {}],
+    ] as const) {
+      await storage.upsert(
+        parseStoredAgentRecord({
+          id,
+          config,
+          lastStatus: "running",
+          provider: "codex",
+          cwd: root,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        }),
+      );
+    }
+    const dispatched: string[] = [];
+    const recovery = createRestartRecovery({
+      storage,
+      settings: () => ({ enabled: true, prompt: "Resume working." }),
+      eligible: async () => true,
+      dispatch: async (id) => {
+        dispatched.push(id);
+      },
+      report: () => {},
+    });
+
+    await recovery.captureRunningAgents();
+    await recovery.prepareStartup();
+    recovery.resumePending();
+    await recovery.waitForResume("normal", new AbortController().signal);
+
+    expect(dispatched).toEqual(["normal"]);
+    expect((await storage.get("side"))?.resumeOnStartup).toBe(false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 const bashAvailable =
   process.platform !== "win32" &&
   spawnSync("bash", ["-c", "true"], { stdio: "ignore" }).status === 0;

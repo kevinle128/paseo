@@ -321,6 +321,13 @@ export function getAgentProviderDefinition(
   return definition;
 }
 
+// Providers where a side chat's read-only rule is enforced by code (Codex sandbox, Claude tool gate).
+const SIDE_CHAT_PROVIDER_IDS: ReadonlySet<string> = new Set(["claude", "codex"]);
+
+export function supportsSideChat(provider: string): boolean {
+  return SIDE_CHAT_PROVIDER_IDS.has(provider);
+}
+
 export const BUILTIN_PROVIDER_IDS = AGENT_PROVIDER_DEFINITIONS.map((d) => d.id);
 export const AGENT_PROVIDER_IDS = BUILTIN_PROVIDER_IDS;
 

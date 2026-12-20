@@ -12,7 +12,9 @@ import { PaneFocusProvider, PaneProvider } from "@/panels/pane-context";
 import { ensurePanelsRegistered } from "@/panels/register-panels";
 import { pluginExecutionApprovals } from "@/plugins/execution-approval";
 import { pluginRegistry } from "@/plugins/registry";
+import { useSessionStore } from "@/stores/session-store";
 import { NewTabLauncherProvider } from "@/workspace-tabs/launcher";
+import type { SideChatParent } from "@/workspace-tabs/side-chat";
 import { newTabPanelRegistration } from "./new-tab-panel";
 
 vi.mock("expo-router", () => ({
@@ -61,6 +63,7 @@ const PANE_VALUE = {
 const MAIN_PANE_VALUE = { ...PANE_VALUE, host: "main" as const };
 
 const launch = vi.fn();
+const openSideChat = vi.fn(async () => undefined);
 const toast = { show: vi.fn(), copied: vi.fn(), error: vi.fn() } as unknown as ToastApi;
 
 const LAUNCHER_VALUE = {
@@ -68,7 +71,15 @@ const LAUNCHER_VALUE = {
   showPullRequest: false,
   showBrowser: true,
   terminalDisabled: false,
+  sideChatParent: null as SideChatParent | null,
+  openSideChat,
   launch,
+};
+
+const CODEX_PARENT: SideChatParent = {
+  agentId: "agent-1",
+  provider: "codex",
+  workspaceId: WORKSPACE_ID,
 };
 
 function PanelUnderTest({
@@ -131,7 +142,10 @@ describe("NewTabPanel launcher", () => {
 
   afterEach(() => {
     launch.mockClear();
+    openSideChat.mockClear();
     vi.mocked(toast.show).mockClear();
+    vi.mocked(toast.error).mockClear();
+    useSessionStore.setState({ sessions: {} });
     act(() => root.unmount());
     host.remove();
     pluginRegistry.removeHost(SERVER_ID);
@@ -212,13 +226,55 @@ describe("NewTabPanel launcher", () => {
     expect(searchPlaceholder()).toBe("Search files");
   });
 
-  it("answers Side chat with a Coming soon toast and opens nothing", () => {
+  function sideChatCard() {
+    return host.querySelector<HTMLElement>('[data-testid="workspace-new-tab-side-chat"]');
+  }
+
+  function hostSupportsSideChat(supported: boolean) {
+    useSessionStore.setState({
+      sessions: { [SERVER_ID]: { serverInfo: { features: { sideChat: supported } } } } as never,
+    });
+  }
+
+  it("disables Side chat with no selected agent and shows no toast on click", () => {
+    hostSupportsSideChat(true);
     renderPanel(PANE_VALUE);
 
-    const sideChat = host.querySelector<HTMLElement>('[data-testid="workspace-new-tab-side-chat"]');
-    act(() => sideChat?.click());
+    expect(sideChatCard()?.textContent).toContain("Select an agent in the main panel");
+    act(() => sideChatCard()?.click());
 
-    expect(toast.show).toHaveBeenCalledWith("Coming soon");
+    expect(openSideChat).not.toHaveBeenCalled();
+    expect(toast.show).not.toHaveBeenCalled();
+  });
+
+  it("disables Side chat for a provider that cannot enforce read-only", () => {
+    hostSupportsSideChat(true);
+    renderPanel(PANE_VALUE, {
+      ...LAUNCHER_VALUE,
+      sideChatParent: { ...CODEX_PARENT, provider: "opencode" },
+    });
+
+    expect(sideChatCard()?.textContent).toContain(
+      "This provider does not support a read-only side chat yet.",
+    );
+    act(() => sideChatCard()?.click());
+    expect(openSideChat).not.toHaveBeenCalled();
+  });
+
+  it("disables Side chat on a host that predates it", () => {
+    hostSupportsSideChat(false);
+    renderPanel(PANE_VALUE, { ...LAUNCHER_VALUE, sideChatParent: CODEX_PARENT });
+
+    expect(sideChatCard()?.textContent).toContain("Update the host");
+  });
+
+  it("opens a side chat for the selected Codex agent", () => {
+    hostSupportsSideChat(true);
+    renderPanel(PANE_VALUE, { ...LAUNCHER_VALUE, sideChatParent: CODEX_PARENT });
+
+    act(() => sideChatCard()?.click());
+
+    expect(openSideChat).toHaveBeenCalledTimes(1);
     expect(launch).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-import { useId, useMemo } from "react";
+import { useEffect, useId, useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { LocalComposerEditingScope } from "@/composer/editing-session";
@@ -21,6 +21,8 @@ export interface AgentEmbedProps {
   agentId: string;
   /** `null` shows the conversation without a composer. */
   composer: EmbeddedComposer | null;
+  /** The workspace the agent belongs to, when the caller knows it before the agent loads. */
+  workspaceId?: string;
   testID?: string;
 }
 
@@ -35,12 +37,22 @@ export interface AgentEmbedProps {
  * composer's key handlers, and only while its pane or screen is the one in front. Each embed edits
  * in its own composer session, even inside a workspace panel that has one of its own.
  */
-export function AgentEmbed({ serverId, agentId, composer, testID }: AgentEmbedProps) {
+export function AgentEmbed({
+  serverId,
+  agentId,
+  composer,
+  workspaceId: knownWorkspaceId,
+  testID,
+}: AgentEmbedProps) {
   const viewerId = `embed:${useId()}`;
   useViewedAgent({ sourceId: viewerId, serverId, agentId });
   const isSurfaceActive = useEmbedSurfaceActive();
   const { isFocused, claim } = useEmbedFocus(viewerId);
   const claimProps = useClaimFocusProps(claim);
+  const wantsFocus = composer?.autoFocus === true;
+  useEffect(() => {
+    if (wantsFocus) claim();
+  }, [claim, wantsFocus]);
   const isPaneFocused = composer !== null && isSurfaceActive && isFocused;
   const surface = useMemo<ConversationSurface>(
     () => ({ kind: "embed", id: viewerId, composer, isActive: isSurfaceActive }),
@@ -51,14 +63,13 @@ export function AgentEmbed({ serverId, agentId, composer, testID }: AgentEmbedPr
     [isPaneFocused, isSurfaceActive],
   );
   const target = useMemo(() => ({ kind: "agent" as const, agentId }), [agentId]);
-  const workspaceId = useSessionStore((state) => {
+  const loadedWorkspaceId = useSessionStore((state) => {
     const session = state.sessions[serverId];
     return (
-      session?.agents.get(agentId)?.workspaceId ??
-      session?.agentDetails.get(agentId)?.workspaceId ??
-      ""
+      session?.agents.get(agentId)?.workspaceId ?? session?.agentDetails.get(agentId)?.workspaceId
     );
   });
+  const workspaceId = knownWorkspaceId ?? loadedWorkspaceId ?? "";
 
   return (
     <View {...claimProps} style={styles.root} testID={testID}>

@@ -126,7 +126,13 @@ import { toWireDaemonConfig, type DaemonConfigStore } from "./daemon-config-stor
 import { releaseWorkspaceServicePortPlan } from "./workspace-service-port-registry.js";
 import { getErrorMessage, getErrorMessageOr } from "@getpaseo/protocol/error-utils";
 import { getAgentStatusPriority } from "@getpaseo/protocol/agent-state-bucket";
-import { getParentAgentIdFromLabels } from "@getpaseo/protocol/agent-labels";
+import {
+  getParentAgentIdFromLabels,
+  PARENT_AGENT_ID_LABEL,
+  SIDE_CHAT_PARENT_LABEL,
+} from "@getpaseo/protocol/agent-labels";
+import { supportsSideChat } from "@getpaseo/protocol/provider-manifest";
+import { buildSideChatContextText, type SideChatPolicy } from "./agent/side-chat-policy.js";
 import { applyRecordPatch } from "./record-patch.js";
 import type { WorkspaceGitRuntimeSnapshot, WorkspaceGitService } from "./workspace-git-service.js";
 import type { ProjectUpdate } from "./workspace-reconciliation-service.js";
@@ -3554,6 +3560,8 @@ export class Session {
         return this.handleAgentTimelineSubscription(msg, source);
       case "agent.fork_context.request":
         return this.handleAgentForkContextRequest(msg);
+      case "agent.side_chat.create.request":
+        return this.handleAgentSideChatCreateRequest(msg);
       default:
         return undefined;
     }
@@ -5317,6 +5325,7 @@ export class Session {
     agentId?: string,
     onAgentReady?: (agent: AgentSnapshotPayload) => Promise<void>,
     preResolvedPrompt?: ResolvedAgentPrompt,
+    sideChat?: SideChatPolicy,
   ): Promise<CreatedAgent> {
     const {
       config,
@@ -5400,7 +5409,7 @@ export class Session {
             await onAgentReady?.(await this.buildAgentPayload(agent));
           },
           agentId,
-          config: resolvedIntent.config,
+          config: sideChat ? { ...resolvedIntent.config, sideChat } : resolvedIntent.config,
           workspaceId: resolvedIntent.intent.workspaceId,
           background: resolvedIntent.background,
           initialPrompt,
@@ -8152,13 +8161,11 @@ export class Session {
     callerAgentId?: string,
   ): Promise<(CreateAgentCaller & { background?: boolean }) | null> {
     if (!callerAgentId) return null;
-    let caller: (CreateAgentCaller & { background?: boolean }) | null =
-      this.agentManager.getAgent(callerAgentId);
-    if (!caller) {
-      const stored = await this.agentStorage.get(callerAgentId);
-      if (stored && !stored.archivedAt) caller = stored;
-    }
+    const live = this.agentManager.getAgent(callerAgentId);
+    const stored = live ? null : await this.agentStorage.get(callerAgentId);
+    const caller = live ?? (stored && !stored.archivedAt ? stored : null);
     if (!caller) throw new Error(`Caller agent ${callerAgentId} not found`);
+    if (caller.config?.sideChat) throw new Error("A side chat cannot create agents");
     return {
       id: caller.id,
       cwd: caller.cwd,
@@ -9919,26 +9926,120 @@ export class Session {
     }
   }
 
+  private async buildAgentForkContext(
+    agentId: string,
+    boundary: {
+      boundaryCursor?: Extract<
+        SessionInboundMessage,
+        { type: "agent.fork_context.request" }
+      >["boundaryCursor"];
+      boundaryMessageId?: string;
+    } = {},
+  ): Promise<ReturnType<typeof buildAgentForkContextAttachment>> {
+    const agentPayload = await this.loadAgentHistoryPayload(agentId);
+    const timeline = await this.agentManager.fetchTimeline(agentId, {
+      direction: "tail",
+      limit: 0,
+    });
+    return buildAgentForkContextAttachment({
+      rows: timeline.rows,
+      cursorBoundary: boundary.boundaryCursor
+        ? {
+            timelineEpoch: this.wireEpoch(timeline.epoch, timeline.retirementCount),
+            cursor: boundary.boundaryCursor,
+          }
+        : null,
+      boundaryMessageId: boundary.boundaryMessageId,
+      agentTitle: agentPayload.title,
+      cwd: agentPayload.cwd,
+    });
+  }
+
+  /**
+   * A side chat is a background agent on the parent's provider, model and effort whose first
+   * prompt is the parent's fork snapshot plus the boundary text. Its read-only policy is stored
+   * with the agent and enforced by the provider adapters.
+   */
+  private async handleAgentSideChatCreateRequest(
+    msg: Extract<SessionInboundMessage, { type: "agent.side_chat.create.request" }>,
+  ): Promise<void> {
+    const respond = (result: { agentId: string | null; error?: string; errorCode?: string }) =>
+      this.emit({
+        type: "agent.side_chat.create.response",
+        payload: {
+          requestId: msg.requestId,
+          agentId: result.agentId,
+          error: result.error ?? null,
+          errorCode: result.errorCode ?? null,
+        },
+      });
+    try {
+      const parent =
+        this.agentManager.getAgent(msg.parentAgentId) ??
+        (await this.agentStorage.get(msg.parentAgentId));
+      if (!parent || !parent.workspaceId) {
+        respond({
+          agentId: null,
+          error: `Agent ${msg.parentAgentId} not found`,
+          errorCode: "parent_not_found",
+        });
+        return;
+      }
+      if (!supportsSideChat(parent.provider)) {
+        respond({
+          agentId: null,
+          error: "This provider does not support a read-only side chat yet.",
+          errorCode: "unsupported_provider",
+        });
+        return;
+      }
+      const snapshot = await this.buildAgentForkContext(parent.id);
+      const policy: SideChatPolicy = {
+        parentAgentId: parent.id,
+        context: buildSideChatContextText(snapshot.attachment.text),
+      };
+      const { agent } = await this.createSessionAgent(
+        {
+          type: "create_agent_request",
+          requestId: msg.requestId,
+          config: {
+            provider: parent.provider,
+            cwd: parent.cwd,
+            ...(parent.config?.model ? { model: parent.config.model } : {}),
+            ...(parent.config?.thinkingOptionId
+              ? { thinkingOptionId: parent.config.thinkingOptionId }
+              : {}),
+          },
+          workspaceId: parent.workspaceId,
+          initialPrompt: msg.initialPrompt,
+          background: true,
+          labels: {
+            [PARENT_AGENT_ID_LABEL]: parent.id,
+            [SIDE_CHAT_PARENT_LABEL]: parent.id,
+          },
+        },
+        undefined,
+        undefined,
+        undefined,
+        policy,
+      );
+      respond({ agentId: agent.id });
+    } catch (error) {
+      this.sessionLogger.error(
+        { err: error, parentAgentId: msg.parentAgentId },
+        "Failed to handle agent.side_chat.create.request",
+      );
+      respond({ agentId: null, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   private async handleAgentForkContextRequest(
     msg: Extract<SessionInboundMessage, { type: "agent.fork_context.request" }>,
   ): Promise<void> {
     try {
-      const agentPayload = await this.loadAgentHistoryPayload(msg.agentId);
-      const timeline = await this.agentManager.fetchTimeline(msg.agentId, {
-        direction: "tail",
-        limit: 0,
-      });
-      const forkContext = buildAgentForkContextAttachment({
-        rows: timeline.rows,
-        cursorBoundary: msg.boundaryCursor
-          ? {
-              timelineEpoch: this.wireEpoch(timeline.epoch, timeline.retirementCount),
-              cursor: msg.boundaryCursor,
-            }
-          : null,
+      const forkContext = await this.buildAgentForkContext(msg.agentId, {
+        boundaryCursor: msg.boundaryCursor,
         boundaryMessageId: msg.boundaryMessageId,
-        agentTitle: agentPayload.title,
-        cwd: agentPayload.cwd,
       });
 
       this.emit({

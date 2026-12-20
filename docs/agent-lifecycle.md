@@ -287,6 +287,15 @@ normal behavior. Both flags are fixed at creation.
   that creates its workspace applies `background` to both the agent and the workspace. Explicit
   true or false always wins.
 
+- **Side chat.** A side chat is a background agent labelled `paseo.side-chat-of=<parent id>` that
+  also carries the parent label, so it archives with its parent. Its read-only policy is stored
+  in the agent config (`sideChat`), not in a label, because labels can be edited. Every rebuild of
+  the provider session reads it: Codex keeps the read-only sandbox whatever options say, and
+  Claude denies every tool but reads, web reads and MCP tools in a `PreToolUse` hook that also
+  runs for calls an allow rule would approve. A side chat gets no Paseo tools, cannot change mode
+  or provider, cannot create agents, and stays idle after a daemon restart: the next message
+  continues it. Closing its tab archives it.
+
 `AgentDirectory` (`packages/server/src/server/agent/directory.ts`) owns visibility for lists.
 Default workspace and agent lists, including History requests, exclude background work;
 `includeBackground` includes it. Exact-ID operations bypass discovery filtering. The app

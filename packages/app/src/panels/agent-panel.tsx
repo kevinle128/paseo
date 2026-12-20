@@ -1,3 +1,4 @@
+import { useStartSideChat } from "@/workspace-tabs/side-chat";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { useNativeSplashHold } from "@/native-splash";
 import { Button } from "@/components/ui/button";
@@ -373,6 +374,8 @@ export interface EmbeddedComposer {
   inputMode: Extract<ComposerInputMode, "chat" | "message">;
   /** Replaces the default placeholder. */
   placeholder: string | undefined;
+  /** Takes key focus when the embed mounts. */
+  autoFocus?: boolean;
 }
 
 /**
@@ -1844,7 +1847,7 @@ interface AgentComposerProps {
 /** What differs between the composer of a workspace tab and that of an embed. */
 interface AgentComposerSurfaceProps {
   workspaceId: string | null;
-  onClientSlashCommand: (command: ClientSlashCommand) => Promise<void>;
+  onClientSlashCommand: (command: ClientSlashCommand, args?: string) => Promise<void>;
   attachmentScopeKeys?: readonly string[];
   onOpenWorkspaceAttachment?: (attachment: WorkspaceComposerAttachment) => void;
   autoFocus: boolean;
@@ -1944,11 +1947,19 @@ function PaneAgentComposer(props: AgentComposerProps) {
     [isCompactFormFactor, serverId, workspaceId],
   );
 
+  const startSideChat = useStartSideChat(serverId);
   const handleClientSlashCommand = useCallback(
-    async (command: ClientSlashCommand) => {
+    async (command: ClientSlashCommand, args?: string) => {
       const agent = resolveChatAgentFromSession(useSessionStore.getState(), serverId, agentId);
       if (!agent) {
         throw new Error("Agent not found");
+      }
+      if (command.kind === "open-side-chat") {
+        await startSideChat({
+          parent: { agentId, provider: agent.provider, workspaceId },
+          initialPrompt: args?.trim() || undefined,
+        });
+        return;
       }
 
       const workspaceKey = buildWorkspaceTabPersistenceKey({ serverId, workspaceId });
@@ -1976,6 +1987,7 @@ function PaneAgentComposer(props: AgentComposerProps) {
       hideWorkspaceAgent,
       retargetCurrentTab,
       serverId,
+      startSideChat,
       tabId,
       unpinWorkspaceAgent,
       workspaceId,
@@ -2008,11 +2020,15 @@ function EmbeddedAgentComposer({
     (state) => resolveChatAgentFromSession(state, serverId, agentId)?.workspaceId ?? null,
   );
   const { archiveAgent } = useArchiveAgent();
+  const { t } = useTranslation();
   const handleClientSlashCommand = useCallback(
     async (command: ClientSlashCommand) => {
       const agent = resolveChatAgentFromSession(useSessionStore.getState(), serverId, agentId);
       if (!agent) {
         throw new Error("Agent not found");
+      }
+      if (command.kind === "open-side-chat") {
+        throw new Error(t("composer.clientCommands.sideChatUnavailableHere"));
       }
       if (command.kind === "replace-agent-with-draft") {
         if (!agent.workspaceId) {
@@ -2026,7 +2042,7 @@ function EmbeddedAgentComposer({
       }
       await archiveAgent({ serverId, agentId });
     },
-    [agentId, archiveAgent, serverId],
+    [agentId, archiveAgent, serverId, t],
   );
 
   return (
@@ -2034,7 +2050,7 @@ function EmbeddedAgentComposer({
       {...props}
       workspaceId={workspaceId}
       onClientSlashCommand={handleClientSlashCommand}
-      autoFocus={false}
+      autoFocus={options.autoFocus === true}
       inputMode={options.inputMode}
       placeholder={options.placeholder}
     />

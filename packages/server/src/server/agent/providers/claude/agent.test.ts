@@ -2147,6 +2147,108 @@ describe("ClaudeAgentSession features", () => {
     await session.close();
   });
 
+  describe("side chat tool gate", () => {
+    async function openSideChat() {
+      const { queryFactory } = createQueryMock();
+      const client = new ClaudeAgentClient({
+        logger,
+        queryFactory,
+        resolveBinary: async () => "/test/claude/bin",
+      });
+      const session = await client.createSession({
+        provider: "claude",
+        cwd: process.cwd(),
+        model: "claude-opus-4-8",
+        // A parent running without approvals must not carry over.
+        modeId: "bypassPermissions",
+        sideChat: { parentAgentId: "parent-1" },
+      });
+      await (session as unknown as { ensureQuery(): Promise<unknown> }).ensureQuery();
+      const options = queryFactory.mock.calls[0]?.[0].options;
+      if (!options) throw new Error("query was not opened");
+      return { session, options };
+    }
+
+    async function runGate(
+      options: NonNullable<Awaited<ReturnType<typeof openSideChat>>["options"]>,
+      toolName: string,
+    ) {
+      const hooks = options.hooks?.PreToolUse?.[0]?.hooks ?? [];
+      const result = await hooks[0]?.(
+        {
+          hook_event_name: "PreToolUse",
+          tool_name: toolName,
+          tool_input: {},
+          tool_use_id: "tool-1",
+        } as never,
+        "tool-1",
+        { signal: new AbortController().signal },
+      );
+      return (result as { hookSpecificOutput?: { permissionDecision?: string } } | undefined)
+        ?.hookSpecificOutput?.permissionDecision;
+    }
+
+    test("denies every tool but reads and MCP tools, also in a mode that approves everything", async () => {
+      const { session, options } = await openSideChat();
+
+      expect(options.permissionMode).toBe("default");
+      expect(options.allowDangerouslySkipPermissions).toBe(false);
+      for (const tool of [
+        "Read",
+        "Grep",
+        "Glob",
+        "LS",
+        "WebSearch",
+        "WebFetch",
+        "mcp__docs__search",
+      ]) {
+        await expect(runGate(options, tool)).resolves.toBeUndefined();
+      }
+      for (const tool of [
+        "Bash",
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "NotebookEdit",
+        "Task",
+        "Skill",
+        "SomeFutureTool",
+        "mcp__paseo__create_agent",
+      ]) {
+        await expect(runGate(options, tool)).resolves.toBe("deny");
+      }
+      await session.close();
+    });
+
+    test("the permission callback denies writes without asking the person", async () => {
+      const { session, options } = await openSideChat();
+      const signal = new AbortController().signal;
+
+      await expect(
+        options.canUseTool?.("Edit", { file_path: "a.ts" }, {
+          signal,
+          toolUseID: "tool-1",
+        } as never),
+      ).resolves.toMatchObject({ behavior: "deny" });
+      await expect(
+        options.canUseTool?.("Bash", { command: "rm -rf ." }, {
+          signal,
+          toolUseID: "tool-2",
+        } as never),
+      ).resolves.toMatchObject({ behavior: "deny" });
+      expect(session.getPendingPermissions()).toEqual([]);
+      await session.close();
+    });
+
+    test("the mode cannot be changed", async () => {
+      const { session } = await openSideChat();
+
+      await expect(session.setMode("bypassPermissions")).rejects.toThrow(/read-only/);
+      await expect(session.getCurrentMode()).resolves.toBe("default");
+      await session.close();
+    });
+  });
+
   test("an option Claude reads when it starts changes before the query exists and is rejected after", async () => {
     const { queryFactory } = createQueryMock();
     const client = new ClaudeAgentClient({

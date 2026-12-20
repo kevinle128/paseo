@@ -20,7 +20,7 @@ a compatible pane.
 
 The manifest's `supportedHosts` is the only routing table. Main only: `agent`, `provider_subagent`,
 `draft`, `setup`. Side panel only: `terminal`, `browser`, `changes_tree`, `files`, `file`,
-`working_diff`, `pull_request`, `commit_diff`. `new_tab` and `plugin` fit both: a plugin keeps the
+`working_diff`, `pull_request`, `commit_diff`, `side_chat`. `new_tab` and `plugin` fit both: a plugin keeps the
 placement it declares with `locations`, so the layout cleanup below never moves plugin tabs.
 Every Side panel tab has a close button, including Files and Changes.
 Opening a tool kind reveals the Side panel and places the tab there; a subagent opens beside its
@@ -106,7 +106,10 @@ change in its layout and shows the browser when the user returns.
 The + button of both tab rows creates a New tab directly. The New tab panel is the launcher: in the
 Side panel it has a search box (a web address opens a browser tab on Electron; any other text opens
 the workspace file whose path ends with it, or shows the not-found toast) over the Terminal, Changes,
-Side chat, Files and Browser cards; in the Main panel it offers agents only. A New tab is a
+Side chat, Files and Browser cards; in the Main panel it offers agents only. The Side chat card opens
+a read-only side chat for the agent selected in the focused Main pane, and is disabled with the
+reason when no agent is selected, its provider cannot enforce read-only, or the host predates side
+chats. A New tab is a
 placeholder: a pane drops it once another tab of that pane is active, and keeps only its focused New
 tab when several are open (`normalizePaneAfterTabChange`).
 

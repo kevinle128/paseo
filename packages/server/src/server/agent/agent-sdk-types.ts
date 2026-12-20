@@ -13,6 +13,7 @@ import {
   type ProviderSwitchTimelineItem,
   type ToolPolicy,
 } from "@getpaseo/protocol/agent-types";
+import type { SideChatPolicy } from "./side-chat-policy.js";
 import type { AgentMessage } from "@getpaseo/protocol/agent-message";
 import type { AgentAttachment, ProviderInstallationInspection } from "@getpaseo/protocol/messages";
 import type {
@@ -768,6 +769,11 @@ export interface AgentSessionConfig {
    * They are used for ephemeral system tasks like commit/PR generation.
    */
   internal?: boolean;
+  /**
+   * Makes the agent a read-only side chat. Unlike the other config fields this is stored with
+   * the agent and applied again whenever its provider session is rebuilt.
+   */
+  sideChat?: SideChatPolicy;
 }
 
 export interface AgentLaunchContext {

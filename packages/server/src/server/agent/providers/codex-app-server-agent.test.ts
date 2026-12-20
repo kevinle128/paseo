@@ -1740,6 +1740,103 @@ describe("Codex app-server provider", () => {
     });
   });
 
+  function createSideChatSession() {
+    return createSession({
+      modeId: "full-access",
+      thinkingOptionId: "medium",
+      providerOptions: {
+        sandbox_mode: "danger-full-access",
+        approval_policy: "never",
+      },
+      sideChat: { parentAgentId: "parent-1" },
+    });
+  }
+
+  test("a side chat starts and runs turns read-only whatever mode and options the config carries", async () => {
+    const requests: Array<{ method: string; params: unknown }> = [];
+    const session = createSideChatSession();
+    session.currentThreadId = null;
+    session.activeForegroundTurnId = null;
+    session.client = {
+      request: vi.fn(async (method: string, params: unknown) => {
+        requests.push({ method, params });
+        return method === "thread/start" ? { thread: { id: "side-thread" } } : {};
+      }),
+    };
+
+    await session.startTurn("question");
+
+    const threadStart = requests.find((req) => req.method === "thread/start")?.params;
+    expect(threadStart).toMatchObject({ approvalPolicy: "on-request", sandbox: "read-only" });
+    const turnStart = requests.find((req) => req.method === "turn/start")?.params;
+    expect(turnStart).toMatchObject({
+      approvalPolicy: "on-request",
+      sandboxPolicy: { type: "readOnly" },
+    });
+    expect(turnStart).not.toMatchObject({ config: { sandbox_mode: expect.anything() } });
+    await expect(session.getCurrentMode()).resolves.toBe("read-only");
+  });
+
+  test("a side chat cannot leave read-only through a mode or an option update", async () => {
+    const session = createSideChatSession();
+
+    await expect(session.setMode("full-access")).rejects.toThrow(/read-only/);
+    await session.applyOptions?.({ service_tier: "default" });
+    expect(
+      (session as unknown as { providerOptions: Record<string, unknown> }).providerOptions,
+    ).not.toHaveProperty("sandbox_mode");
+    await expect(session.getCurrentMode()).resolves.toBe("read-only");
+  });
+
+  test("a side chat turns native Codex sub-agents off even when options enable them", async () => {
+    const requests: Array<{ method: string; params: unknown }> = [];
+    const session = createSession({
+      thinkingOptionId: "medium",
+      providerOptions: { features: { multi_agent_v2: true } },
+      sideChat: { parentAgentId: "parent-1" },
+    });
+    session.currentThreadId = null;
+    session.activeForegroundTurnId = null;
+    session.client = {
+      request: vi.fn(async (method: string, params: unknown) => {
+        requests.push({ method, params });
+        return method === "thread/start" ? { thread: { id: "side-thread" } } : {};
+      }),
+    };
+
+    await session.startTurn("question");
+
+    expect(requests.find((req) => req.method === "thread/start")?.params).toMatchObject({
+      config: { features: { multi_agent_v2: false } },
+    });
+    expect(
+      (session as unknown as { providerOptions: Record<string, unknown> }).providerOptions,
+    ).toMatchObject({ features: { multi_agent_v2: false } });
+  });
+
+  test("a side chat declines shell and file approval requests without asking the person", async () => {
+    const session = createSideChatSession();
+    const events: unknown[] = [];
+    session.subscribe((event: unknown) => events.push(event));
+    const handlers = session as unknown as {
+      handleCommandApprovalRequest(params: unknown): Promise<unknown>;
+      handleFileChangeApprovalRequest(params: unknown): Promise<unknown>;
+    };
+
+    await expect(
+      handlers.handleCommandApprovalRequest({
+        itemId: "item-1",
+        threadId: "t",
+        turnId: "u",
+        command: "rm -rf .",
+      }),
+    ).resolves.toEqual({ decision: "decline" });
+    await expect(
+      handlers.handleFileChangeApprovalRequest({ itemId: "item-2", threadId: "t", turnId: "u" }),
+    ).resolves.toEqual({ decision: "decline" });
+    expect(events).toEqual([]);
+  });
+
   test("setMode and setThinkingOption return a next-turn notice while a turn is active", async () => {
     const session = createSession({ modeId: "auto", thinkingOptionId: "medium" });
 
