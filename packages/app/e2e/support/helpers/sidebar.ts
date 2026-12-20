@@ -330,7 +330,7 @@ export async function swipeOpenMobileExplorer(page: Page): Promise<void> {
 export async function closeMobileExplorer(page: Page): Promise<void> {
   const closeButton = page
     .getByTestId("workspace-explorer-sidebar")
-    .getByRole("button", { name: "Close Explorer sidebar", exact: true });
+    .getByRole("button", { name: "Close Side panel", exact: true });
   await expect(closeButton).toBeInViewport({ ratio: 1, timeout: 5_000 });
   await closeButton.click();
 }

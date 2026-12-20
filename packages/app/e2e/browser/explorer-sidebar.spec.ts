@@ -270,10 +270,10 @@ async function openExplorerAgentDraft(page: Parameters<typeof ensureExplorerSide
 }
 
 async function revealPhoneExplorer(page: Parameters<typeof ensureExplorerSidebar>[0]) {
-  await page.getByRole("button", { name: "Open Explorer sidebar", exact: true }).click();
+  await page.getByRole("button", { name: "Open Side panel", exact: true }).click();
   await expect(explorerSidebar(page)).toBeVisible();
   await expect(
-    explorerSidebar(page).getByRole("button", { name: "Close Explorer sidebar", exact: true }),
+    explorerSidebar(page).getByRole("button", { name: "Close Side panel", exact: true }),
   ).toBeInViewport({ ratio: 1 });
 }
 

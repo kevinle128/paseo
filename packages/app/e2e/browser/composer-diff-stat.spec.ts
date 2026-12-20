@@ -133,7 +133,7 @@ test("composer diff stat opens the compact explorer instead of a Changes tab", a
 
     const closeExplorer = page
       .getByTestId("workspace-explorer-sidebar")
-      .getByRole("button", { name: "Close Explorer sidebar" });
+      .getByRole("button", { name: "Close Side panel" });
     await expect(closeExplorer).not.toBeInViewport();
 
     await page.getByTestId("composer-diff-stat-pill").click();

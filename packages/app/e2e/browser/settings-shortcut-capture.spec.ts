@@ -1,4 +1,3 @@
-import type { Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import {
   cancelRebinding,
@@ -9,15 +8,11 @@ import {
   startRebinding,
 } from "../support/helpers/shortcut-settings";
 
-// Linux Chromium is not mac: Toggle command center is Ctrl+K, and Toggle
-// Explorer sidebar has a row for Ctrl+E and another for its alternate, Ctrl+`.
+// Linux Chromium is not mac: Toggle command center is Ctrl+K, and Ctrl+` is the default of
+// Toggle Side panel terminal.
 const COMMAND_CENTER = "Toggle command center";
-const EXPLORER_SIDEBAR = "Toggle Explorer sidebar";
+const SIDE_PANEL_TERMINAL = "Toggle Side panel terminal";
 const MODE_CYCLE = "Cycle agent mode";
-
-function explorerBackquoteRow(page: Page) {
-  return shortcutRow(page, EXPLORER_SIDEBAR).filter({ hasText: "`" });
-}
 
 test.describe("Settings → Shortcuts capture", () => {
   test("refuses a key that can never fire, warns on a collision and lets the user's choice win", async ({
@@ -48,24 +43,17 @@ test.describe("Settings → Shortcuts capture", () => {
       await startRebinding(page, COMMAND_CENTER);
       await pressCapturedKeys(page, "Control+Backquote");
       await expect(shortcutRow(page, COMMAND_CENTER)).toContainText(
-        `Also used by ${EXPLORER_SIDEBAR}`,
+        `Also used by ${SIDE_PANEL_TERMINAL}`,
       );
       await saveRebinding(page, COMMAND_CENTER);
 
       await expect(shortcutRow(page, COMMAND_CENTER)).toContainText(
-        `Also used by ${EXPLORER_SIDEBAR}`,
+        `Also used by ${SIDE_PANEL_TERMINAL}`,
       );
-      await expect(shortcutRow(page, EXPLORER_SIDEBAR)).toHaveCount(2);
-      await expect(
-        page.getByRole("button", { name: `Actions for ${EXPLORER_SIDEBAR} (1/2, Ctrl+E)` }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: `Actions for ${EXPLORER_SIDEBAR} (2/2, Ctrl+\`)` }),
-      ).toBeVisible();
-      await expect(explorerBackquoteRow(page)).toContainText(`Also used by ${COMMAND_CENTER}`);
-      await expect(
-        shortcutRow(page, EXPLORER_SIDEBAR).filter({ hasNotText: "`" }),
-      ).not.toContainText("Also used by");
+      await expect(shortcutRow(page, SIDE_PANEL_TERMINAL)).toHaveCount(1);
+      await expect(shortcutRow(page, SIDE_PANEL_TERMINAL)).toContainText(
+        `Also used by ${COMMAND_CENTER}`,
+      );
     });
 
     await test.step("runs the user's shortcut, not the default it shares keys with", async () => {

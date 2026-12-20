@@ -347,7 +347,7 @@ run_chat_baseline() {
   adb shell input tap "${changes_x}" "$((changes_y - keyboard_shift))"
   ad wait 'id="changes-header"' 10000
   capture_screen "${ARTIFACTS_DIR}/changes-control-open.png"
-  ad press 'label="Close Explorer sidebar"' --settle
+  ad press 'label="Close Side panel"' --settle
   ad wait "text=\"${AGENT_TITLE}\"" 10000
   ad wait 'editable=true' 10000
 
