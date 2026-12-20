@@ -6,6 +6,8 @@ import {
   waitForTerminalContent,
 } from "../support/helpers/terminal-perf";
 import { TerminalE2EHarness } from "../support/helpers/terminal-dsl";
+import { gotoWorkspace } from "../support/helpers/launcher";
+import { ensureExplorerSidebar, widenSidePanel } from "../support/helpers/workspace-tabs";
 
 interface AttachOverlayProbeWindow extends Window {
   __terminalAttachOverlaySeen?: boolean;
@@ -77,6 +79,11 @@ test.describe("retained terminal tab streams", () => {
         const settings = JSON.parse(localStorage.getItem(key) ?? "{}");
         localStorage.setItem(key, JSON.stringify({ ...settings, terminalScrollbackLines: 10000 }));
       });
+      // Terminals live in the Side panel. Widen it before the terminal prints so no line wraps:
+      // wrapped lines use two rows each and would push the early history out of the scrollback.
+      await gotoWorkspace(page, harness.workspaceId);
+      await ensureExplorerSidebar(page);
+      await widenSidePanel(page, 560);
       const terminal = await harness.createTerminal({
         name: `history-${count}`,
         command: "/bin/sh",

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "../support/fixtures";
 import { TerminalE2EHarness, withTerminalInApp } from "../support/helpers/terminal-dsl";
 import { waitForTerminalContent } from "../support/helpers/terminal-perf";
-import { runWorkspaceActionFromCommandCenter } from "../support/helpers/command-center-workspace-actions";
+import { dragSidePanelHandle, widenSidePanel } from "../support/helpers/workspace-tabs";
 
 interface TerminalSize {
   rows: number | null;
@@ -43,24 +43,26 @@ function hasPtySizeReport(text: string): boolean {
   return /PTYSIZE \d+ \d+/.test(text);
 }
 
-async function readXtermRows(page: Page): Promise<number | null> {
-  return (await readXtermSize(page)).rows;
-}
-
-async function ptyRowsMatchXtermRows(
+async function ptyColsMatchXtermCols(
   page: Page,
   harness: TerminalE2EHarness,
   terminalId: string,
 ): Promise<boolean> {
   const xterm = await readXtermSize(page);
   const pty = await readLatestPtySize(harness, terminalId);
-  return pty?.rows === xterm.rows;
+  return pty?.cols === xterm.cols;
 }
 
-async function verifySplitDownResizesPty(page: Page, harness: TerminalE2EHarness): Promise<void> {
+// Terminals live in the Side panel, which never splits. Its width is what changes the terminal
+// size while another panel holds the focus.
+async function verifyNarrowingSidePanelResizesPty(
+  page: Page,
+  harness: TerminalE2EHarness,
+): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
 
   await withTerminalInApp(page, harness, { name: "split-resize" }, async (terminalInstance) => {
+    await widenSidePanel(page, 560);
     await harness.setupPrompt(page);
 
     const terminal = harness.terminalSurface(page);
@@ -74,39 +76,41 @@ async function verifySplitDownResizesPty(page: Page, harness: TerminalE2EHarness
     await waitForTerminalContent(page, hasPtySizeReport, 10_000);
 
     const beforeXterm = await readXtermSize(page);
-    const beforePty = await readLatestPtySize(harness, terminalInstance.id);
-    expect(beforePty, "the PTY should report its size before splitting").not.toBeNull();
-    expect(beforeXterm.rows, "xterm should report its row count before splitting").not.toBeNull();
-    expect(beforePty?.rows, "while focused, the PTY size should already match the xterm size").toBe(
-      beforeXterm.rows,
-    );
-
-    // Split the pane downward. This focuses the new tab pane, so the terminal
-    // pane is unfocused at the exact moment its container shrinks.
-    await runWorkspaceActionFromCommandCenter(page, "Split pane down");
-
-    // The local xterm renderer shrinks immediately on split - the part of the
-    // behaviour that already works and that makes the bug look like nothing changed.
+    expect(beforeXterm.cols, "xterm should report its column count before resizing").not.toBeNull();
     await expect
-      .poll(() => readXtermRows(page), {
-        message: "xterm should shrink after splitting the pane down",
+      .poll(() => ptyColsMatchXtermCols(page, harness, terminalInstance.id), {
+        message: "while focused, the PTY size should already match the xterm size",
         timeout: 8_000,
       })
-      .toBeLessThan(beforeXterm.rows ?? Number.POSITIVE_INFINITY);
+      .toBe(true);
 
-    // The PTY must follow the shrunken terminal, even though focus moved to the
-    // new pane. Today it stays stuck at the pre-split size until the terminal is
-    // clicked back into focus. This poll fails without the fix.
+    // Move the focus out of the terminal into the Main panel, so the terminal is unfocused at the
+    // exact moment its container shrinks.
+    await page.getByTestId("workspace-pane-main").click({ position: { x: 40, y: 200 } });
+
+    await dragSidePanelHandle(page, 220);
+
+    // The local xterm renderer shrinks immediately - the part of the behaviour that already
+    // works and that makes the bug look like nothing changed.
     await expect
-      .poll(() => ptyRowsMatchXtermRows(page, harness, terminalInstance.id), {
-        message: "the PTY rows should match the resized terminal after split-down",
+      .poll(async () => (await readXtermSize(page)).cols, {
+        message: "xterm should shrink after narrowing the Side panel",
+        timeout: 8_000,
+      })
+      .toBeLessThan(beforeXterm.cols ?? Number.POSITIVE_INFINITY);
+
+    // The PTY must follow the shrunken terminal, even though focus is in another panel. Today it
+    // stays stuck at the old size until the terminal is clicked back into focus.
+    await expect
+      .poll(() => ptyColsMatchXtermCols(page, harness, terminalInstance.id), {
+        message: "the PTY columns should match the resized terminal after narrowing the Side panel",
         timeout: 8_000,
       })
       .toBe(true);
   });
 }
 
-test.describe("Terminal split resize", () => {
+test.describe("Terminal resize", () => {
   test.describe.configure({ timeout: 120_000 });
 
   let harness: TerminalE2EHarness;
@@ -119,10 +123,10 @@ test.describe("Terminal split resize", () => {
     await harness?.cleanup();
   });
 
-  test("splitting the pane down resizes the PTY even though focus moves to the new pane", async ({
+  test("narrowing the Side panel resizes the PTY even though focus is in another panel", async ({
     page,
   }) => {
     test.setTimeout(90_000);
-    await verifySplitDownResizesPty(page, harness);
+    await verifyNarrowingSidePanelResizesPty(page, harness);
   });
 });

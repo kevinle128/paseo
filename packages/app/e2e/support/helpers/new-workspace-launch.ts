@@ -3,6 +3,7 @@ import type { TerminalProfile } from "@getpaseo/protocol/messages";
 import { DEFAULT_TERMINAL_PROFILES } from "@getpaseo/protocol/terminal-profiles";
 import { connectNewWorkspaceDaemonClient } from "./new-workspace";
 import { waitForTerminalContent } from "./terminal-perf";
+import { ensureExplorerSidebar } from "./workspace-tabs";
 
 export type { TerminalProfile };
 
@@ -176,9 +177,11 @@ export async function expectTerminalOutputContains(
  * Waits for the New workspace submit to land on a workspace with a terminal
  * tab open, and returns the terminal id. Scoped to visible elements: earlier
  * workspace decks stay mounted (offscreen) for fast switching, so an
- * unscoped terminal-surface locator can match more than one.
+ * unscoped terminal-surface locator can match more than one. Terminals live
+ * in the Side panel, which a new workspace may open closed, so reveal it.
  */
 export async function expectWorkspaceOpensWithTerminalTab(page: Page): Promise<string> {
+  await ensureExplorerSidebar(page);
   const terminalTab = page.locator('[data-testid^="workspace-tab-terminal_"]:visible');
   await expect(terminalTab.first()).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-testid="terminal-surface"]:visible').first()).toBeVisible({

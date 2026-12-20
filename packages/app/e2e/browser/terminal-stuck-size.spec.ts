@@ -3,7 +3,7 @@ import { TerminalE2EHarness, withTerminalInApp } from "../support/helpers/termin
 import { getTerminalBufferText } from "../support/helpers/terminal-perf";
 import { buildHostWorkspaceRoute } from "../../src/utils/host-routes";
 import { getServerId } from "../support/helpers/server-id";
-import { launchFromSidePanel } from "../support/helpers/workspace-tabs";
+import { launchFromSidePanel, widenSidePanel } from "../support/helpers/workspace-tabs";
 
 /**
  * Regression: a terminal created while the window is unfocused must still claim its PTY size
@@ -121,7 +121,8 @@ test.describe("terminal PTY size claim under lost window focus", () => {
   test("a terminal created while the window is blurred claims its size when focus returns", async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 900 });
+    // Wide enough that the Side panel, capped by the Main panel minimum, can hold 80 columns.
+    await page.setViewportSize({ width: 1600, height: 900 });
 
     await page.goto(buildHostWorkspaceRoute(getServerId(), harness.workspaceId));
     await expect(
@@ -134,6 +135,8 @@ test.describe("terminal PTY size claim under lost window focus", () => {
     // missing from this snapshot it would be misread as "new" below.
     await createTerminalViaMenu(page);
     await expect(harness.terminalSurface(page).first()).toBeVisible({ timeout: 30_000 });
+    // Terminals open in the Side panel, which starts narrower than an 80-column terminal.
+    await widenSidePanel(page, 700);
     const countTerminals = async () => (await listTerminalIds(harness)).length;
     await expect.poll(countTerminals, { timeout: 15_000 }).toBe(1);
     const knownIds = new Set(await listTerminalIds(harness));

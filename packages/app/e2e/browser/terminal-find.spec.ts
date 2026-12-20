@@ -1,10 +1,10 @@
 import { getServerId } from "../support/helpers/server-id";
-import { runWorkspaceActionFromCommandCenter } from "../support/helpers/command-center-workspace-actions";
 import { spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "../support/fixtures";
 import { TerminalE2EHarness } from "../support/helpers/terminal-dsl";
+import { ensureExplorerSidebar, widenSidePanel } from "../support/helpers/workspace-tabs";
 import { getTerminalBufferText, buildTerminalWorkspaceUrl } from "../support/helpers/terminal-perf";
 
 function query(page: Page) {
@@ -206,6 +206,9 @@ interface TerminalChord {
 }
 
 async function openKeyboardCapture(page: Page) {
+  // The report line grows with every chord. Keep it on one row: the Side panel holds the terminal
+  // and starts narrower than the longest line, so give it room.
+  await page.setViewportSize({ width: 1920, height: 900 });
   await test.step("Open a real terminal process that reports received bytes", async () => {
     const terminal = await harness.createTerminal({
       name: "Keyboard bytes",
@@ -224,6 +227,7 @@ async function openKeyboardCapture(page: Page) {
       ],
     });
     await harness.openTerminal(page, { terminalId: terminal.id });
+    await widenSidePanel(page, 900);
     await expect.poll(() => getTerminalBufferText(page)).toContain("KEYBOARD_READY");
   });
 }
@@ -360,7 +364,11 @@ test("searches retained output without sending Find input to the shell", async (
     command: "bash",
     args: ["--noprofile", "--norc", "-c", script],
   });
+  await page.setViewportSize({ width: 1600, height: 900 });
   await harness.openTerminal(page, { terminalId: terminal.id });
+  // The Find widget moves to the bottom when it would cover the selected match. A match near the
+  // left edge stays clear of the top-right widget only when the Side panel is wide enough.
+  await widenSidePanel(page, 700);
   await expect.poll(() => getTerminalBufferText(page)).toContain("READY");
   await openFind(page, "a.b");
   await expect(status(page)).toHaveText("2 of 2");
@@ -411,10 +419,9 @@ test("searches retained output without sending Find input to the shell", async (
   await expect(page.getByRole("button", { name: "Find", exact: true })).toHaveCount(0);
 });
 
-test("keeps terminal Find owned by retained tabs and the focused split pane", async ({
-  page,
-}, testInfo) => {
-  // This journey selects tabs from the full rails in both split panes.
+test("keeps terminal Find owned by retained tabs", async ({ page }) => {
+  // The Side panel never splits, so each of its terminal tabs owns Find; splitting a terminal
+  // between panes is no longer possible.
   await page.setViewportSize({ width: 1600, height: 900 });
   const first = await harness.createTerminal({
     name: "First search",
@@ -438,30 +445,6 @@ test("keeps terminal Find owned by retained tabs and the focused split pane", as
   await expectSelectedQuery(page, "needle");
   await expect(status(page).filter({ visible: true })).toHaveText("1 of 1");
   await query(page).filter({ visible: true }).press("Escape");
-  await runWorkspaceActionFromCommandCenter(page, "Split pane right");
-  await page.getByTestId(`workspace-tab-terminal_${second.id}`).first().click();
-  await runWorkspaceActionFromCommandCenter(page, "Move tab right");
-  const left = page
-    .getByTestId("split-group-child")
-    .filter({ has: page.getByTestId(`workspace-tab-terminal_${first.id}`) });
-  const right = page
-    .getByTestId("split-group-child")
-    .filter({ has: page.getByTestId(`workspace-tab-terminal_${second.id}`) });
-  await expect(left.locator(".xterm-helper-textarea")).toHaveCount(1);
-  await expect(right.locator(".xterm-helper-textarea")).toHaveCount(1);
-  await right.getByTestId("terminal-surface").click();
-  await right.locator(".xterm-helper-textarea").press("ControlOrMeta+f");
-  await expect(right.getByRole("textbox", { name: "Find in pane", exact: true })).toBeFocused();
-  await right.getByRole("textbox", { name: "Find in pane", exact: true }).fill("needle");
-  await expect(right.getByRole("status", { name: "Find matches" })).toHaveText(/of 2/);
-  await expect(left.getByRole("textbox", { name: "Find in pane", exact: true })).toHaveCount(0);
-  await right.getByRole("textbox", { name: "Find in pane", exact: true }).press("Escape");
-  await left.getByTestId("terminal-surface").click();
-  await left.locator(".xterm-helper-textarea").press("ControlOrMeta+f");
-  await expect(left.getByRole("textbox", { name: "Find in pane", exact: true })).toBeFocused();
-  await left.getByRole("textbox", { name: "Find in pane", exact: true }).fill("needle");
-  await expect(left.getByRole("status", { name: "Find matches" })).toHaveText("1 of 1");
-  await page.screenshot({ path: testInfo.outputPath("split-find.png") });
 });
 
 test("keeps the shared Find controls usable in a compact dark browser", async ({
@@ -615,6 +598,8 @@ async function openPhoneTerminal(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Open menu", exact: true }).click();
   await page.getByTestId(`sidebar-workspace-row-${getServerId()}:${harness.workspaceId}`).click();
+  // The compact layout keeps the Side panel, which holds the terminal, closed until it is opened.
+  await ensureExplorerSidebar(page);
   await expect(page.getByRole("textbox", { name: "Terminal input" })).toBeVisible();
   await expect(page.getByTestId("terminal-surface").filter({ visible: true })).toBeVisible();
   // The terminal stays mounted while the sidebar's closing backdrop still intercepts input.

@@ -90,7 +90,8 @@ async function selectWorkspaceTab(tab: Locator): Promise<void> {
 
 /** Reveal the Explorer sidebar without changing its selected view. */
 export async function ensureExplorerSidebar(page: Page): Promise<Locator> {
-  const toggle = page.getByTestId("workspace-explorer-toggle").first();
+  // Earlier workspace decks stay mounted offscreen with their own toggle, so pick the visible one.
+  const toggle = page.getByTestId("workspace-explorer-toggle").filter({ visible: true }).first();
   await expect(toggle).toBeVisible({ timeout: 30_000 });
   // Decide from the toggle, which reports the open state. The sidebar's own visibility lags it:
   // a compact layout draws its closed Explorer for a frame before hiding it.
@@ -179,6 +180,36 @@ export async function openSidePanelNewTab(page: Page): Promise<Locator> {
     .first();
   await expect(launcher).toBeVisible({ timeout: 10_000 });
   return launcher;
+}
+
+/** Drags the Side panel's resize handle by `deltaX` pixels (negative widens the panel). */
+export async function dragSidePanelHandle(page: Page, deltaX: number): Promise<void> {
+  const handle = page
+    .getByTestId("workspace-explorer-sidebar-resize-handle")
+    .filter({ visible: true })
+    .first()
+    .getByRole("separator");
+  const bounds = await handle.boundingBox();
+  if (!bounds) throw new Error("Side panel resize handle is missing");
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + 100;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + deltaX, y, { steps: 20 });
+  await page.mouse.up();
+}
+
+/**
+ * Drags the Side panel's resize handle left until the panel is at least `minWidth` wide, and
+ * returns the width it reached. Terminals live in the Side panel, which starts narrow.
+ */
+export async function widenSidePanel(page: Page, minWidth: number): Promise<number> {
+  const panel = explorerSidebar(page);
+  await dragSidePanelHandle(page, -(minWidth - (await panel.boundingBox())!.width));
+  await expect
+    .poll(async () => (await panel.boundingBox())?.width ?? 0)
+    .toBeGreaterThanOrEqual(minWidth);
+  return (await panel.boundingBox())!.width;
 }
 
 /** Opens the Side panel's New tab launcher and presses one of its cards. */
