@@ -254,7 +254,7 @@ test("PluginTab.setTitle updates and resets tab labels in main pane, Explorer, a
       await page.keyboard.press("Escape");
       await expect(page.getByText("Open .txt files with", { exact: true })).toBeHidden();
 
-      const fileTab = mainPane(page).getByTestId("workspace-tab-file_notes.txt");
+      const fileTab = explorer(page).getByTestId("workspace-tab-file_notes.txt");
       await expect(fileTab).toContainText("notes.txt");
 
       await page.getByRole("button", { name: "Set file title", exact: true }).click();

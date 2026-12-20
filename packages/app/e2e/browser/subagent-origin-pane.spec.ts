@@ -16,8 +16,6 @@ import {
 
 test.use({ e2eInjectPaseoTools: true });
 
-const SETTINGS_KEY = "@paseo:app-settings";
-
 async function openParentInRightPane(page: Page, parentId: string, workspaceId: string) {
   await page.setViewportSize({ width: 1400, height: 900 });
   await openAgentRoute(page, { workspaceId, agentId: parentId });
@@ -67,36 +65,6 @@ test("a subagent opened from a right-pane parent stays with its parent when left
     await page.getByTestId(`subagents-track-row-${pair.child.id}`).click();
 
     await expect(right.getByTestId(`workspace-tab-agent_${pair.child.id}`)).toBeVisible();
-    await expect(left.getByTestId(`workspace-tab-agent_${pair.child.id}`)).toHaveCount(0);
-  } finally {
-    await workspace.cleanup();
-  }
-});
-
-test("the side preference opens a right-pane parent's subagent in the side pane", async ({
-  page,
-}) => {
-  await page.addInitScript((key) => {
-    localStorage.setItem(key, JSON.stringify({ openInSidePane: { subagents: true } }));
-  }, SETTINGS_KEY);
-  const workspace = await seedWorkspace({ repoPrefix: "subagent-side-preference-" });
-  try {
-    const pair = await seedParentWithSubagent(workspace, {
-      parentTitle: "Right parent",
-      childTitle: "Child agent",
-    });
-    const { left, right } = await openParentInRightPane(page, pair.parent.id, pair.workspaceId);
-    await openSubagentsTrack(page);
-    await page.getByTestId(`subagents-track-row-${pair.child.id}`).click();
-
-    const childPane = page
-      .locator('[data-testid^="workspace-pane-"]')
-      .filter({ has: page.getByTestId(`workspace-tab-agent_${pair.child.id}`) });
-    await expect(childPane).toBeVisible();
-    expect(await childPane.getAttribute("data-testid")).not.toBe(
-      await right.getAttribute("data-testid"),
-    );
-    await expect(childPane).not.toHaveAttribute("data-testid", "workspace-pane-main");
     await expect(left.getByTestId(`workspace-tab-agent_${pair.child.id}`)).toHaveCount(0);
   } finally {
     await workspace.cleanup();
@@ -153,7 +121,9 @@ test("a subagent's parent pill returns to its parent", async ({ page }) => {
   }
 });
 
-test("a preferred chat file link still opens beside its right-pane agent", async ({ page }) => {
+test("a chat file link opens in the Side panel, not beside its right-pane agent", async ({
+  page,
+}) => {
   const target = "linked.ts:3";
   const workspace = await seedMockAgentWorkspace({
     repoPrefix: "chat-file-origin-pane-",
@@ -178,7 +148,10 @@ test("a preferred chat file link still opens beside its right-pane agent", async
     await expect(fileLink).toBeVisible({ timeout: 15_000 });
     await fileLink.click();
 
-    await expect(right.getByTestId("workspace-tab-file_linked.ts")).toBeVisible();
+    await expect(
+      page.getByTestId("workspace-explorer-sidebar").getByTestId("workspace-tab-file_linked.ts"),
+    ).toBeVisible();
+    await expect(right.getByTestId("workspace-tab-file_linked.ts")).toHaveCount(0);
     await expect(left.getByTestId("workspace-tab-file_linked.ts")).toHaveCount(0);
   } finally {
     await workspace.cleanup();
