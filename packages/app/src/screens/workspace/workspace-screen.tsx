@@ -1507,13 +1507,17 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
     }
     return target.agentId;
   }, [focusedPaneTabState.activeTab]);
+  // Terminals live in the Side panel, so the terminal in view there counts as the focused one.
   const focusedPaneTerminalId = useMemo(() => {
-    const target = focusedPaneTabState.activeTab?.descriptor.target;
-    if (target?.kind !== "terminal") {
-      return null;
+    const mainTarget = focusedPaneTabState.activeTab?.descriptor.target;
+    if (mainTarget?.kind === "terminal") {
+      return mainTarget.terminalId;
     }
-    return target.terminalId;
-  }, [focusedPaneTabState.activeTab]);
+    const sideTarget = isExplorerSidebarShowing
+      ? sidePanelTabState?.activeTab?.descriptor.target
+      : null;
+    return sideTarget?.kind === "terminal" ? sideTarget.terminalId : null;
+  }, [focusedPaneTabState.activeTab, isExplorerSidebarShowing, sidePanelTabState]);
 
   const {
     displayedRouteState: displayedWorkspaceRouteState,
