@@ -10,24 +10,36 @@ function fileExplorerEntry(page: Page, name: string) {
   return fileExplorerTree(page).getByText(name, { exact: true }).first();
 }
 
+/**
+ * Files and the files opened from it are tabs of one Side panel, so opening a file hides the tree.
+ * Select the Files tab again before acting on an entry.
+ */
+async function showFileExplorerTree(page: Page): Promise<void> {
+  if (!(await fileExplorerTree(page).first().isVisible())) await openFilesPanel(page);
+}
+
 export async function openFileExplorer(page: Page): Promise<void> {
   await openFilesPanel(page);
   await expect(fileExplorerTree(page)).toBeVisible({ timeout: 30_000 });
 }
 
 export async function expandFolder(page: Page, folderName: string): Promise<void> {
+  await showFileExplorerTree(page);
   await fileExplorerEntry(page, folderName).click();
 }
 
 export async function collapseFolder(page: Page, folderName: string): Promise<void> {
+  await showFileExplorerTree(page);
   await fileExplorerEntry(page, folderName).click();
 }
 
 export async function openFileFromExplorer(page: Page, fileName: string): Promise<void> {
+  await showFileExplorerTree(page);
   await fileExplorerEntry(page, fileName).click();
 }
 
 export async function expectExplorerEntryVisible(page: Page, name: string): Promise<void> {
+  await showFileExplorerTree(page);
   await expect(fileExplorerEntry(page, name)).toBeVisible({ timeout: 30_000 });
 }
 
@@ -59,6 +71,7 @@ export function fileReadCount(
 }
 
 export async function downloadFileFromExplorer(page: Page, fileName: string): Promise<Download> {
+  await showFileExplorerTree(page);
   await fileExplorerEntry(page, fileName).click({ button: "right" });
   const downloaded = page.waitForEvent("download");
   await page.getByRole("menuitem", { name: "Download", exact: true }).click();

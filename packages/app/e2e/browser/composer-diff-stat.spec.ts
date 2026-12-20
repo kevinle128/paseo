@@ -11,7 +11,11 @@ import {
   expectComposerDraft,
   attachFileFromMenu,
 } from "../support/helpers/composer";
-import { ensureExplorerSidebar, openFilesPanel } from "../support/helpers/workspace-tabs";
+import {
+  ensureExplorerSidebar,
+  openChangesTreePanel,
+  openFilesPanel,
+} from "../support/helpers/workspace-tabs";
 
 const APP_SETTINGS_KEY = "@paseo:app-settings";
 
@@ -129,7 +133,7 @@ test("composer diff stat opens the compact explorer instead of a Changes tab", a
 
     const closeExplorer = page
       .getByTestId("workspace-explorer-sidebar")
-      .getByRole("button", { name: "Close Explorer sidebar" });
+      .getByRole("button", { name: "Close Side panel" });
     await expect(closeExplorer).not.toBeInViewport();
 
     await page.getByTestId("composer-diff-stat-pill").click();
@@ -850,11 +854,7 @@ async function scrollReviewToLastLine(page: Page) {
 }
 
 async function revealCompactChanges(page: Page) {
-  await page.getByTestId("workspace-explorer-toggle").first().click();
-  await page
-    .getByTestId("workspace-explorer-sidebar")
-    .getByTestId("workspace-tab-changes_tree")
-    .click();
+  await openChangesTreePanel(page);
   await expect(compactReviewSurface(page).getByTestId("diff-file-0-body")).toBeVisible();
 }
 async function expectReviewEditorBody(page: Page, body: string) {

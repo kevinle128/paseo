@@ -294,7 +294,7 @@ test("visible Explorer does not replace the last ordinary workspace pane", async
 }) => {
   const workspace = await withWorkspace({ prefix: "last-pane-visible-explorer-" });
   await gotoWorkspace(page, workspace.workspaceId);
-  await page.getByRole("button", { name: "Open Explorer sidebar", exact: true }).click();
+  await page.getByRole("button", { name: "Open Side panel", exact: true }).click();
   await openAgentDraftFromLauncher(page);
   await moveOnlyDraftIntoRightSplit(page);
   await closeOnlyDraft(page);

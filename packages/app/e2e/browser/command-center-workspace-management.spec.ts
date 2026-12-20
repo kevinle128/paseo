@@ -225,7 +225,7 @@ test.describe("Command center workspace management", () => {
       const workspacePanel = await openCommandCenter(page);
       await workspacePanel.getByTestId("command-center-input").fill("toggle");
       await expect(action(workspacePanel, "Toggle left sidebar")).toBeVisible({ timeout: 15_000 });
-      await expect(action(workspacePanel, "Toggle Explorer sidebar")).toBeVisible();
+      await expect(action(workspacePanel, "Toggle Side panel")).toBeVisible();
       await expect(action(workspacePanel, "Toggle focus mode")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("command-center-panel")).toHaveCount(0);
@@ -237,7 +237,7 @@ test.describe("Command center workspace management", () => {
       await panel.getByTestId("command-center-input").fill("toggle");
 
       await expect(action(panel, "Toggle left sidebar")).toBeVisible({ timeout: 15_000 });
-      await expect(action(panel, "Toggle Explorer sidebar")).toHaveCount(0);
+      await expect(action(panel, "Toggle Side panel")).toHaveCount(0);
       await expect(action(panel, "Toggle focus mode")).toHaveCount(0);
     } finally {
       await workspace.cleanup();

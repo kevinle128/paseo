@@ -2,6 +2,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { PortalProvider } from "@gorhom/portal";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CoreRegistriesProvider } from "@/core-actions/testing";
 import { page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +33,8 @@ vi.mock("@/utils/desktop-window", async (importOriginal) => ({
   useOwnsWindowChromeCorner: () => chrome.ownsCorner ?? chrome.ownsObstruction,
   useHasWindowChromeObstruction: () => chrome.ownsObstruction,
 }));
+
+const queryClient = new QueryClient();
 
 const container = document.createElement("div");
 document.body.appendChild(container);
@@ -72,13 +75,15 @@ function Actions({ withExplorer }: { withExplorer: boolean }) {
 function renderInCell(children: React.ReactNode) {
   act(() =>
     root.render(
-      <I18nextProvider i18n={i18n}>
-        <CoreRegistriesProvider>
-          <PortalProvider>
-            <WorkspaceGridCellProvider value={cell}>{children}</WorkspaceGridCellProvider>
-          </PortalProvider>
-        </CoreRegistriesProvider>
-      </I18nextProvider>,
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <CoreRegistriesProvider>
+            <PortalProvider>
+              <WorkspaceGridCellProvider value={cell}>{children}</WorkspaceGridCellProvider>
+            </PortalProvider>
+          </CoreRegistriesProvider>
+        </I18nextProvider>
+      </QueryClientProvider>,
     ),
   );
 }
@@ -172,12 +177,13 @@ describe("grid cell header", () => {
   });
 
   it("starts the compact header title after the sidebar slot in the owning cell", () => {
-    const header = <CompactHeader navigation="menu" title="Workspace" titleTestID="title" />;
-    renderInCell(header);
+    // A fresh element each render: the chrome mock is not context, so React would skip a reused one.
+    const header = () => <CompactHeader navigation="menu" title="Workspace" titleTestID="title" />;
+    renderInCell(header());
     const withoutSlot = container.querySelector('[data-testid="title"]')!.getBoundingClientRect();
 
     chrome.ownsObstruction = true;
-    renderInCell(header);
+    renderInCell(header());
     const withSlot = container.querySelector('[data-testid="title"]')!.getBoundingClientRect();
     expect(container.querySelector("button")).toBeNull();
     expect(withSlot.left).toBeGreaterThan(withoutSlot.left);

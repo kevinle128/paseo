@@ -63,7 +63,8 @@ function explorerSidebar(page: Page) {
 
 export async function dragTabIntoExplorer(page: Page, tabId: string): Promise<void> {
   const source = page.getByTestId("workspace-pane-main").getByTestId(`workspace-tab-${tabId}`);
-  const destination = explorerSidebar(page).getByTestId("workspace-tab-files");
+  // The Side panel has no fixed tabs to aim at, so drop on its tab rail at the top of the panel.
+  const destination = explorerSidebar(page);
   const sourceBox = await source.boundingBox();
   const destinationBox = await destination.boundingBox();
   if (!sourceBox || !destinationBox)
@@ -72,7 +73,7 @@ export async function dragTabIntoExplorer(page: Page, tabId: string): Promise<vo
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 12, start.y + 4);
-  await page.mouse.move(destinationBox.x + 12, destinationBox.y + destinationBox.height / 2, {
+  await page.mouse.move(destinationBox.x + destinationBox.width / 2, destinationBox.y + 18, {
     steps: 20,
   });
   await page.mouse.up();
@@ -111,14 +112,25 @@ export async function ensureExplorerSidebar(page: Page): Promise<Locator> {
   return explorer;
 }
 
-/** Reveals the Explorer sidebar and selects one of its fixed navigation views. */
+/**
+ * Reveals the Side panel and shows one of its views: selects the view's tab when it is open, and
+ * otherwise opens it from the New tab launcher. The Side panel has no fixed tabs.
+ */
 async function openExplorerView(
   page: Page,
-  view: { tabTestId: string; contentTestId: string; timeout?: number },
+  view: { tabTestId: string; launcherCardTestId: string; contentTestId: string; timeout?: number },
 ): Promise<void> {
   const explorer = await ensureExplorerSidebar(page);
   const tab = explorer.getByTestId(view.tabTestId);
-  await selectWorkspaceTab(tab);
+  if ((await tab.count()) > 0) {
+    await selectWorkspaceTab(tab.first());
+  } else {
+    // Opening the Side panel with no tab already shows a launcher; otherwise press its +.
+    const shownLauncher = explorer.getByTestId("workspace-new-tab-panel").filter({ visible: true });
+    const launcher =
+      (await shownLauncher.count()) > 0 ? shownLauncher.first() : await openSidePanelNewTab(page);
+    await launcher.getByTestId(view.launcherCardTestId).click();
+  }
   await expect(visibleTestId(page, view.contentTestId).first()).toBeVisible({
     timeout: view.timeout ?? 30_000,
   });
@@ -127,6 +139,7 @@ async function openExplorerView(
 export async function openChangesTreePanel(page: Page): Promise<void> {
   await openExplorerView(page, {
     tabTestId: "workspace-tab-changes_tree",
+    launcherCardTestId: "workspace-new-tab-changes",
     contentTestId: "changes-tree-panel",
   });
 }
@@ -147,6 +160,7 @@ export async function openChangesPanel(page: Page, timeout = 30_000): Promise<vo
 export async function openFilesPanel(page: Page): Promise<void> {
   await openExplorerView(page, {
     tabTestId: "workspace-tab-files",
+    launcherCardTestId: "workspace-new-tab-files",
     contentTestId: "file-explorer-tree-scroll",
   });
 }
