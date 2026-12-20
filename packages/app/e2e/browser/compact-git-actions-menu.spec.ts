@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Locator } from "@playwright/test";
 import { test, expect, type Page } from "../support/fixtures";
 import { getServerId } from "../support/helpers/server-id";
+import { openChangesTreePanel } from "../support/helpers/workspace-tabs";
 import { connectSeedClient } from "../support/helpers/seed-client";
 import { createTempGitRepo, resolveTempRoot } from "../support/helpers/workspace";
 import { buildHostWorkspaceRoute } from "../../src/utils/host-routes";
@@ -45,10 +46,7 @@ async function openCompactActionsMenu(page: Page, workspaceId: string) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(buildHostWorkspaceRoute(getServerId(), workspaceId));
   await page.reload();
-  await page.getByTestId("workspace-explorer-toggle").first().click();
-  const changesTab = page.getByTestId("workspace-tab-changes_tree").filter({ visible: true });
-  await expect(changesTab).toBeVisible({ timeout: 30_000 });
-  await changesTab.click();
+  await openChangesTreePanel(page);
   const explorer = page.getByTestId("workspace-explorer-sidebar").filter({ visible: true });
   await expect(explorer.getByTestId("changes-header")).toBeVisible({ timeout: 30_000 });
 

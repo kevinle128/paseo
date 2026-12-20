@@ -22,7 +22,7 @@ async function openExplorerWithKeyboard(page: Page): Promise<Locator> {
 }
 
 test.describe("New tab keyboard launcher", () => {
-  test("Cmd+E reveals the repository Changes tree", async ({ page }) => {
+  test("Cmd+E opens the Side panel on its New tab launcher", async ({ page }) => {
     const workspace = await seedWorkspace({ repoPrefix: "explorer-keyboard-" });
 
     try {
@@ -30,8 +30,9 @@ test.describe("New tab keyboard launcher", () => {
       await waitForWorkspaceTabsVisible(page);
 
       const explorer = await openExplorerWithKeyboard(page);
-      await expect(explorer.getByTestId("workspace-tab-changes_tree")).toBeVisible();
-      await expect(explorer.getByTestId("changes-tree-panel")).toBeVisible();
+      // A Side panel with no tab opens on a launcher; it has no fixed Changes tab.
+      await expect(explorer.getByTestId("workspace-new-tab-panel")).toBeVisible();
+      await expect(explorer.getByTestId("workspace-new-tab-changes")).toBeVisible();
     } finally {
       await workspace.cleanup();
     }

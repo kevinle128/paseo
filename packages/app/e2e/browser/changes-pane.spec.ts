@@ -17,6 +17,7 @@ import { createTempGitRepo } from "../support/helpers/workspace";
 import {
   openChangesPanel,
   openChangesTreePanel,
+  openFilesPanel,
   waitForWorkspaceTabsVisible,
 } from "../support/helpers/workspace-tabs";
 
@@ -323,9 +324,9 @@ test("reopening compact Changes keeps the painted diff while it resubscribes", a
   await expect(firstFile).toBeVisible({ timeout: 30_000 });
   const painted = await firstFile.getAttribute("aria-label");
 
-  await explorer.getByTestId("workspace-tab-files").click();
+  await openFilesPanel(page);
   stream.hold();
-  await explorer.getByTestId("workspace-tab-changes_tree").click();
+  await openChangesTreePanel(page);
   await expect.poll(() => stream.held, { timeout: 30_000 }).toBeGreaterThan(0);
   await expect(page.getByRole("progressbar", { name: "Loading..." })).toHaveCount(0);
   await expect(firstFile).toHaveAccessibleName(painted ?? "");
@@ -2686,10 +2687,7 @@ async function openCompactChanges(page: Page, workspace: DirtyWorkspace): Promis
   // mount, independently of any desktop sidebar used earlier in the test.
   await page.goto(buildHostWorkspaceRoute(getServerId(), workspace.id));
   await page.reload();
-  await page.getByTestId("workspace-explorer-toggle").first().click();
-  const changesTab = page.getByTestId("workspace-tab-changes_tree").filter({ visible: true });
-  await expect(changesTab).toBeVisible({ timeout: 30_000 });
-  await changesTab.click();
+  await openChangesTreePanel(page);
   const explorer = page.getByTestId("workspace-explorer-sidebar").filter({ visible: true });
   await expect(explorer.getByTestId("changes-header")).toBeVisible({ timeout: 30_000 });
   return explorer;
@@ -2761,8 +2759,8 @@ async function openSelectionWorkspaceChanges(page: Page, workspace: DirtyWorkspa
 async function openChangesInVisibleExplorer(page: Page): Promise<void> {
   const explorer = page.getByTestId("workspace-explorer-sidebar");
   await expect(explorer).toBeVisible({ timeout: 30_000 });
-  const changesTab = explorer.getByRole("button", { name: /Working tree diff/i }).first();
-  await changesTab.click();
+  // The Side panel has no fixed Changes tab: select it, or open it from the launcher.
+  await openChangesTreePanel(page);
   const changedFile = explorer
     .locator('[data-testid^="diff-tree-file-"][data-testid$="-toggle"]')
     .filter({ visible: true })
