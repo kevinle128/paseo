@@ -67,19 +67,41 @@ async function captureWideAndCompact(
   name: string,
   fileName: string,
   ready: () => Promise<void>,
+  reveal: (page: Page, fileName: string) => Promise<void> = showFileInSidePanel,
 ) {
   await capture(page, testInfo, `${name}-wide`);
   // The shell survives the breakpoint, so the previous layout's copy can still be on screen right
   // after a resize. Check `ready` only once the shell reports the new layout.
   await page.setViewportSize(COMPACT);
   await expect(page.getByTestId("compact-shell")).toBeVisible();
-  await showFileInSidePanel(page, fileName);
+  await reveal(page, fileName);
   await ready();
   await capture(page, testInfo, `${name}-compact`);
   await page.setViewportSize(WIDE);
   await expect(page.getByTestId("wide-shell")).toBeVisible();
-  await showFileInSidePanel(page, fileName);
+  await reveal(page, fileName);
   await ready();
+}
+
+/**
+ * Going from wide to compact drops the "Open with" picker together with the Side panel, so showing
+ * the picker again means opening the file afresh.
+ */
+async function reopenFile(page: Page, fileName: string) {
+  // Going from compact to wide keeps the picker, and its backdrop would block the Side panel.
+  if ((await page.getByRole("button", { name: "Use", exact: true }).count()) > 0) return;
+  const sidePanel = await ensureExplorerSidebar(page);
+  const tabId = `workspace-tab-file_${fileName}`;
+  if ((await sidePanel.getByTestId(tabId).count()) > 0) {
+    await sidePanel.getByTestId(tabId).click({ button: "right" });
+    await page
+      .locator('[data-testid^="workspace-tab-context-file_"][data-testid$="-close"]')
+      .filter({ visible: true })
+      .click();
+    await expect(sidePanel.getByTestId(tabId)).toHaveCount(0);
+  }
+  // The compact sheet can close on open, so the tab is not always on screen to wait for.
+  await openFileFromExplorer(page, fileName);
 }
 
 /** Turns on vim keybindings without discarding settings the test writes later. */
@@ -261,14 +283,21 @@ test("directory examples mount the PDF frame and write Markdown through the file
       page.getByRole("radio", { name: "Rich Markdown — markdown-panel", exact: true }),
     ).toBeVisible();
     await expect(page.getByRole("radio")).toHaveCount(2);
-    await captureWideAndCompact(page, testInfo, "markdown-example-picker", "notes.md", async () => {
-      // The previous layout's picker animates out (the sheet slides down, the dialog fades), so
-      // both pickers are mounted for a moment after a resize.
-      await expect(page.getByRole("button", { name: "Use", exact: true })).toHaveCount(1);
-      await expect(page.getByRole("button", { name: "Use", exact: true })).toBeInViewport({
-        ratio: 1,
-      });
-    });
+    await captureWideAndCompact(
+      page,
+      testInfo,
+      "markdown-example-picker",
+      "notes.md",
+      async () => {
+        // The previous layout's picker animates out (the sheet slides down, the dialog fades), so
+        // both pickers are mounted for a moment after a resize.
+        await expect(page.getByRole("button", { name: "Use", exact: true })).toHaveCount(1);
+        await expect(page.getByRole("button", { name: "Use", exact: true })).toBeInViewport({
+          ratio: 1,
+        });
+      },
+      reopenFile,
+    );
     await chooseRichMarkdown(page);
     await expect(page.getByRole("textbox", { name: "Rich Markdown editor" })).toContainText(
       "Markdown panel example",
