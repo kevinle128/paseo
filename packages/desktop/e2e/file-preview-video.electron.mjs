@@ -116,6 +116,8 @@ async function checkPicture(page, name, screenshotPath) {
 }
 
 async function openAndCheck(page, name, screenshotPath) {
+  // An opened file takes the Side panel's view, so bring the Files tab back for each click.
+  await openFilesExplorer(page);
   await page
     .getByTestId("file-explorer-tree-scroll")
     .getByText(name, { exact: true })
