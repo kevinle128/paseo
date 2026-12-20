@@ -1030,7 +1030,6 @@ async function runRegression({
   client,
   serverId,
   targetUrl,
-  callerAgentId,
   typingAgent,
   artifactDir,
   inspectorPort,
@@ -1461,8 +1460,21 @@ async function runRegression({
   await page.screenshot({ path: path.join(artifactDir, "local-page-screenshot-selector.png") });
   await originalDeck.getByRole("button", { name: "Cancel element selector" }).click();
 
-  // The Side panel never splits and holds every browser, so there is no browser in a split pane to
-  // annotate. The element selector above already runs in the Side panel's browser.
+  // The comment box must paint and take input above the browser surface in the Side panel.
+  await originalDeck.getByRole("button", { name: "Annotate element" }).click();
+  assert(
+    await waitForGuestSelector(client, browserId),
+    "Element selector did not start in the Side panel browser",
+  );
+  assert(
+    await selectElementAndReadAnnotationPaint({
+      page,
+      client,
+      browserId,
+      artifactDir,
+    }),
+    "Element annotation comment box did not paint or receive input above the browser surface",
+  );
 
   if (failures.length > 0) {
     throw new Error(`Browser viewport regressions:\n- ${failures.join("\n- ")}`);
@@ -1786,7 +1798,6 @@ async function main() {
       serverId: status.serverId,
       targetUrl: target.url,
       inspectorPort,
-      callerAgentId,
       typingAgent,
       artifactDir,
     });

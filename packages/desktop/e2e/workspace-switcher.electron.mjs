@@ -232,10 +232,21 @@ export async function runWorkspaceSwitcherDesktopRegression({
 
   // 3. Open a real terminal tab in evictOne, focus xterm, and verify physical Ctrl+Tab switches to original.
   await switchToWorkspace(page, serverId, evictOneId);
-  const newTabButton = page
-    .getByTestId("workspace-new-tab-button")
+  // A terminal opens in the Side panel, which starts closed and empty in a new workspace.
+  const sidePanelToggle = page
+    .getByTestId("workspace-explorer-toggle")
     .filter({ visible: true })
     .first();
+  await expect(sidePanelToggle).toBeVisible({ timeout: 15_000 });
+  if ((await sidePanelToggle.getAttribute("aria-expanded")) !== "true") {
+    await sidePanelToggle.click();
+  }
+  await expect(sidePanelToggle).toHaveAttribute("aria-expanded", "true");
+  const newTabButton = page
+    .getByTestId("workspace-explorer-sidebar")
+    .filter({ visible: true })
+    .first()
+    .getByTestId("workspace-new-tab-button");
   await expect(newTabButton).toBeVisible({ timeout: 15_000 });
   await newTabButton.click();
   const newTerminalItem = page
