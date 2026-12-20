@@ -193,7 +193,11 @@ test("creates, renames, copies, and deletes entries through the file explorer", 
   await expect(entry("created.txt")).toBeVisible();
   await expect(entry("created.txt")).toHaveCSS("user-select", "none");
   await entry("created.txt").dblclick();
-  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
+  // The first click opens the file in the Side panel, so the second lands in the file's content.
+  // What must not happen is selecting the entry's name.
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).not.toContain(
+    "created.txt",
+  );
   // Opening the file hid the tree: bring the Files tab back.
   await openFilesPanel(page);
 
@@ -281,10 +285,12 @@ test("creates, renames, copies, and deletes entries through the file explorer", 
 
   await entry("created.txt").click({ button: "right" });
   await page.getByText("Rename", { exact: true }).click();
+  // Creating README.md earlier showed the same toast, so let it go before the rename shows its own.
+  const duplicateNameToast = page.getByText('"README.md" already exists', { exact: true });
+  await expect(duplicateNameToast).toHaveCount(0, { timeout: 15_000 });
   await nameInput.fill("README.md");
   await nameInput.press("Enter");
-  // The earlier duplicate-name toast can still be on screen: the newest one is the last.
-  await expect(page.getByText('"README.md" already exists', { exact: true }).last()).toBeVisible();
+  await expect(duplicateNameToast).toBeVisible();
   await expect(entry("created.txt")).toBeVisible();
 
   await entry("created.txt").click({ button: "right" });

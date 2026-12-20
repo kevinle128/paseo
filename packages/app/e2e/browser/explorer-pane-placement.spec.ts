@@ -321,7 +321,7 @@ test("reloading a saved hidden generated Explorer recovers a usable workspace", 
     timeout: 30_000,
   });
   await expect(
-    mainTabRow(page).locator('[data-testid^="workspace-tab-draft_"]').first(),
+    mainTabRow(page).locator('[data-testid^="workspace-tab-draft_saved_"]').first(),
   ).toBeVisible();
   await expect(page.getByTestId("workspace-pane-main")).toBeVisible();
   await expect(page.getByText("Paseo ran into a problem.", { exact: true })).toHaveCount(0);

@@ -1,4 +1,3 @@
-import type { Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import {
   chatOutlineRail,
@@ -15,6 +14,7 @@ import {
 } from "../support/helpers/content-width";
 import { openFileExplorer, openFileFromExplorer } from "../support/helpers/file-explorer";
 import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
+import { widenSidePanel } from "../support/helpers/workspace-tabs";
 
 const ULTRAWIDE_VIEWPORT = { width: 2560, height: 1080 };
 const DESKTOP_VIEWPORT = { width: 1440, height: 900 };
@@ -22,27 +22,6 @@ const TRANSITION_VIEWPORT = { width: 1250, height: 900 };
 const DEFAULT_COLUMN = { min: 800, max: 820 };
 const WIDE_COLUMN = { min: 1180, max: 1200 };
 const FULL_COLUMN = { min: 2000, max: ULTRAWIDE_VIEWPORT.width };
-
-/** Drags the Side panel's resize handle left until the panel is at least `minWidth` wide. */
-async function widenSidePanel(page: Page, minWidth: number): Promise<number> {
-  const panel = page.getByTestId("workspace-explorer-sidebar");
-  const handle = page
-    .getByTestId("workspace-explorer-sidebar-resize-handle")
-    .getByRole("separator");
-  const bounds = await handle.boundingBox();
-  if (!bounds) throw new Error("Side panel resize handle is missing");
-  const before = (await panel.boundingBox())!.width;
-  const x = bounds.x + bounds.width / 2;
-  const y = bounds.y + 100;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x - (minWidth - before), y, { steps: 20 });
-  await page.mouse.up();
-  await expect
-    .poll(async () => (await panel.boundingBox())?.width ?? 0)
-    .toBeGreaterThanOrEqual(minWidth);
-  return (await panel.boundingBox())!.width;
-}
 
 test("resizes mounted chat content and keeps timeline and composer on one rail beside the outline", async ({
   page,
@@ -120,16 +99,20 @@ test("updates an open Markdown preview when the content width changes", async ({
     await openFileExplorer(page);
     await openFileFromExplorer(page, "README.md");
     const preview = page.getByTestId("markdown-preview-frame").first();
-    // The preview lives in the Side panel, so widen the panel until it can hold the Wide column.
-    const panelWidth = await widenSidePanel(page, WIDE_COLUMN.max + 100);
+    // The preview lives in the Side panel. Widen it past the Wide column by more than the panel's
+    // padding, so a Full column cannot be mistaken for a Wide one.
+    const panelWidth = await widenSidePanel(page, WIDE_COLUMN.max + 300);
     await expectContentColumnWidth(preview, DEFAULT_COLUMN);
 
     await chooseContentWidth(page, "Wide");
     await expectContentColumnWidth(preview, WIDE_COLUMN);
 
-    // Full fills the Side panel, less its padding.
+    // Full fills the Side panel, less its padding, and is wider than any Wide column.
     await chooseContentWidth(page, "Full");
-    await expectContentColumnWidth(preview, { min: panelWidth - 140, max: panelWidth });
+    await expectContentColumnWidth(preview, {
+      min: Math.max(panelWidth - 140, WIDE_COLUMN.max + 1),
+      max: panelWidth,
+    });
   } finally {
     await agent.cleanup();
   }
