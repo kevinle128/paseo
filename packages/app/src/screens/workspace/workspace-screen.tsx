@@ -2663,6 +2663,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
             serverId: normalizedServerId,
             workspaceId: normalizedWorkspaceId,
             target,
+            parentTabId: input.tab.tabId,
           });
         },
         onCloseCurrentTab:

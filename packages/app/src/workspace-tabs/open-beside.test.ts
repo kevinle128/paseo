@@ -60,6 +60,59 @@ describe("openWorkspacePreview", () => {
   });
 });
 
+describe("replacing a preview from a file tree in the Side panel", () => {
+  const preview = (path: string, parentTabId: string | null) =>
+    openWorkspacePreview({
+      workspaceKey: WORKSPACE_KEY,
+      serverId: "server-1",
+      workspaceId: "workspace-1",
+      target: { kind: "file", path },
+      parentTabId,
+    });
+
+  it("replaces the previous preview the same tree opened even while the tree is active", () => {
+    const store = useWorkspaceLayoutStore.getState();
+    const filesTabId = store.openTab({
+      workspaceKey: WORKSPACE_KEY,
+      target: { kind: "files" },
+      intent: "reveal",
+    });
+    const first = preview("src/a.ts", filesTabId);
+    // Choosing the next file means selecting the tree again, so the tree is the active tab.
+    store.focusTab(WORKSPACE_KEY, filesTabId ?? "");
+    const second = preview("src/b.ts", filesTabId);
+
+    const root = useWorkspaceLayoutStore.getState().layoutByWorkspace[WORKSPACE_KEY].root;
+    const targets = collectAllTabs(root).map((tab) => tab.target);
+    expect(second).toBe(first);
+    expect(targets).toContainEqual({ kind: "file", path: "src/b.ts" });
+    expect(targets).not.toContainEqual({ kind: "file", path: "src/a.ts" });
+  });
+
+  it("keeps a preview that has unsaved work and opens the next file as a new tab", () => {
+    const store = useWorkspaceLayoutStore.getState();
+    const filesTabId = store.openTab({
+      workspaceKey: WORKSPACE_KEY,
+      target: { kind: "files" },
+      intent: "reveal",
+    });
+    const first = preview("src/a.ts", filesTabId);
+    setPanelInstanceAttributes(
+      { serverId: "server-1", workspaceId: "workspace-1", tabId: first ?? "" },
+      { modified: true },
+    );
+    try {
+      const second = preview("src/b.ts", filesTabId);
+      expect(second).not.toBe(first);
+    } finally {
+      setPanelInstanceAttributes(
+        { serverId: "server-1", workspaceId: "workspace-1", tabId: first ?? "" },
+        { modified: false },
+      );
+    }
+  });
+});
+
 describe("previews under a sheet with unsaved work", () => {
   const sheetTarget = { kind: "file" as const, path: "src/draft.ts" };
   let sheetTabId: string | null = null;
