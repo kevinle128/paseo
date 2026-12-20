@@ -4,6 +4,8 @@ import { test, expect } from "../support/fixtures";
 import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 import { renameModalInput, renameModalSubmit } from "../support/helpers/rename";
 import type { SeedDaemonClient } from "../support/helpers/seed-client";
+import { closeMobileExplorer } from "../support/helpers/sidebar";
+import { ensureExplorerSidebar } from "../support/helpers/workspace-tabs";
 
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 
@@ -119,12 +121,15 @@ test("switcher footer creates tabs and returns to the existing chat", async ({
     await expect(page.getByRole("button", { name: /Switch tabs/ })).toHaveText("1");
 
     await createTabFromSwitcher(page, "New terminal");
-    await expect(page.getByRole("button", { name: /Switch tabs/ })).toHaveText("2");
+    // A terminal opens in the Side panel, so the switcher still counts only the Main panel's tabs.
+    await expect(page.getByRole("button", { name: /Switch tabs/ })).toHaveText("1");
+    await ensureExplorerSidebar(page);
     await expect(page.getByTestId("terminal-surface").filter({ visible: true })).toHaveCount(1);
+    await closeMobileExplorer(page);
     await captureScreen(page, testInfo, "compact-terminal-header");
 
     await createTabFromSwitcher(page, "New agent");
-    await expect(page.getByRole("button", { name: /Switch tabs/ })).toHaveText("3");
+    await expect(page.getByRole("button", { name: /Switch tabs/ })).toHaveText("2");
     await expect(
       page.getByRole("textbox", { name: "Message agent..." }).filter({ visible: true }),
     ).toHaveCount(1);
@@ -132,10 +137,10 @@ test("switcher footer creates tabs and returns to the existing chat", async ({
 
     await openTabSwitcher(page);
     await expect(page.getByText("Existing chat", { exact: true })).toBeVisible();
-    await captureScreen(page, testInfo, "switcher-three-tabs");
+    await captureScreen(page, testInfo, "switcher-two-tabs");
     await page.getByText("Existing chat", { exact: true }).click();
     await expect(page.getByRole("button", { name: "Bottom sheet backdrop" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /Switch tabs/ })).toHaveText("3");
+    await expect(page.getByRole("button", { name: /Switch tabs/ })).toHaveText("2");
 
     await openTabSwitcher(page);
     await expect(page.getByText("Existing chat", { exact: true })).toBeVisible();

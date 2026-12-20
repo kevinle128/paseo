@@ -1,20 +1,27 @@
 import { expect, test, type Page } from "../support/fixtures";
+import { runWorkspaceActionFromCommandCenter } from "../support/helpers/command-center-workspace-actions";
 import { gotoWorkspace } from "../support/helpers/launcher";
 import { seedWorkspace } from "../support/helpers/seed-client";
-import { dragTabIntoExplorer, ensureExplorerSidebar } from "../support/helpers/workspace-tabs";
 
 type SeededWorkspace = Awaited<ReturnType<typeof seedWorkspace>>;
-type Pane = "main" | "dock";
+type Pane = "main" | "split";
 
-const PANE_TEST_IDS: Record<Pane, string> = {
-  main: "workspace-pane-main",
-  dock: "workspace-explorer-sidebar",
+const PANE_SELECTORS: Record<Pane, string> = {
+  main: '[data-testid="workspace-pane-main"]',
+  split: '[data-testid^="workspace-pane-"]:not([data-testid="workspace-pane-main"])',
 };
 
 test.use({ viewport: { width: 1600, height: 900 } });
 
+test.beforeEach(async ({ page }) => {
+  // The move-to-pane shortcut is the macOS chord on every platform.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "platform", { get: () => "MacIntel" });
+  });
+});
+
 function pane(page: Page, which: Pane) {
-  return page.getByTestId(PANE_TEST_IDS[which]).filter({ visible: true });
+  return page.locator(PANE_SELECTORS[which]).filter({ visible: true });
 }
 
 function composerInput(page: Page, which: Pane) {
@@ -49,14 +56,16 @@ async function startRunningAgent(
   return agent.id;
 }
 
-/** Moves an agent's tab into the Explorer dock, then shows the other agent in the main pane. */
-async function dockAgentBesideMain(page: Page, dockAgentId: string, mainAgentId: string) {
-  await ensureExplorerSidebar(page);
-  await dragTabIntoExplorer(page, `agent_${dockAgentId}`);
-  await expect(agentTab(page, "dock", dockAgentId)).toBeVisible();
+/** Splits the main pane, moves one agent's tab into the new pane, then shows the other agent in the main pane. */
+async function splitAgentBesideMain(page: Page, splitAgentId: string, mainAgentId: string) {
+  await agentTab(page, "main", splitAgentId).click({ position: { x: 12, y: 13 } });
+  await runWorkspaceActionFromCommandCenter(page, "Split pane right");
+  await agentTab(page, "main", splitAgentId).click({ position: { x: 12, y: 13 } });
+  await page.keyboard.press("Meta+Alt+Shift+ArrowRight");
+  await expect(agentTab(page, "split", splitAgentId)).toBeVisible();
   // Click the tab's leading edge; its close button overlays the trailing edge on hover.
   await agentTab(page, "main", mainAgentId).click({ position: { x: 12, y: 13 } });
-  await expect(composerInput(page, "dock")).toBeVisible();
+  await expect(composerInput(page, "split")).toBeVisible();
 }
 
 async function focusComposer(page: Page, which: Pane) {
@@ -86,30 +95,30 @@ async function expectAgentRunning(workspace: SeededWorkspace, agentId: string) {
   expect(await agentStatus(workspace, agentId)).toBe("running");
 }
 
-test("Escape interrupts the agent whose composer had focus last, not the Explorer dock's", async ({
+test("Escape interrupts the agent whose composer had focus last, not the split pane's", async ({
   page,
 }) => {
   test.setTimeout(180_000);
-  const workspace = await seedWorkspace({ repoPrefix: "composer-escape-dock-" });
+  const workspace = await seedWorkspace({ repoPrefix: "composer-escape-split-" });
   try {
     await gotoWorkspace(page, workspace.workspaceId);
     const mainAgentId = await startRunningAgent(page, workspace, "main agent");
-    // The dock's composer mounts after the main pane's.
-    const dockAgentId = await startRunningAgent(page, workspace, "dock agent");
-    await dockAgentBesideMain(page, dockAgentId, mainAgentId);
+    // The split pane's composer mounts after the main pane's.
+    const splitAgentId = await startRunningAgent(page, workspace, "split agent");
+    await splitAgentBesideMain(page, splitAgentId, mainAgentId);
 
     await test.step("Escape after the main composer blurs interrupts only the main agent", async () => {
       await focusComposer(page, "main");
       await blurComposer(page, "main");
       await page.keyboard.press("Escape");
       await expectAgentInterrupted(workspace, mainAgentId);
-      await expectAgentRunning(workspace, dockAgentId);
+      await expectAgentRunning(workspace, splitAgentId);
     });
 
-    await test.step("Escape in the dock's composer interrupts the dock agent", async () => {
-      await focusComposer(page, "dock");
+    await test.step("Escape in the split pane's composer interrupts its agent", async () => {
+      await focusComposer(page, "split");
       await page.keyboard.press("Escape");
-      await expectAgentInterrupted(workspace, dockAgentId);
+      await expectAgentInterrupted(workspace, splitAgentId);
     });
   } finally {
     await workspace.cleanup();

@@ -280,8 +280,13 @@ export async function togglePin(scope: Locator, source: string, window: string) 
  * sidebar drawer has to be open.
  */
 export async function openUsageFromIcon(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Usage", exact: true }).click({ timeout: 30_000 });
-  await expect(usageModal(page)).toBeVisible();
+  const icon = page.getByRole("button", { name: "Usage", exact: true });
+  // A click that lands before the footer has hydrated, on a busy machine, opens nothing. Press
+  // again until the modal shows, and never press while it is already open.
+  await expect(async () => {
+    if ((await usageModal(page).count()) === 0) await icon.click({ timeout: 5_000 });
+    await expect(usageModal(page)).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 /** The footer's Usage item, its summary of pinned windows. */

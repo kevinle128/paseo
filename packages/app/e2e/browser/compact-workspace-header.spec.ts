@@ -5,6 +5,8 @@ import { seedWorkspace } from "../support/helpers/seed-client";
 import { openAgentRoute } from "../support/helpers/mock-agent";
 import { getServerId } from "../support/helpers/server-id";
 import { expectOpenTabCount } from "../support/helpers/sheet";
+import { closeMobileExplorer } from "../support/helpers/sidebar";
+import { ensureExplorerSidebar } from "../support/helpers/workspace-tabs";
 import {
   closeCompactWorkspaceMenu,
   goBackInMenu,
@@ -141,6 +143,14 @@ async function openWorkspaceWithScripts(page: Page) {
   }
 }
 
+/** Script terminals open in the Side panel, so the Main panel's tab count never changes. */
+async function expectScriptTerminalTabsInSidePanel(page: Page, count: number) {
+  await expectOpenTabCount(page, 1);
+  const explorer = await ensureExplorerSidebar(page);
+  await expect(explorer.locator('[data-testid^="workspace-tab-terminal_"]')).toHaveCount(count);
+  await closeMobileExplorer(page);
+}
+
 test("compact header menu runs, shows, and stops workspace scripts", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const workspace = await openWorkspaceWithScripts(page);
@@ -153,9 +163,9 @@ test("compact header menu runs, shows, and stops workspace scripts", async ({ pa
       await closeCompactWorkspaceMenu(page);
     });
 
-    await test.step("a stopped script runs from the Scripts page into a terminal tab", async () => {
+    await test.step("a stopped script runs from the Scripts page into a Side panel terminal tab", async () => {
       await runScriptFromScriptsPage(page, "lint");
-      await expectOpenTabCount(page, 2);
+      await expectScriptTerminalTabsInSidePanel(page, 1);
       await openCompactWorkspaceMenu(page);
       await expect(scriptsMenuRow(page)).toHaveAccessibleName(/^Scripts\s*lint$/);
       await closeCompactWorkspaceMenu(page);
@@ -163,7 +173,7 @@ test("compact header menu runs, shows, and stops workspace scripts", async ({ pa
 
     await test.step("two running scripts are counted on the root row", async () => {
       await runScriptFromScriptsPage(page, "web");
-      await expectOpenTabCount(page, 3);
+      await expectScriptTerminalTabsInSidePanel(page, 2);
       await openCompactWorkspaceMenu(page);
       await expect(scriptsMenuRow(page)).toHaveAccessibleName(/^Scripts\s*2 running$/);
       await closeCompactWorkspaceMenu(page);

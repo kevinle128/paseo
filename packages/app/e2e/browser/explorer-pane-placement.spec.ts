@@ -315,7 +315,16 @@ test("reloading a saved hidden generated Explorer recovers a usable workspace", 
   await expectNewLauncher(page);
   await seedCorruptedWorkspaceLayout(page, workspace.workspaceId);
   await page.reload();
-  await expectNewLauncher(page);
+  // The saved Explorer holds agent drafts. They belong in the Main panel, so loading moves them
+  // there instead of dropping them, and the workspace opens on one of them.
+  await expect(page.getByRole("textbox", { name: "Message agent..." })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(
+    mainTabRow(page).locator('[data-testid^="workspace-tab-draft_"]').first(),
+  ).toBeVisible();
+  await expect(page.getByTestId("workspace-pane-main")).toBeVisible();
+  await expect(page.getByText("Paseo ran into a problem.", { exact: true })).toHaveCount(0);
   await gotoWorkspace(page, otherWorkspace.workspaceId);
   await expect(draftTabChip(page)).toHaveCount(1);
 });
