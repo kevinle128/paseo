@@ -193,6 +193,7 @@ import {
   createWorkspaceAgentVisibilitySelector,
   workspaceAgentVisibilityEqual,
 } from "@/workspace-tabs/agent-visibility";
+import { isKeyboardFocusInSidePanel } from "@/screens/workspace/side-panel-focus";
 import { deriveWorkspacePaneState } from "@/screens/workspace/workspace-pane-state";
 import {
   buildWorkspacePaneContentModel,
@@ -1454,6 +1455,23 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       }),
     [uiTabs, workspaceLayout, unfocusedPaneId],
   );
+  const sidePanelTabState = useMemo(
+    () =>
+      explorerSidebarPaneId
+        ? deriveWorkspacePaneState({
+            layout: workspaceLayout,
+            tabs: uiTabs,
+            paneId: explorerSidebarPaneId,
+          })
+        : null,
+    [explorerSidebarPaneId, uiTabs, workspaceLayout],
+  );
+  // Tab commands act on the Side panel's active tab while keyboard focus is inside it.
+  const resolveCurrentTabState = useCallback(
+    () =>
+      sidePanelTabState && isKeyboardFocusInSidePanel() ? sidePanelTabState : focusedPaneTabState,
+    [focusedPaneTabState, sidePanelTabState],
+  );
   const viewedTimelineSync = useSessionStore(
     (state) => state.sessions[normalizedServerId]?.viewedTimelineSync ?? null,
   );
@@ -2238,7 +2256,7 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
 
   const handleWorkspaceCurrentTabFileAction = useCallback(
     (invocation: ActionInvocation): void | ActionDeclined => {
-      const target = activeTab?.descriptor.target;
+      const target = resolveCurrentTabState().activeTab?.descriptor.target;
       if (target?.kind !== "file") return;
       if (invocation.actionId === "paseo/workspace.tab.copy-file-path")
         void fileActions.copyPath(target.path);
@@ -2247,27 +2265,28 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       }
       return;
     },
-    [activeTab, fileActions],
+    [fileActions, resolveCurrentTabState],
   );
 
   const handleWorkspaceCurrentTabCloseAction = useCallback(
     (invocation: ActionInvocation): void | ActionDeclined => {
-      if (!activeTabId) return;
+      const currentTabId = resolveCurrentTabState().activeTabId;
+      if (!currentTabId) return;
       if (invocation.actionId === "paseo/workspace.tab.close-left") {
-        void handleCloseTabsToLeft(activeTabId);
+        void handleCloseTabsToLeft(currentTabId);
         return;
       }
       if (invocation.actionId === "paseo/workspace.tab.close-right") {
-        void handleCloseTabsToRight(activeTabId);
+        void handleCloseTabsToRight(currentTabId);
         return;
       }
       if (invocation.actionId === "paseo/workspace.tab.close-others") {
-        void handleCloseOtherTabs(activeTabId);
+        void handleCloseOtherTabs(currentTabId);
         return;
       }
       return DECLINED;
     },
-    [activeTabId, handleCloseOtherTabs, handleCloseTabsToLeft, handleCloseTabsToRight],
+    [handleCloseOtherTabs, handleCloseTabsToLeft, handleCloseTabsToRight, resolveCurrentTabState],
   );
 
   const handleWorkspaceTabAction = useCallback(
@@ -2279,14 +2298,17 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
         case "paseo/workspace.tab.menu.open":
           handleCreateNewTab({ paneId: focusedPaneTabState.pane?.id });
           return;
-        case "paseo/workspace.tab.close-current":
-          if (activeTabId) {
-            void handleCloseTabById(activeTabId);
+        case "paseo/workspace.tab.close-current": {
+          const currentTabId = resolveCurrentTabState().activeTabId;
+          if (currentTabId) {
+            void handleCloseTabById(currentTabId);
           }
           return;
+        }
         case "paseo/workspace.tab.navigate.index": {
           if (invocation.index === undefined) return DECLINED;
-          const next = tabs[invocation.index - 1] ?? null;
+          const current = resolveCurrentTabState();
+          const next = current.tabs.map((tab) => tab.descriptor)[invocation.index - 1] ?? null;
           if (next?.tabId) {
             navigateToTabId(next.tabId);
           }
@@ -2294,12 +2316,14 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
         }
         case "paseo/workspace.tab.previous":
         case "paseo/workspace.tab.next": {
-          if (tabs.length > 0) {
+          const current = resolveCurrentTabState();
+          const currentTabs = current.tabs.map((tab) => tab.descriptor);
+          if (currentTabs.length > 0) {
             const delta = invocation.actionId === "paseo/workspace.tab.next" ? 1 : -1;
-            const currentIndex = tabs.findIndex((tab) => tab.tabId === activeTabId);
+            const currentIndex = currentTabs.findIndex((tab) => tab.tabId === current.activeTabId);
             const fromIndex = currentIndex >= 0 ? currentIndex : 0;
-            const nextIndex = (fromIndex + delta + tabs.length) % tabs.length;
-            const next = tabs[nextIndex] ?? null;
+            const nextIndex = (fromIndex + delta + currentTabs.length) % currentTabs.length;
+            const next = currentTabs[nextIndex] ?? null;
             if (next?.tabId) {
               navigateToTabId(next.tabId);
             }
@@ -2311,13 +2335,12 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
       }
     },
     [
-      activeTabId,
       handleCloseTabById,
       handleCreateNewTab,
       handleCreateTerminal,
       focusedPaneTabState.pane?.id,
       navigateToTabId,
-      tabs,
+      resolveCurrentTabState,
     ],
   );
 

@@ -460,7 +460,7 @@ test.describe("CodeMirror workspace file editing", () => {
         .filter({ visible: true })
         .click();
       await editor(page).click();
-      await page.keyboard.press(process.platform === "darwin" ? "Meta+w" : "Alt+Shift+W");
+      await page.keyboard.press("Alt+Shift+W");
 
       await expect(page.getByTestId("workspace-tab-file_target.ts")).not.toBeVisible();
       await expect(
