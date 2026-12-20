@@ -2029,10 +2029,15 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surface0,
   },
   chromeRow: {
-    height: WORKSPACE_SECONDARY_HEADER_HEIGHT,
+    minHeight: WORKSPACE_SECONDARY_HEADER_HEIGHT,
     flexDirection: "row",
+    // The Side panel is 240-320px wide by default; the fixed button groups leave the URL bar no
+    // room there, so the row wraps and the URL bar keeps its basis instead of shrinking to zero.
+    flexWrap: "wrap",
     alignItems: "center",
     gap: theme.spacing[2],
+    rowGap: theme.spacing[1],
+    paddingVertical: theme.spacing[1],
     paddingHorizontal: theme.spacing[2],
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border,
@@ -2049,6 +2054,7 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: theme.spacing[1],
     flexShrink: 0,
+    marginLeft: "auto",
   },
   iconButton: {
     width: 28,
@@ -2075,7 +2081,9 @@ const styles = StyleSheet.create((theme) => ({
     opacity: 0.45,
   },
   urlBarWrap: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 140,
     minWidth: 0,
     height: 28,
     borderRadius: theme.borderRadius.md,
