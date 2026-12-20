@@ -8252,7 +8252,10 @@ export class CodexAppServerAgentSession implements AgentSession {
     );
   }
 
-  /** The read-only preset decides the sandbox and approvals; options may not widen them. */
+  /**
+   * The read-only preset decides the sandbox and approvals; options may not widen them. Native
+   * sub-agents stay off too, because a side chat cannot start other agents.
+   */
   private lockSideChatOptions(
     options: CodexProviderOptions,
     config: AgentSessionConfig,
@@ -8264,7 +8267,7 @@ export class CodexAppServerAgentSession implements AgentSession {
       sandbox_workspace_write: _workspaceWrite,
       ...locked
     } = options;
-    return locked;
+    return { ...locked, features: { ...locked.features, multi_agent_v2: false } };
   }
 
   private handleCommandApprovalRequest(params: unknown): Promise<unknown> {

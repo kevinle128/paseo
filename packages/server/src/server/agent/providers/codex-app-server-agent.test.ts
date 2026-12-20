@@ -1788,6 +1788,32 @@ describe("Codex app-server provider", () => {
     await expect(session.getCurrentMode()).resolves.toBe("read-only");
   });
 
+  test("a side chat turns native Codex sub-agents off even when options enable them", async () => {
+    const requests: Array<{ method: string; params: unknown }> = [];
+    const session = createSession({
+      thinkingOptionId: "medium",
+      providerOptions: { features: { multi_agent_v2: true } },
+      sideChat: { parentAgentId: "parent-1" },
+    });
+    session.currentThreadId = null;
+    session.activeForegroundTurnId = null;
+    session.client = {
+      request: vi.fn(async (method: string, params: unknown) => {
+        requests.push({ method, params });
+        return method === "thread/start" ? { thread: { id: "side-thread" } } : {};
+      }),
+    };
+
+    await session.startTurn("question");
+
+    expect(requests.find((req) => req.method === "thread/start")?.params).toMatchObject({
+      config: { features: { multi_agent_v2: false } },
+    });
+    expect(
+      (session as unknown as { providerOptions: Record<string, unknown> }).providerOptions,
+    ).toMatchObject({ features: { multi_agent_v2: false } });
+  });
+
   test("a side chat declines shell and file approval requests without asking the person", async () => {
     const session = createSideChatSession();
     const events: unknown[] = [];

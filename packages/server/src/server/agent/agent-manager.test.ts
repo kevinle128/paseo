@@ -18465,6 +18465,7 @@ describe("unattended Hub execution permission auto-deny", () => {
         requestId: string;
         response: AgentPermissionResponse;
       }> = [];
+      failResponses = false;
       private readonly pending = new Map<
         string,
         {
@@ -18484,6 +18485,9 @@ describe("unattended Hub execution permission auto-deny", () => {
         const entry = this.pending.get(requestId);
         if (!entry) {
           throw new Error(`No pending permission '${requestId}'`);
+        }
+        if (this.failResponses) {
+          throw new Error("The provider rejected the permission response");
         }
         this.pending.delete(requestId);
         this.receivedResponses.push({ requestId, response });
@@ -18695,6 +18699,39 @@ describe("unattended Hub execution permission auto-deny", () => {
       await expect(
         h.manager.switchAgentProvider(sideChat.id, { toProvider: "claude" } as never),
       ).rejects.toThrow(/side chat cannot switch provider/);
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  test("keeps a side chat's forbidden request from a person when the denial cannot be delivered", async () => {
+    const h = createPermissionPromptHarness();
+    try {
+      const sideChat = await h.manager.createAgent(
+        { provider: "codex", cwd: h.workdir, sideChat: { parentAgentId: "parent-1" } },
+        undefined,
+        { workspaceId: undefined, background: true },
+      );
+      const observedEvents: AgentManagerEvent[] = [];
+      const unsubscribe = h.manager.subscribe((event) => observedEvents.push(event), {
+        agentId: sideChat.id,
+        replayState: false,
+      });
+      const session = h.sessions.get(sideChat.id)!;
+      session.failResponses = true;
+
+      const result = await h.manager.runAgent(sideChat.id, "rm -rf ./*");
+      unsubscribe();
+
+      expect(result.canceled).toBe(true);
+      expect(session.receivedResponses).toEqual([]);
+      expect(h.manager.getAgent(sideChat.id)?.pendingPermissions.size).toBe(0);
+      expect(
+        observedEvents.some(
+          (event) => event.type === "agent_stream" && event.event.type === "permission_requested",
+        ),
+      ).toBe(false);
+      expect(h.attentionReasons.filter((entry) => entry.reason === "permission")).toEqual([]);
     } finally {
       await h.cleanup();
     }

@@ -7693,20 +7693,28 @@ export class AgentManager {
       agent.config.sideChat &&
       !isSideChatPermissionAllowed(event.request)
     ) {
+      // Fail closed: the request never reaches a person, even when the denial cannot be delivered.
+      flags.shouldDispatchEvent = false;
+      flags.shouldNotifyWaiters = false;
       try {
         await this.respondToPermission(agent.id, event.request.id, {
           behavior: "deny",
           message: SIDE_CHAT_DENY_MESSAGE,
         });
-        flags.shouldDispatchEvent = false;
-        flags.shouldNotifyWaiters = false;
-        return;
       } catch (error) {
         this.logger.warn(
           { err: error, agentId: agent.id, requestId: event.request.id },
-          "Failed to auto-deny permission request from a side chat",
+          "Failed to auto-deny permission request from a side chat; stopping its turn",
         );
+        // The provider still waits for an answer, so the turn would hang without this.
+        void this.cancelAgentRun(agent.id).catch((cancelError: unknown) => {
+          this.logger.warn(
+            { err: cancelError, agentId: agent.id },
+            "Failed to stop a side chat turn after a failed auto-deny",
+          );
+        });
       }
+      return;
     }
     if (
       !options?.fromHistory &&

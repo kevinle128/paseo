@@ -1637,7 +1637,7 @@ function ComposerContentImpl({
   );
 
   const runClientSlashCommand = useCallback(
-    (command: ClientSlashCommand, args?: string): boolean => {
+    (command: ClientSlashCommand, args?: string, restoreText?: string): boolean => {
       if (!onClientSlashCommand || !canRunClientSlashCommand(command)) return false;
 
       if (blurOnSubmit) {
@@ -1649,10 +1649,20 @@ function ComposerContentImpl({
       resetSuppression();
       setSendError(null);
       setIsProcessing(true);
+      const ownerKey = agentIdRef.current;
       void onClientSlashCommand(command, args)
         .catch((error) => {
           console.error("[Composer] Failed to run client slash command:", error);
           setSendError(error instanceof Error ? error.message : String(error));
+          // A failed command gives its typed text back, unless the input was used meanwhile.
+          if (
+            restoreText &&
+            isMountedRef.current &&
+            agentIdRef.current === ownerKey &&
+            textSource.getSnapshot() === ""
+          ) {
+            replaceUserInput(restoreText);
+          }
         })
         .finally(() => {
           setIsProcessing(false);
@@ -1667,6 +1677,7 @@ function ComposerContentImpl({
       resetSuppression,
       setSelectedAttachments,
       replaceUserInput,
+      textSource,
     ],
   );
 
@@ -1800,13 +1811,27 @@ function ComposerContentImpl({
   const runComposerClientCommand = useCallback(
     (text: string, hasAttachments: boolean, held?: HeldSubmit): boolean => {
       const dropCommand = held?.preserveInput === true;
+      if (hasAttachments) {
+        // `/side` never reaches this agent: its question and files would start work here.
+        const sideCommand = resolveClientSlashCommand({ text, hasAttachments: false });
+        if (sideCommand?.kind === "open-side-chat" && canRunClientSlashCommand(sideCommand)) {
+          setSendError(
+            t("composer.errors.removePluginCommandAttachments", { command: sideCommand.name }),
+          );
+          return true;
+        }
+      }
       const clientSlashCommand = resolveClientSlashCommand({ text, hasAttachments });
       if (clientSlashCommand && canRunClientSlashCommand(clientSlashCommand)) {
         if (dropCommand) {
           console.warn(`[Composer] Dropped ${text}: the draft changed while it waited`);
           return true;
         }
-        runClientSlashCommand(clientSlashCommand, clientSlashCommand.args);
+        runClientSlashCommand(
+          clientSlashCommand,
+          clientSlashCommand.args,
+          clientSlashCommand.args ? text : undefined,
+        );
         return true;
       }
       const pluginSlashCommand = resolvePluginClientSlashCommand({
@@ -1826,6 +1851,7 @@ function ComposerContentImpl({
       pluginClientSlashCommands,
       runClientSlashCommand,
       runPluginClientSlashCommand,
+      t,
     ],
   );
 

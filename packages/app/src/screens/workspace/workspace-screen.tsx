@@ -2959,11 +2959,14 @@ function WorkspaceScreenContent({ serverId, workspaceId, presence }: WorkspaceSc
     [createTerminalMutation.isPending, pendingTerminalCreateInput],
   );
   const showCreateBrowserTab = getIsElectron();
-  const focusedPaneAgentProvider = useSessionStore((state) =>
-    focusedPaneAgentId
-      ? (state.sessions[normalizedServerId]?.agents.get(focusedPaneAgentId)?.provider ?? null)
-      : null,
-  );
+  const focusedPaneAgentProvider = useSessionStore((state) => {
+    if (!focusedPaneAgentId) return null;
+    const session = state.sessions[normalizedServerId];
+    // A fetched agent outside the directory lives only in agentDetails, as in AgentPanel.
+    const agent =
+      session?.agents.get(focusedPaneAgentId) ?? session?.agentDetails.get(focusedPaneAgentId);
+    return agent?.provider ?? null;
+  });
   const sideChatParent = useMemo<SideChatParent | null>(
     () =>
       focusedPaneAgentId && focusedPaneAgentProvider
