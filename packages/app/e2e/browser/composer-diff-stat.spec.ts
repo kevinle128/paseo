@@ -17,8 +17,6 @@ import {
   openFilesPanel,
 } from "../support/helpers/workspace-tabs";
 
-const APP_SETTINGS_KEY = "@paseo:app-settings";
-
 function visibleMainPane(page: Page) {
   return page.getByTestId("workspace-pane-main").filter({ visible: true });
 }
@@ -75,12 +73,9 @@ async function seedChangedAgent(
   }
 }
 
-test("composer diff stat reveals Changes, then opens the diff in the configured side pane", async ({
+test("composer diff stat reveals Changes, then opens the diff in the Side panel", async ({
   page,
 }) => {
-  await page.addInitScript((settingsKey) => {
-    localStorage.setItem(settingsKey, JSON.stringify({ openInSidePane: { diffs: true } }));
-  }, APP_SETTINGS_KEY);
   const workspace = await seedChangedAgent("composer-diff-stat-side-");
 
   try {
@@ -98,10 +93,7 @@ test("composer diff stat reveals Changes, then opens the diff in the configured 
     await revealComposerChangesInExplorer(page);
     await openComposerDiff(page);
 
-    const sidePane = page
-      .locator('[data-testid^="workspace-pane-"]')
-      .filter({ visible: true })
-      .filter({ has: page.getByTestId("working-diff-panel") });
+    const sidePane = page.getByTestId("workspace-explorer-sidebar").filter({ visible: true });
     await expect(sidePane.getByTestId("workspace-tab-working_diff")).toBeVisible({
       timeout: 30_000,
     });
@@ -148,7 +140,7 @@ test("composer diff stat opens the compact explorer instead of a Changes tab", a
   }
 });
 
-test("composer diff stat reveals Changes, then opens the diff in the focused pane by default", async ({
+test("composer diff stat reveals Changes, then opens the diff beside the agent without splitting the Main panel", async ({
   page,
 }) => {
   const workspace = await seedChangedAgent("composer-diff-stat-tab-");
@@ -163,11 +155,12 @@ test("composer diff stat reveals Changes, then opens the diff in the focused pan
     await revealComposerChangesInExplorer(page);
     await openComposerDiff(page);
 
-    const mainPane = visibleMainPane(page);
-    await expect(mainPane.getByTestId("workspace-tab-working_diff")).toBeVisible({
+    const sidePane = page.getByTestId("workspace-explorer-sidebar").filter({ visible: true });
+    await expect(sidePane.getByTestId("workspace-tab-working_diff")).toBeVisible({
       timeout: 30_000,
     });
-    await expect(mainPane.getByTestId("working-diff-panel")).toBeVisible({ timeout: 30_000 });
+    await expect(sidePane.getByTestId("working-diff-panel")).toBeVisible({ timeout: 30_000 });
+    await expect(visibleMainPane(page).getByTestId("working-diff-panel")).toHaveCount(0);
     await expect(
       page.locator('[data-testid^="workspace-pane-"]').filter({ visible: true }),
     ).toHaveCount(1);
@@ -224,7 +217,7 @@ test.describe("review comments", () => {
     try {
       await test.step("Open a compact sheet with reachable input and actions", async () => {
         await openReviewDiff(page, workspace);
-        await showCompactLayout(page);
+        await showCompactDiff(page);
         await tapFirstAddedDiffLine(page);
         await expectCompactCommentSheet(page);
       });
@@ -316,9 +309,13 @@ async function sendFeedback(page: Page, count: number) {
   await page.getByRole("button", { name: `Send feedback (${count})`, exact: true }).click();
 }
 
-async function expectFeedbackSent(page: Page, recipient: string) {
+async function expectFeedbackSent(
+  page: Page,
+  recipient: string,
+  surface: Locator = page.getByTestId("working-diff-panel"),
+) {
   await expect(page.getByTestId("app-toast")).toHaveText(`Feedback sent to ${recipient}`);
-  await expect(page.getByTestId("working-diff-panel")).toBeVisible();
+  await expect(surface).toBeVisible();
 }
 
 test.describe("send review feedback", () => {
@@ -339,7 +336,7 @@ test.describe("send review feedback", () => {
           buffer: Buffer.from("Unrelated draft attachment"),
         });
         await selectDiffTab(page);
-        await showCompactLayout(page);
+        await showCompactDiff(page);
         await addSavedReview(page, "Please simplify this.");
       });
       await test.step("Send directly and stay on the diff", async () => {
@@ -370,7 +367,7 @@ test.describe("send review feedback", () => {
     try {
       await test.step("Send feedback from the Diff tab and hold its real request", async () => {
         await openReviewDiff(page, workspace);
-        await showCompactLayout(page);
+        await showCompactDiff(page);
         await addSavedReview(page, "One draft across surfaces");
         await sendFeedback(page, 1);
         await gate.waitForRequest();
@@ -385,7 +382,12 @@ test.describe("send review feedback", () => {
         ).toBeDisabled();
         expect(gate.requestCount()).toBe(1);
         gate.accept();
-        await expectFeedbackSent(page, "Composer diff stat");
+        // The compact Changes tab shows the diff inline, so it is the surface that stays open.
+        await expectFeedbackSent(
+          page,
+          "Composer diff stat",
+          compactReviewSurface(page).getByTestId("diff-file-0-body"),
+        );
       });
     } finally {
       await workspace.cleanup();
@@ -402,7 +404,7 @@ test.describe("send review feedback", () => {
         await openReviewDiff(page, workspace);
         await tapFirstAddedDiffLine(page);
         await fillReviewComment(page, "Body across presentations");
-        await showCompactLayout(page);
+        await showCompactDiff(page);
         await expectReviewEditorBody(page, "Body across presentations");
         await showWideLayout(page);
         await expectReviewEditorBody(page, "Body across presentations");
@@ -416,7 +418,7 @@ test.describe("send review feedback", () => {
         gate.accept();
         await expectFeedbackSent(page, "Composer diff stat");
         await expectReviewEditorBody(page, "Keep this unsaved edit");
-        await showCompactLayout(page);
+        await showCompactDiff(page);
         await expectReviewEditorBody(page, "Keep this unsaved edit");
         await saveReviewComment(page, "Keep this unsaved edit");
         await expectSavedReview(page, "Keep this unsaved edit");
@@ -459,7 +461,7 @@ test.describe("send review feedback", () => {
     try {
       await test.step("A saved comment whose diff disappears has no sendable context", async () => {
         await openReviewDiff(page, workspace);
-        await showCompactLayout(page);
+        await showCompactDiff(page);
         await addSavedReview(page, "Retain this orphan");
         await setReadmeDiff(workspace, false);
         await expectUnmatchedFeedback(page);
@@ -492,7 +494,7 @@ test.describe("send review feedback", () => {
       await test.step("The disabled action explains why in wide and compact layouts", async () => {
         await expectFeedbackUnavailable(page);
         await captureFeedback(page, "zero-wide");
-        await showCompactLayout(page);
+        await showCompactDiff(page);
         await expectFeedbackUnavailable(page);
         await expectSavedReview(page, "Keep until an agent is opened");
         await captureFeedback(page, "zero-compact");
@@ -532,7 +534,7 @@ test.describe("send review feedback", () => {
         await expectFeedbackFocused(page);
       });
       await test.step("Choose the second agent in the compact menu and stay on the diff", async () => {
-        await showCompactLayout(page);
+        await showCompactDiff(page);
         await captureFeedback(page, "cta-compact");
         await sendFeedback(page, 1);
         await expectRecipientMenu(page);
@@ -558,7 +560,7 @@ test.describe("send review feedback", () => {
     try {
       await test.step("A provider rejection retains the saved review", async () => {
         await openReviewDiff(page, workspace);
-        await showCompactLayout(page);
+        await showCompactDiff(page);
         await addSavedReview(page, "Initial feedback");
         await sendFeedback(page, 1);
         await expectFeedbackFailure(page);
@@ -585,7 +587,7 @@ test.describe("send review feedback", () => {
     try {
       await test.step("Hold the real request while feedback is pending", async () => {
         await openReviewDiff(page, workspace);
-        await showCompactLayout(page);
+        await showCompactDiff(page);
         await addSavedReview(page, "Sent version");
         await sendFeedback(page, 1);
         const request = await gate.waitForRequest();
@@ -631,6 +633,15 @@ test.describe("send review feedback", () => {
 async function showCompactLayout(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
 }
+// The compact layout closes the Side panel, so reopen it on the Diff tab.
+async function showCompactDiff(page: Page) {
+  await showCompactLayout(page);
+  await showSideTab(page, "working_diff");
+}
+async function showSideTab(page: Page, target: "changes_tree" | "working_diff") {
+  const explorer = await ensureExplorerSidebar(page);
+  await explorer.getByTestId(`workspace-tab-${target}`).click({ position: { x: 12, y: 13 } });
+}
 async function showWideLayout(page: Page) {
   await page.setViewportSize({ width: 1400, height: 900 });
 }
@@ -650,6 +661,8 @@ async function expectReviewAbsent(page: Page, body: string) {
 }
 async function reloadReview(page: Page) {
   await page.reload();
+  // A reload in the compact layout leaves the Side panel closed.
+  await showSideTab(page, "working_diff");
   await expect(page.getByTestId("working-diff-panel")).toBeVisible({ timeout: 30000 });
 }
 async function expectInlineCommentEditor(page: Page) {
@@ -794,6 +807,7 @@ async function jumpToReviewFile(page: Page, name: string) {
   await expect(reviewFileHeader(compactReviewSurface(page), name)).toBeInViewport();
 }
 async function navigateWideReviewFile(page: Page, name: string) {
+  await showSideTab(page, "changes_tree");
   const explorer = await ensureExplorerSidebar(page);
   await explorer.getByTestId("changes-tree-panel").getByText(name, { exact: true }).click();
   await expect(reviewFileHeader(page.getByTestId("working-diff-panel"), name)).toBeInViewport();

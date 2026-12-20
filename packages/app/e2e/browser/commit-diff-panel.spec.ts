@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Locator } from "@playwright/test";
 import { test, expect } from "../support/fixtures";
-import { openChangesTreePanel } from "../support/helpers/workspace-tabs";
+import { ensureExplorerSidebar, openChangesTreePanel } from "../support/helpers/workspace-tabs";
 
 const COMMIT_SUBJECT = "Show commit timestamps";
 
@@ -83,6 +83,9 @@ test("commit history shows dates and shares diff layout preferences", async ({
   );
 
   await page.setViewportSize({ width: 480, height: 900 });
+  // The compact layout closes the Side panel; reopen it to see the commit diff.
+  const explorer = await ensureExplorerSidebar(page);
+  await explorer.getByTestId(/^workspace-tab-commit_diff_/).click({ position: { x: 12, y: 13 } });
   await expect(panel.getByTestId("commit-diff-toolbar")).toHaveCount(0);
   await expect(panel.getByTestId("git-diff-canvas")).toBeVisible();
 });
