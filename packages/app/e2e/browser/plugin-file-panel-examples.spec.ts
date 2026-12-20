@@ -60,6 +60,8 @@ async function showFileInSidePanel(page: Page, fileName: string) {
   await sidePanel.getByTestId(`workspace-tab-file_${fileName}`).click();
 }
 
+type Reveal = (page: Page, fileName: string) => Promise<void>;
+
 /** Captures the current state wide, then compact once `ready` holds there, and returns to wide. */
 async function captureWideAndCompact(
   page: Page,
@@ -67,29 +69,32 @@ async function captureWideAndCompact(
   name: string,
   fileName: string,
   ready: () => Promise<void>,
-  reveal: (page: Page, fileName: string) => Promise<void> = showFileInSidePanel,
+  reveal: { compact: Reveal; wide: Reveal } = {
+    compact: showFileInSidePanel,
+    wide: showFileInSidePanel,
+  },
 ) {
   await capture(page, testInfo, `${name}-wide`);
   // The shell survives the breakpoint, so the previous layout's copy can still be on screen right
   // after a resize. Check `ready` only once the shell reports the new layout.
   await page.setViewportSize(COMPACT);
   await expect(page.getByTestId("compact-shell")).toBeVisible();
-  await reveal(page, fileName);
+  await reveal.compact(page, fileName);
   await ready();
   await capture(page, testInfo, `${name}-compact`);
   await page.setViewportSize(WIDE);
   await expect(page.getByTestId("wide-shell")).toBeVisible();
-  await reveal(page, fileName);
+  await reveal.wide(page, fileName);
   await ready();
 }
 
 /**
  * Going from wide to compact drops the "Open with" picker together with the Side panel, so showing
- * the picker again means opening the file afresh.
+ * the picker in the compact layout means opening the file afresh. The old picker animates out
+ * first, and its backdrop would block the Side panel until it is gone.
  */
-async function reopenFile(page: Page, fileName: string) {
-  // Going from compact to wide keeps the picker, and its backdrop would block the Side panel.
-  if ((await page.getByRole("button", { name: "Use", exact: true }).count()) > 0) return;
+async function reopenFileCompact(page: Page, fileName: string) {
+  await expect(page.getByRole("button", { name: "Use", exact: true })).toHaveCount(0);
   const sidePanel = await ensureExplorerSidebar(page);
   const tabId = `workspace-tab-file_${fileName}`;
   if ((await sidePanel.getByTestId(tabId).count()) > 0) {
@@ -103,6 +108,9 @@ async function reopenFile(page: Page, fileName: string) {
   // The compact sheet can close on open, so the tab is not always on screen to wait for.
   await openFileFromExplorer(page, fileName);
 }
+
+/** Going from compact to wide keeps the picker open, so there is nothing to reveal. */
+async function keepPicker() {}
 
 /** Turns on vim keybindings without discarding settings the test writes later. */
 async function enableVimKeybindings(page: Page) {
@@ -296,7 +304,7 @@ test("directory examples mount the PDF frame and write Markdown through the file
           ratio: 1,
         });
       },
-      reopenFile,
+      { compact: reopenFileCompact, wide: keepPicker },
     );
     await chooseRichMarkdown(page);
     await expect(page.getByRole("textbox", { name: "Rich Markdown editor" })).toContainText(
