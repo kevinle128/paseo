@@ -76,12 +76,14 @@ import {
   type AgentStreamEvent,
   type AgentTimelineItem,
   type AgentMetric,
+  type AgentModelDefinition,
   type AgentUsage,
   type AgentRuntimeInfo,
   type ConversationRewindResult,
   type ImportedTimelineEntry,
   type ImportableProviderSession,
   type ListImportableSessionsOptions,
+  type ProviderSnapshotEntry,
   type ProviderSwitchContextSummary,
   type ProviderSwitchTimelineItem,
   RewindAppliedError,
@@ -615,6 +617,14 @@ export interface AgentManagerOptions {
   resolvePaseoToolPolicy?: (provider: AgentProvider) => ProviderPaseoToolsPolicy | undefined;
   /** Resolve project-resource trust by opaque workspace ID. Missing/error is untrusted. */
   resolveWorkspaceProjectResourceApproval?: (workspaceId: string, cwd: string) => Promise<boolean>;
+  /**
+   * Reads a provider's catalogue from the provider snapshot, which saves it and calls the
+   * harness only when its version changed. Without it, a model-less create asks the client.
+   */
+  readProviderCatalog?: (input: {
+    provider: AgentProvider;
+    cwd: string;
+  }) => Promise<ProviderSnapshotEntry>;
   appendSystemPrompt?: string;
   agentStreamCoalesceWindowMs?: number;
   rescueTimeouts?: AgentManagerRescueTimeouts;
@@ -1345,6 +1355,7 @@ export class AgentManager {
   private readonly resolveWorkspaceProjectResourceApproval:
     | AgentManagerOptions["resolveWorkspaceProjectResourceApproval"]
     | undefined;
+  private readonly readProviderCatalog: AgentManagerOptions["readProviderCatalog"] | undefined;
   private acceptingAgentRegistrations = true;
 
   constructor(options: AgentManagerOptions) {
@@ -1361,6 +1372,7 @@ export class AgentManager {
     this.configurePaseoTools(options);
     this.resolvePaseoToolPolicy = options.resolvePaseoToolPolicy ?? (() => undefined);
     this.resolveWorkspaceProjectResourceApproval = options.resolveWorkspaceProjectResourceApproval;
+    this.readProviderCatalog = options.readProviderCatalog;
     this.appendSystemPrompt = options.appendSystemPrompt ?? "";
     this.logger = options.logger.child({ module: "agent", component: "agent-manager" });
     this.rescueTimeouts = {
@@ -8420,12 +8432,18 @@ export class AgentManager {
       return undefined;
     }
     try {
-      const catalog = await client.fetchCatalog({
-        scope: "workspace",
-        cwd: config.cwd,
-        force: false,
-      });
-      return (catalog.models.find((model) => model.isDefault) ?? catalog.models[0])?.id;
+      let models: AgentModelDefinition[];
+      if (this.readProviderCatalog) {
+        const entry = await this.readProviderCatalog({
+          provider: config.provider,
+          cwd: config.cwd,
+        });
+        models = entry.status === "ready" ? (entry.models ?? []) : [];
+      } else {
+        models = (await client.fetchCatalog({ scope: "workspace", cwd: config.cwd, force: false }))
+          .models;
+      }
+      return (models.find((model) => model.isDefault) ?? models[0])?.id;
     } catch {
       // Provider may not support model listing — leave model undefined.
       return undefined;

@@ -9,17 +9,20 @@ import { ClaudeAgentClient } from "./agent.js";
 import {
   CLAUDE_DISABLED_THINKING_OPTION_ID,
   claudeManifestModelSupportsFastMode,
+  isClaudeModelCommandArgument,
   normalizeClaudeManifestModelId,
   parseClaudeCodeVersion,
   resolveClaudeDisabledThinkingForModel,
 } from "./model-manifest.js";
 import { discoverClaudeModels } from "./model-discovery.js";
 import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
+import type { AgentModelDefinition } from "../../agent-sdk-types.js";
 import {
   findClaudeModel,
   getClaudeContextWindowMaxTokens,
   getClaudeModels,
   normalizeClaudeRuntimeModelId,
+  resolveObservedClaudeModelId,
 } from "./models.js";
 
 describe("getClaudeContextWindowMaxTokens", () => {
@@ -676,6 +679,167 @@ describe("ClaudeAgentClient.fetchCatalog", () => {
   });
 });
 
+const EFFORT_LEVELS: ModelInfo["supportedEffortLevels"] = ["low", "medium", "high", "xhigh", "max"];
+
+/** The rows Claude Code 2.1.354 reports through supportedModels(). */
+const HARNESS_ROWS_2_1_354: ModelInfo[] = [
+  {
+    value: "default",
+    resolvedModel: "claude-opus-5-6",
+    displayName: "Default (recommended)",
+    description: "Opus 5.6 · For complex work and everyday tasks",
+    supportedEffortLevels: EFFORT_LEVELS,
+  },
+  {
+    value: "opus",
+    resolvedModel: "claude-opus-5-6",
+    displayName: "Opus",
+    description: "Opus 5.6 · For complex work and everyday tasks",
+    supportedEffortLevels: EFFORT_LEVELS,
+  },
+  {
+    value: "fable",
+    resolvedModel: "claude-fable-5-2",
+    displayName: "Fable",
+    description: "Fable 5.2 · For your toughest challenges",
+    supportedEffortLevels: EFFORT_LEVELS,
+    supportsFastMode: true,
+  },
+  {
+    value: "sonnet",
+    resolvedModel: "claude-sonnet-5-6",
+    displayName: "Sonnet",
+    description: "Sonnet 5.6 · Most efficient for simpler tasks",
+    supportedEffortLevels: EFFORT_LEVELS,
+  },
+  {
+    value: "haiku",
+    resolvedModel: "claude-haiku-5-5",
+    displayName: "Haiku",
+    description: "Haiku 5.5 · Fastest for quick answers",
+    supportedEffortLevels: EFFORT_LEVELS,
+  },
+];
+
+async function fetchModelsFromHarness(
+  rows: ModelInfo[],
+  settings: unknown = {},
+): Promise<AgentModelDefinition[]> {
+  const configDir = await createClaudeConfigDir(settings);
+  const client = new ClaudeAgentClient({
+    logger: createTestLogger(),
+    resolveVersion: async () => "2.1.354",
+    runtimeSettings: { env: { CLAUDE_CONFIG_DIR: configDir } },
+    discoverModels: async () => rows,
+  });
+  const { models } = await client.fetchCatalog({
+    scope: "workspace",
+    cwd: configDir,
+    force: false,
+  });
+  return models;
+}
+
+describe("Claude catalog from the models Claude Code reports", () => {
+  it("lists every manifest model and adds the reported models the manifest lacks", async () => {
+    const models = await fetchModelsFromHarness(HARNESS_ROWS_2_1_354);
+    const ids = models.map((model) => model.id);
+
+    for (const manifestModel of getClaudeModels("2.1.354")) {
+      if (manifestModel.id.startsWith("claude-mythos-")) continue;
+      expect(ids).toContain(manifestModel.id);
+    }
+    expect(ids.filter((id) => id === "claude-opus-5-6")).toHaveLength(1);
+    expect(ids.filter((id) => id === "claude-sonnet-5-6")).toHaveLength(1);
+    expect(models.find((model) => model.id === "claude-opus-5-6")).toMatchObject({
+      label: "Opus 5.6",
+      description: "Opus 5.6 · For complex work and everyday tasks",
+    });
+    expect(models.find((model) => model.id === "claude-sonnet-5-6")?.label).toBe("Sonnet 5.6");
+  });
+
+  it("makes the model the harness default row resolves to the only default", async () => {
+    const models = await fetchModelsFromHarness(HARNESS_ROWS_2_1_354);
+
+    expect(models.filter((model) => model.isDefault).map((model) => model.id)).toEqual([
+      "claude-opus-5-6",
+    ]);
+  });
+
+  it("lets the settings.json model take the default over the harness default", async () => {
+    const models = await fetchModelsFromHarness(HARNESS_ROWS_2_1_354, {
+      model: "claude-sonnet-5-6",
+    });
+
+    expect(models.filter((model) => model.isDefault).map((model) => model.id)).toEqual([
+      "claude-sonnet-5-6",
+    ]);
+    expect(models.filter((model) => model.id === "claude-sonnet-5-6")).toHaveLength(1);
+  });
+
+  it("gives a reported model the context window of the newest manifest model of its family", async () => {
+    const models = await fetchModelsFromHarness(HARNESS_ROWS_2_1_354);
+
+    for (const id of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+      expect(models.find((model) => model.id === id)?.contextWindowMaxTokens).toBe(1_000_000);
+    }
+    expect(getClaudeContextWindowMaxTokens("claude-opus-5-6")).toBe(1_000_000);
+    expect(getClaudeContextWindowMaxTokens("claude-sonnet-5-6")).toBe(1_000_000);
+    expect(getClaudeContextWindowMaxTokens("glm-5.2")).toBeUndefined();
+  });
+
+  it("offers the reported effort levels with high as the default", async () => {
+    const models = await fetchModelsFromHarness(HARNESS_ROWS_2_1_354);
+    const opus = models.find((model) => model.id === "claude-opus-5-6");
+
+    expect(opus?.thinkingOptions?.map((option) => option.id)).toEqual([
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+    ]);
+    expect(opus?.defaultThinkingOptionId).toBe("high");
+  });
+
+  it("keeps the manifest definition of a model the harness also reports", async () => {
+    const models = await fetchModelsFromHarness(HARNESS_ROWS_2_1_354);
+    const manifest = getClaudeModels("2.1.354");
+
+    for (const id of ["claude-fable-5-2", "claude-haiku-5-5"]) {
+      expect(models.find((model) => model.id === id)).toEqual(
+        manifest.find((model) => model.id === id),
+      );
+    }
+    expect(claudeManifestModelSupportsFastMode("claude-fable-5-2")).toBe(true);
+  });
+
+  it("does not change the legacy flags of manifest models", async () => {
+    const withHarness = await fetchModelsFromHarness(HARNESS_ROWS_2_1_354);
+    const withoutHarness = await fetchModelsFromHarness([]);
+    const legacyIds = (models: AgentModelDefinition[]) =>
+      models.filter((model) => model.legacy).map((model) => model.id);
+
+    expect(legacyIds(withHarness)).toEqual(legacyIds(withoutHarness));
+  });
+
+  it("labels a row without a description separator by its display name and skips a row without a resolved model", async () => {
+    const models = await fetchModelsFromHarness([
+      {
+        value: "custom",
+        resolvedModel: "claude-opus-5-7",
+        displayName: "Opus Seven",
+        description: "The newest model",
+      },
+      { value: "alias-only", displayName: "Alias only", description: "Opus 5.8 · Unresolved" },
+    ]);
+
+    expect(models.find((model) => model.id === "claude-opus-5-7")?.label).toBe("Opus Seven");
+    expect(models.find((model) => model.label === "Alias only")).toBeUndefined();
+    expect(models.find((model) => model.id === "claude-opus-5-7")?.thinkingOptions).toBeUndefined();
+  });
+});
+
 describe("normalizeClaudeRuntimeModelId", () => {
   it("returns exact match for known model IDs", () => {
     expect(normalizeClaudeRuntimeModelId("claude-opus-5")).toBe("claude-opus-5");
@@ -753,6 +917,36 @@ describe("normalizeClaudeRuntimeModelId", () => {
     expect(normalizeClaudeRuntimeModelId("us.anthropic.claude-sonnet-5-20260101-v1:0")).toBe(
       "claude-sonnet-5",
     );
+  });
+});
+
+describe("normalizeClaudeRuntimeModelId for a version the manifest lacks", () => {
+  it.each([
+    "claude-opus-5-6",
+    "claude-sonnet-5-6",
+    "anthropic/claude-opus-5-6",
+    "us.anthropic.claude-opus-5-6-20270101-v1:0",
+    "claude-opus-5-6[1m]",
+    "claude-opus-5.6",
+  ])("does not fold %s onto an older manifest entry", (id) => {
+    expect(normalizeClaudeRuntimeModelId(id)).toBeNull();
+  });
+
+  it("keeps a dated single-segment id on its manifest entry", () => {
+    expect(normalizeClaudeRuntimeModelId("claude-opus-5-20260724")).toBe("claude-opus-5");
+    expect(normalizeClaudeRuntimeModelId("us.anthropic.claude-opus-5-20260724-v1:0")).toBe(
+      "claude-opus-5",
+    );
+  });
+
+  it("still accepts such an id as the argument of /model", () => {
+    expect(isClaudeModelCommandArgument("claude-opus-5-6")).toBe(true);
+    expect(isClaudeModelCommandArgument("claude-opus-5-6[1m]")).toBe(true);
+    expect(isClaudeModelCommandArgument("gpt-5")).toBe(false);
+  });
+
+  it("shows the raw id of a session that runs a version the manifest lacks", () => {
+    expect(resolveObservedClaudeModelId("claude-opus-5-6")).toBe("claude-opus-5-6");
   });
 });
 

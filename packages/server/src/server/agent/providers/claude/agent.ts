@@ -19,6 +19,7 @@ import {
   type CanUseTool,
   type HookCallback,
   type McpServerConfig as ClaudeSdkMcpServerConfig,
+  type ModelInfo,
   type PermissionMode,
   type PermissionResult,
   type PermissionUpdate,
@@ -49,6 +50,7 @@ import {
   normalizeClaudeRuntimeModelId,
   readClaudeSettingsModelId,
   resolveConfiguredClaudeModel,
+  resolveObservedClaudeModelId,
 } from "./models.js";
 import {
   CLAUDE_DISABLED_THINKING_OPTION_ID,
@@ -1768,6 +1770,8 @@ export class ClaudeAgentClient implements AgentClient {
   private readonly discoverModels: typeof discoverClaudeModels;
   readonly provider = "claude" as const;
   readonly capabilities = CLAUDE_CAPABILITIES;
+  readonly catalogRefresh = "on_demand" as const;
+  readonly catalogFollowsHarnessVersion = true;
   readonly installation: AgentClientInstallation = {
     installUrl: CLAUDE_INSTALL_URL,
     updateUrl: CLAUDE_UPDATE_URL,
@@ -1936,7 +1940,7 @@ export class ClaudeAgentClient implements AgentClient {
     }
     this.version = Promise.resolve(claudeCodeVersion);
     const env = this.buildProviderEnv();
-    let discoveredModelIds = new Set<string>();
+    let harnessRows: ModelInfo[] = [];
     let incomplete = false;
     try {
       const advertisedModels = await runProviderRefreshActivity(context, "models", () =>
@@ -1947,11 +1951,7 @@ export class ClaudeAgentClient implements AgentClient {
           signal: context?.signal,
         }),
       );
-      discoveredModelIds = new Set(
-        advertisedModels
-          .map((model) => normalizeClaudeRuntimeModelId(model.resolvedModel ?? model.value))
-          .filter((id): id is string => id !== null),
-      );
+      harnessRows = advertisedModels;
     } catch (error) {
       context?.signal.throwIfAborted();
       incomplete = true;
@@ -1965,7 +1965,7 @@ export class ClaudeAgentClient implements AgentClient {
         this.logger,
         claudeConfigDir(env),
         claudeCodeVersion,
-        discoveredModelIds,
+        harnessRows,
       ),
     );
     return {
@@ -2895,7 +2895,7 @@ class ClaudeAgentSession implements AgentSession {
         for (const row of rows) {
           const family = row.value.toLowerCase();
           if (family !== "sonnet" && family !== "opus") continue;
-          const resolved = normalizeClaudeRuntimeModelId(row.resolvedModel);
+          const resolved = resolveObservedClaudeModelId(row.resolvedModel);
           if (resolved) families[family] = resolved;
         }
         this.aliasFamilyModels = families;
@@ -3220,7 +3220,7 @@ class ClaudeAgentSession implements AgentSession {
   /** Remembers the model that answered a turn so a mode-dependent alias can show it. */
   private observeAnsweringModel(model: unknown): void {
     if (!this.hasModeDependentModel() || this.replayingHistory) return;
-    const normalized = normalizeClaudeRuntimeModelId(typeof model === "string" ? model : null);
+    const normalized = resolveObservedClaudeModelId(typeof model === "string" ? model : null);
     if (!normalized) return;
     this.rememberAnsweringModel(this.currentMode === "plan", normalized);
   }

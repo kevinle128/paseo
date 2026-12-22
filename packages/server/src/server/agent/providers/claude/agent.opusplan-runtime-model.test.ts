@@ -8,6 +8,11 @@ import type { ClaudeQueryInput } from "./query.js";
 const OUTSIDE_PLAN_MODEL = "claude-sonnet-5-5";
 const PLAN_MODEL = "claude-opus-4-8";
 
+// The models the CLI resolves its sonnet and opus aliases to; tests change them for a version
+// the manifest does not list.
+let outsidePlanModel = OUTSIDE_PLAN_MODEL;
+let planModel = PLAN_MODEL;
+
 // A turn that reports no model, as when the CLI has not answered under the alias yet.
 let reportModels = true;
 // A local command such as /model produces no model answer, only init.
@@ -40,7 +45,7 @@ class OpusPlanQuery {
         type: "assistant",
         message: {
           ...(reportModels && answerReportsModel
-            ? { model: this.mode === "plan" ? PLAN_MODEL : OUTSIDE_PLAN_MODEL }
+            ? { model: this.mode === "plan" ? planModel : outsidePlanModel }
             : {}),
           content: [{ type: "text", text: "ok" }],
         },
@@ -74,11 +79,11 @@ class OpusPlanQuery {
       { value: "default", displayName: "Default", description: "" },
       {
         value: "sonnet",
-        resolvedModel: OUTSIDE_PLAN_MODEL,
+        resolvedModel: outsidePlanModel,
         displayName: "Sonnet",
         description: "",
       },
-      { value: "opus", resolvedModel: PLAN_MODEL, displayName: "Opus", description: "" },
+      { value: "opus", resolvedModel: planModel, displayName: "Opus", description: "" },
     ];
   }
   [Symbol.asyncIterator]() {
@@ -170,6 +175,38 @@ test("a stale init model after a chat /model command is not taken for the outsid
   } finally {
     initModel = OUTSIDE_PLAN_MODEL;
     answerReportsModel = true;
+    await session.close();
+  }
+});
+
+test("an opusplan session names a model the manifest does not list by its own id", async () => {
+  outsidePlanModel = "claude-sonnet-5-6";
+  planModel = "claude-opus-5-6";
+  reportModels = false;
+  const { session, runTurn } = await createOpusPlanSession("opusplan", "plan");
+  try {
+    await runTurn("hello");
+    expect((await session.getRuntimeInfo()).extra?.runtimeModel).toBe("claude-opus-5-6");
+    await session.setMode("acceptEdits");
+    expect((await session.getRuntimeInfo()).extra?.runtimeModel).toBe("claude-sonnet-5-6");
+  } finally {
+    outsidePlanModel = OUTSIDE_PLAN_MODEL;
+    planModel = PLAN_MODEL;
+    reportModels = true;
+    await session.close();
+  }
+});
+
+test("an opusplan session remembers the id of an answer from a model the manifest does not list", async () => {
+  outsidePlanModel = "claude-sonnet-5-6";
+  planModel = "claude-opus-5-6";
+  const { session, runTurn } = await createOpusPlanSession("opusplan", "plan");
+  try {
+    await runTurn("inside plan");
+    expect((await session.getRuntimeInfo()).extra?.runtimeModel).toBe("claude-opus-5-6");
+  } finally {
+    outsidePlanModel = OUTSIDE_PLAN_MODEL;
+    planModel = PLAN_MODEL;
     await session.close();
   }
 });

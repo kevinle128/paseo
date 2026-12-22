@@ -1034,6 +1034,12 @@ export interface AgentClient {
   readonly capabilities: AgentCapabilityFlags;
   /** How ProviderSnapshotManager schedules and caches catalog discovery for this client. */
   readonly catalogRefresh?: ProviderCatalogRefreshMode;
+  /**
+   * The saved catalogue is tied to the installed harness version from the installation inspect,
+   * not to the binary file. A wrapper command keeps its file size and mtime when the harness
+   * behind it updates, so only the version shows the change. Internal; never sent to clients.
+   */
+  readonly catalogFollowsHarnessVersion?: boolean;
   /** Sessions honor `AgentLaunchContext.wrap`. The provider registry sets it from the provider contract. */
   supportsLaunchWrap?: boolean;
   /** Throw unless the live provider runtime can apply a wrap. Plugin providers connect to learn it. */
@@ -1061,7 +1067,8 @@ export interface AgentClient {
   getCatalogCacheKey?(options: FetchCatalogOptions): Promise<string | undefined>;
   /**
    * Optional fingerprint (`mtimeMs:size`) of the resolved provider binary, used to invalidate
-   * on-disk cached catalogs for `"on_demand"` providers when the CLI changes on disk.
+   * on-disk cached catalogs for `"on_demand"` providers when the CLI changes on disk. A client
+   * with `catalogFollowsHarnessVersion` is fingerprinted by `version:<reported version>` instead.
    */
   getCatalogBinaryFingerprint?(options: FetchCatalogOptions): Promise<string | undefined>;
   /**

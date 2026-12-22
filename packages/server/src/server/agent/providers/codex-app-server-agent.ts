@@ -8515,6 +8515,8 @@ function isCodexCreateConfigUnattended(input: AgentCreateConfigUnattendedInput):
 export class CodexAppServerAgentClient implements AgentClient {
   readonly provider = CODEX_PROVIDER;
   readonly capabilities = CODEX_APP_SERVER_CAPABILITIES;
+  readonly catalogRefresh = "on_demand" as const;
+  readonly catalogFollowsHarnessVersion = true;
   readonly isCreateConfigUnattended = isCodexCreateConfigUnattended;
   readonly installation: AgentClientInstallation = {
     installUrl: CODEX_INSTALL_URL,
@@ -8972,7 +8974,10 @@ export class CodexAppServerAgentClient implements AgentClient {
         client!.request("model/list", {}),
       );
       const parsedResponse = CodexModelListResponseSchema.safeParse(rawResponse);
-      const models = parsedResponse.success ? (parsedResponse.data.data ?? []) : [];
+      if (!parsedResponse.success) {
+        throw new Error("Codex returned a model list in an unexpected shape");
+      }
+      const models = parsedResponse.data.data ?? [];
       const configuredDefaults = await runProviderRefreshActivity(context, "config/read", () =>
         readCodexConfiguredDefaults(client!, this.logger),
       );
