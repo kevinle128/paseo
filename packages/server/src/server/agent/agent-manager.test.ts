@@ -3851,6 +3851,63 @@ test("reload releases the original writer before resuming the same session", asy
   }
 });
 
+test("a side chat is supported on a provider that extends claude or codex, not on one that extends anything else", () => {
+  const manager = new AgentManager({
+    clients: { codex: new TestAgentClient() },
+    registry: new AgentStorage(join(tmpdir(), "agent-manager-side-chat-support"), logger),
+    logger,
+    providerDefinitions: {
+      claude: { enabled: true },
+      codex: { enabled: true },
+      pi: { enabled: true },
+      "slp-claude-lead": { enabled: true, derivedFromProviderId: "claude" },
+      "slp-codex-peer": { enabled: true, derivedFromProviderId: "codex" },
+      "slp-pi-lead": { enabled: true, derivedFromProviderId: "pi" },
+      "slp-devin-peer": { enabled: true, derivedFromProviderId: "acp" },
+    },
+  });
+
+  expect(
+    ["claude", "codex", "slp-claude-lead", "slp-codex-peer"].map((id) =>
+      manager.supportsSideChat(id),
+    ),
+  ).toEqual([true, true, true, true]);
+  expect(
+    ["pi", "slp-pi-lead", "slp-devin-peer", "unknown"].map((id) => manager.supportsSideChat(id)),
+  ).toEqual([false, false, false, false]);
+});
+
+test("an ephemeral side chat is not reopened once it has closed", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-side-chat-ended-"));
+  const storage = new AgentStorage(join(workdir, "agents"), logger);
+  const manager = new AgentManager({
+    clients: { codex: new TestAgentClient() },
+    registry: storage,
+    logger,
+  });
+  try {
+    const created = await manager.createAgent(
+      {
+        provider: "codex",
+        cwd: workdir,
+        sideChat: { parentAgentId: "parent-1", ephemeral: true },
+      },
+      undefined,
+      { workspaceId: undefined, background: true },
+    );
+    await manager.closeAgent(created.id);
+    await storage.flush();
+
+    await expect(
+      ensureAgentLoaded(created.id, { agentManager: manager, agentStorage: storage, logger }),
+    ).rejects.toThrow("This side chat ended when Paseo restarted");
+    expect(manager.getAgent(created.id)).toBeNull();
+  } finally {
+    await storage.flush();
+    rmSync(workdir, { recursive: true, force: true });
+  }
+});
+
 test("opening during reload waits for the replacement", async () => {
   const workdir = mkdtempSync(join(tmpdir(), "agent-manager-reload-open-"));
   const storage = new AgentStorage(join(workdir, "agents"), logger);

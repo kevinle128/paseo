@@ -42,7 +42,7 @@ export interface WorkspaceTabClosePorts {
   reportError: (message: string) => void;
   getClient: (
     serverId: string,
-  ) => Pick<DaemonClient, "killTerminal" | "updateAgent" | "closeItems"> | null;
+  ) => Pick<DaemonClient, "killTerminal" | "updateAgent" | "closeItems" | "deleteAgent"> | null;
   queryClient: QueryClient;
 }
 
@@ -349,10 +349,13 @@ export function createWorkspaceTabClose(ports: WorkspaceTabClosePorts) {
     }
     if (target.kind === "side_chat") {
       const { agentId } = target;
-      // No prompt: a side chat is a snapshot that stays reachable from History.
+      // No prompt: a side chat keeps no history, so closing it deletes it.
       return whileClosing(workspaceKey, tabId, async () => {
         removeTab(workspaceKey, serverId, tabId, target);
-        void archiveAgent(ports.queryClient, { serverId, agentId }).catch(() => {});
+        void ports
+          .getClient(serverId)
+          ?.deleteAgent(agentId)
+          .catch(() => {});
         return true;
       });
     }

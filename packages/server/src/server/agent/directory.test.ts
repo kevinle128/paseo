@@ -45,6 +45,13 @@ beforeEach(async () => {
   await storage.upsert({ ...base, id: "background", workspaceId: "open", background: true });
   await storage.upsert({ ...base, id: "in-background-workspace", workspaceId: "hidden" });
   await storage.upsert({ ...base, id: "internal", workspaceId: "open", internal: true });
+  await storage.upsert({
+    ...base,
+    id: "side-chat",
+    workspaceId: "open",
+    background: true,
+    labels: { "paseo.side-chat-of": "visible" },
+  });
   const workspaces = [workspace("open", false), workspace("hidden", true)];
   directory = new AgentDirectory({
     storage,
@@ -76,6 +83,12 @@ test("default lists hide agents that are background or live in a background work
 
 test("inclusive lists show every background agent", async () => {
   expect(await listedIds(true)).toEqual(["background", "in-background-workspace", "visible"]);
+});
+
+test("no list shows a side chat, even an inclusive one", async () => {
+  for (const visibility of [false, true, "workspaces"] as const) {
+    expect(await listedIds(visibility)).not.toContain("side-chat");
+  }
 });
 
 test("workspace-only visibility hides agent-level background agents from older clients", async () => {

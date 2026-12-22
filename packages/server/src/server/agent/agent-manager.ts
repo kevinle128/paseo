@@ -1445,6 +1445,14 @@ export class AgentManager {
     }
   }
 
+  /** A provider that extends claude or codex runs on that adapter, so its side chat stays read-only. */
+  supportsSideChat(provider: AgentProvider): boolean {
+    return supportsSideChat(
+      provider,
+      (id) => this.providerDefinitions.get(id)?.derivedFromProviderId,
+    );
+  }
+
   getRegisteredProviderIds(): AgentProvider[] {
     return Array.from(this.clients.keys());
   }
@@ -2210,6 +2218,7 @@ export class AgentManager {
             owner: record.owner,
             background: record.background,
             env: record.launchEnv,
+            ...(config.sideChat?.ephemeral ? { persistSession: false } : {}),
           },
           // The stored agent's history is still its own; registration keeps it.
           { history: "keep" },
@@ -2257,7 +2266,7 @@ export class AgentManager {
         // A plugin hook cannot lift the side chat policy, nor move the agent to a provider that lacks it.
         sideChat: config.sideChat,
       };
-      if (config.sideChat && !supportsSideChat(config.provider)) {
+      if (config.sideChat && !this.supportsSideChat(config.provider)) {
         throw new Error("A plugin moved a side chat to a provider that cannot keep it read-only");
       }
       options = { ...options, env: request.env, metadata: request.metadata ?? options.metadata };
@@ -4880,7 +4889,7 @@ export class AgentManager {
       this.openTurnSnapshot(agent, Promise.resolve(startSnapshot));
       if (agent.config.sideChat?.context) {
         // The context went out with this turn; later turns carry only the user's text.
-        agent.config.sideChat = { parentAgentId: agent.config.sideChat.parentAgentId };
+        agent.config.sideChat = { ...agent.config.sideChat, context: undefined };
         this.emitState(agent);
       }
       return { turnId: result.turnId, effectivePrompt };

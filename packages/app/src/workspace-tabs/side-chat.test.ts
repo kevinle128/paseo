@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { getSideChatBlock, parseSideCommandArguments, resolveSideChatTitle } from "./side-chat";
 
 describe("getSideChatBlock", () => {
-  const host = { features: { sideChat: true } };
+  const host = { features: { sideChat: true, sideChatEphemeral: true } };
 
   it("allows Codex and Claude on a host that has side chats", () => {
     expect(getSideChatBlock({ parent: { provider: "codex" }, serverInfo: host })).toBeNull();
@@ -17,8 +17,42 @@ describe("getSideChatBlock", () => {
     expect(getSideChatBlock({ parent: { provider: "codex" }, serverInfo: { features: {} } })).toBe(
       "unsupported_host",
     );
+    expect(
+      getSideChatBlock({
+        parent: { provider: "codex" },
+        serverInfo: { features: { sideChat: true } },
+      }),
+    ).toBe("unsupported_host");
     for (const provider of ["opencode", "copilot", "pi"]) {
       expect(getSideChatBlock({ parent: { provider }, serverInfo: host })).toBe(
+        "unsupported_provider",
+      );
+    }
+  });
+});
+
+describe("getSideChatBlock with custom providers", () => {
+  const host = { features: { sideChat: true, sideChatEphemeral: true } };
+  const providerEntries = [
+    { provider: "slp-claude-lead", extends: "claude" },
+    { provider: "slp-codex-peer", extends: "codex" },
+    { provider: "slp-claude-nested", extends: "slp-claude-lead" },
+    { provider: "slp-pi-lead", extends: "pi" },
+    { provider: "slp-devin-peer", extends: "acp" },
+    { provider: "claude" },
+  ];
+
+  it("allows a provider that extends Codex or Claude, also through another custom provider", () => {
+    for (const provider of ["slp-claude-lead", "slp-codex-peer", "slp-claude-nested"]) {
+      expect(
+        getSideChatBlock({ parent: { provider }, serverInfo: host, providerEntries }),
+      ).toBeNull();
+    }
+  });
+
+  it("blocks a custom provider that extends pi or acp, and one the host does not list", () => {
+    for (const provider of ["slp-pi-lead", "slp-devin-peer", "unlisted"]) {
+      expect(getSideChatBlock({ parent: { provider }, serverInfo: host, providerEntries })).toBe(
         "unsupported_provider",
       );
     }

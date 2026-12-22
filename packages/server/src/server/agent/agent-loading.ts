@@ -10,6 +10,7 @@ import {
   isStoredAgentProviderAvailable,
   toAgentPersistenceHandle,
 } from "../persistence-hooks.js";
+import { SIDE_CHAT_ENDED_MESSAGE } from "./side-chat-policy.js";
 
 export class AgentNotFoundError extends Error {
   constructor(agentId: string) {
@@ -131,6 +132,7 @@ export async function ensureAgentLoaded(
   const initPromise = (async () => {
     await deps.agentManager.reconcilePendingProviderSwitch?.(agentId);
     const record = await requireLoadableRecord(agentId, deps);
+    if (record.config?.sideChat?.ephemeral) throw new Error(SIDE_CHAT_ENDED_MESSAGE);
     const validProviders = deps.validProviders ?? deps.agentManager.getRegisteredProviderIds();
     const handle = toAgentPersistenceHandle(validProviders, record.persistence);
 

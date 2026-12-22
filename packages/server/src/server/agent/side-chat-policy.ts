@@ -13,7 +13,15 @@ export interface SideChatPolicy {
    * it in front of that message and then clears it, so the first turn starts from the user's text.
    */
   context?: string;
+  /**
+   * The provider session leaves nothing on disk and cannot be reopened, so the side chat ends
+   * when the daemon restarts. Set at creation, never changed.
+   */
+  ephemeral?: boolean;
 }
+
+export const SIDE_CHAT_ENDED_MESSAGE =
+  "This side chat ended when Paseo restarted. Close it and open a new one.";
 
 export const SIDE_CHAT_DENY_MESSAGE =
   "This is a read-only side chat. You can read and search, but you cannot change files, git state, configuration or run commands that write.";

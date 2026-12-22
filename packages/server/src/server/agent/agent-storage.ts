@@ -39,7 +39,11 @@ const SERIALIZABLE_CONFIG_SCHEMA = z
     systemPrompt: z.string().nullable().optional(),
     mcpServers: z.record(z.string(), z.any()).nullable().optional(),
     sideChat: z
-      .object({ parentAgentId: z.string(), context: z.string().optional() })
+      .object({
+        parentAgentId: z.string(),
+        context: z.string().optional(),
+        ephemeral: z.boolean().optional(),
+      })
       .nullable()
       .optional(),
   })

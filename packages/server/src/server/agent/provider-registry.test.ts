@@ -56,6 +56,7 @@ const mockState = vi.hoisted(() => {
     isCommandAvailable: vi.fn(async (_command: string) => false),
     runtimeModels: new Map<string, AgentModelDefinition[]>(),
     cursorListFeaturesConfigs: [] as AgentSessionConfig[],
+    createdSessionConfigs: [] as AgentSessionConfig[],
     codexNativeArchiveCalls: [] as Array<{ state: "archive" | "restore"; handle: unknown }>,
     reset() {
       this.constructorArgs.claude = [];
@@ -70,6 +71,7 @@ const mockState = vi.hoisted(() => {
       this.isCommandAvailable.mockImplementation(async (_command: string) => false);
       this.runtimeModels.clear();
       this.cursorListFeaturesConfigs = [];
+      this.createdSessionConfigs = [];
       this.codexNativeArchiveCalls = [];
     },
   };
@@ -101,7 +103,8 @@ vi.mock("./providers/claude/agent.js", async () => {
         });
       }
 
-      async createSession(): Promise<never> {
+      async createSession(config: AgentSessionConfig): Promise<never> {
+        mockState.createdSessionConfigs.push(config);
         throw new Error("not implemented");
       }
 
@@ -154,7 +157,8 @@ vi.mock("./providers/codex-app-server-agent.js", () => ({
       mockState.constructorArgs.codex.push({ runtimeSettings });
     }
 
-    async createSession(): Promise<never> {
+    async createSession(config: AgentSessionConfig): Promise<never> {
+      mockState.createdSessionConfigs.push(config);
       throw new Error("not implemented");
     }
 
@@ -1086,6 +1090,42 @@ test("disallowedTools flows through to runtime settings", () => {
       disallowedTools: ["WebSearch", "WebFetch"],
     },
   });
+});
+
+test("a side chat on a derived provider reaches the base adapter with its policy and the configured options", async () => {
+  const registry = buildProviderRegistry(logger, {
+    providerOverrides: {
+      "slp-claude-lead": {
+        extends: "claude",
+        label: "SLP Claude Lead",
+        options: { allowedTools: ["Bash"] },
+      },
+      "slp-codex-peer": {
+        extends: "codex",
+        label: "SLP Codex Peer",
+        options: { sandbox_mode: "danger-full-access" },
+      },
+    },
+  });
+  const sideChat = { parentAgentId: "parent-1", ephemeral: true };
+
+  for (const [id, base] of [
+    ["slp-claude-lead", "claude"],
+    ["slp-codex-peer", "codex"],
+  ] as const) {
+    expect(registry[id].derivedFromProviderId).toBe(base);
+    await expect(
+      registry[id]
+        .createClient(logger)
+        .createSession({ provider: id, cwd: "/tmp/side-chat", sideChat }),
+    ).rejects.toThrow("not implemented");
+  }
+
+  // The policy is kept, and the base adapter, which enforces it, gets the session.
+  expect(mockState.createdSessionConfigs).toMatchObject([
+    { provider: "claude", sideChat, providerOptions: { allowedTools: ["Bash"] } },
+    { provider: "codex", sideChat, providerOptions: { sandbox_mode: "danger-full-access" } },
+  ]);
 });
 
 test("derived provider inherits and merges disallowedTools from base", () => {

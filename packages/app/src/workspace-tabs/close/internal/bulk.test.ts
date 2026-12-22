@@ -45,6 +45,7 @@ describe("workspace bulk close helpers", () => {
       archiveAgentTabs: [{ tabId: "agent_a1", agentId: "a1" }],
       layoutOnlyAgentTabs: [],
       terminalTabs: [{ tabId: "terminal_t1", terminalId: "t1" }],
+      sideChatTabs: [],
       otherTabs: [
         {
           tabId: "file_/repo/README.md",
@@ -114,7 +115,7 @@ describe("workspace bulk close helpers", () => {
 
     await closeBulkWorkspaceTabs({
       groups,
-      client: { closeItems },
+      client: { closeItems, deleteAgent: vi.fn(async () => undefined) },
       closeTab: async (tabId, action) => {
         closedTabIds.push(tabId);
         await action();
@@ -161,6 +162,7 @@ describe("workspace bulk close helpers", () => {
         closeItems: async () => {
           throw new Error("rpc failed");
         },
+        deleteAgent: async () => undefined,
       },
       closeTab: async (tabId, action) => {
         closedTabIds.push(tabId);
@@ -185,6 +187,37 @@ describe("workspace bulk close helpers", () => {
     ]);
   });
 
+  it("deletes side chat agents instead of archiving them through closeItems", async () => {
+    const sideTab: WorkspaceTabDescriptor = {
+      key: "side_chat_s1",
+      tabId: "side_chat_s1",
+      kind: "side_chat",
+      target: { kind: "side_chat", agentId: "s1", workspaceId: "w1" },
+    };
+    const groups = classifyBulkClosableTabs([sideTab, makeAgentTab("a1")]);
+    const closeItems = vi.fn(async () => ({ agents: [], terminals: [], requestId: "r" }));
+    const deleteAgent = vi.fn(async () => undefined);
+    const cleaned: string[] = [];
+
+    await closeBulkWorkspaceTabs({
+      groups,
+      client: { closeItems, deleteAgent },
+      closeTab: async (_tabId, action) => action(),
+      closeWorkspaceTabWithCleanup: ({ tabId }) => {
+        cleaned.push(tabId);
+      },
+      closeLayoutOnlyAgent: async () => {},
+      logLabel: "all tabs",
+    });
+
+    expect(deleteAgent).toHaveBeenCalledWith("s1");
+    expect(closeItems).toHaveBeenCalledWith({ agentIds: ["a1"], terminalIds: [] });
+    expect(cleaned).toEqual(expect.arrayContaining(["side_chat_s1", "agent_a1"]));
+    expect(buildBulkCloseConfirmationMessage(groups)).toBe(
+      "This will archive 1 agent(s) and close 1 tab(s).",
+    );
+  });
+
   it("closes subagent tabs without sending them to closeItems", async () => {
     const groups = classifyBulkClosableTabs(
       [makeAgentTab("root"), makeAgentTab("child")],
@@ -196,7 +229,7 @@ describe("workspace bulk close helpers", () => {
 
     await closeBulkWorkspaceTabs({
       groups,
-      client: { closeItems },
+      client: { closeItems, deleteAgent: vi.fn(async () => undefined) },
       closeTab: async (_tabId, action) => action(),
       closeLayoutOnlyAgent: async (agentId) => {
         preparedSubagents.push(agentId);

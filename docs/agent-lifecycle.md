@@ -293,8 +293,13 @@ normal behavior. Both flags are fixed at creation.
   the provider session reads it: Codex keeps the read-only sandbox whatever options say, and
   Claude denies every tool but reads, web reads and MCP tools in a `PreToolUse` hook that also
   runs for calls an allow rule would approve. A side chat gets no Paseo tools, cannot change mode
-  or provider, cannot create agents, and stays idle after a daemon restart: the next message
-  continues it. Closing its tab archives it.
+  or provider, and cannot create agents. It keeps no history: the provider session is ephemeral
+  (Codex `ephemeral` thread, Claude `persistSession: false`, whose transcript the adapter deletes
+  when the session closes), no list or discovery read returns it, and closing its tab deletes
+  the agent. The app picks the agent id and opens the tab before the daemon answers; repeating
+  the id returns the same side chat. A daemon restart ends it, because the provider session
+  cannot be reopened, and a send is refused with a message. A crash that skips the session close
+  can leave a Claude transcript on disk.
 
 `AgentDirectory` (`packages/server/src/server/agent/directory.ts`) owns visibility for lists.
 Default workspace and agent lists, including History requests, exclude background work;
