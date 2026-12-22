@@ -32,6 +32,9 @@ function createFakeDaemon() {
       requests.push(["killTerminal", terminalId]);
       return { terminalId, success: daemon.killSucceeds, requestId: "kill" };
     },
+    async deleteAgent(agentId: string) {
+      requests.push(["deleteAgent", agentId]);
+    },
     async archiveAgent(agentId: string) {
       requests.push(["archiveAgent", agentId]);
       return { archivedAt: "2026-11-01T00:00:00.000Z" };
@@ -470,7 +473,7 @@ describe("closing an agent tab", () => {
 });
 
 describe("closing a side chat tab", () => {
-  it("archives the side agent without asking, even while it is running", async () => {
+  it("deletes the side agent without asking, even while it is running", async () => {
     const { closeTab, dialog, daemon } = setup();
     seedAgent("side-1", { status: "running", background: true });
     const tabId = open({ kind: "side_chat", agentId: "side-1", workspaceId: WORKSPACE_ID });
@@ -479,10 +482,10 @@ describe("closing a side chat tab", () => {
 
     expect(openTabIds()).not.toContain(tabId);
     expect(dialog.prompts).toEqual([]);
-    await vi.waitFor(() => expect(daemon.requests).toEqual([["archiveAgent", "side-1"]]));
+    await vi.waitFor(() => expect(daemon.requests).toEqual([["deleteAgent", "side-1"]]));
   });
 
-  it("archives it when the tab closes together with others", async () => {
+  it("deletes it when the tab closes together with others", async () => {
     const { closeTabs, dialog, daemon } = setup();
     seedAgent("side-1", { background: true });
     const sideTab = open({ kind: "side_chat", agentId: "side-1", workspaceId: WORKSPACE_ID });
@@ -492,12 +495,7 @@ describe("closing a side chat tab", () => {
     await closeTabs(WORKSPACE_KEY, [sideTab, otherTab], "others");
 
     expect(openTabIds()).not.toContain(sideTab);
-    await vi.waitFor(() =>
-      expect(daemon.requests).toContainEqual([
-        "closeItems",
-        { agentIds: ["side-1"], terminalIds: [] },
-      ]),
-    );
+    await vi.waitFor(() => expect(daemon.requests).toContainEqual(["deleteAgent", "side-1"]));
   });
 });
 

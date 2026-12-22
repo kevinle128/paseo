@@ -1,4 +1,7 @@
-import { getParentAgentIdFromLabels } from "@getpaseo/protocol/agent-labels";
+import {
+  getParentAgentIdFromLabels,
+  SIDE_CHAT_PARENT_LABEL,
+} from "@getpaseo/protocol/agent-labels";
 import type { AgentSnapshotPayload } from "../messages.js";
 import type { WorkspaceRegistry } from "../workspace-registry.js";
 import type { AgentManager, ManagedAgent } from "./agent-manager.js";
@@ -129,9 +132,11 @@ export class AgentDirectory {
         if ((await this.deps.workspaces.get(id))?.background) backgroundWorkspaceIds.add(id);
       }
     }
+    // A side chat is reachable by its id only, whatever the background setting says.
     const matches = (
       agent: DiscoverableAgent & { archivedAt?: string | null; labels?: Record<string, string> },
     ) =>
+      !agent.labels?.[SIDE_CHAT_PARENT_LABEL] &&
       (filter?.includeArchived || !agent.archivedAt) &&
       admits(
         agent,

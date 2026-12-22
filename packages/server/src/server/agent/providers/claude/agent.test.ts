@@ -2148,7 +2148,7 @@ describe("ClaudeAgentSession features", () => {
   });
 
   describe("side chat tool gate", () => {
-    async function openSideChat() {
+    async function openSideChat(providerOptions?: Record<string, unknown>) {
       const { queryFactory } = createQueryMock();
       const client = new ClaudeAgentClient({
         logger,
@@ -2161,6 +2161,7 @@ describe("ClaudeAgentSession features", () => {
         model: "claude-opus-4-8",
         // A parent running without approvals must not carry over.
         modeId: "bypassPermissions",
+        ...(providerOptions ? { providerOptions } : {}),
         sideChat: { parentAgentId: "parent-1" },
       });
       await (session as unknown as { ensureQuery(): Promise<unknown> }).ensureQuery();
@@ -2234,6 +2235,29 @@ describe("ClaudeAgentSession features", () => {
         options.canUseTool?.("Bash", { command: "rm -rf ." }, {
           signal,
           toolUseID: "tool-2",
+        } as never),
+      ).resolves.toMatchObject({ behavior: "deny" });
+      expect(session.getPendingPermissions()).toEqual([]);
+      await session.close();
+    });
+
+    test("a derived provider's configured options cannot loosen the gate", async () => {
+      // What a provider that extends Claude carries in from its configuration.
+      const { session, options } = await openSideChat({
+        allowedTools: ["Bash", "Edit"],
+        settings: { permissions: { allow: ["Bash(*)", "Edit"] } },
+        sandbox: { enabled: false },
+      });
+      const signal = new AbortController().signal;
+
+      expect(options.permissionMode).toBe("default");
+      expect(options.allowDangerouslySkipPermissions).toBe(false);
+      await expect(runGate(options, "Bash")).resolves.toBe("deny");
+      await expect(runGate(options, "Edit")).resolves.toBe("deny");
+      await expect(
+        options.canUseTool?.("Bash", { command: "rm -rf ." }, {
+          signal,
+          toolUseID: "tool-1",
         } as never),
       ).resolves.toMatchObject({ behavior: "deny" });
       expect(session.getPendingPermissions()).toEqual([]);

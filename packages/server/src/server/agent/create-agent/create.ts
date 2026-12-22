@@ -282,7 +282,9 @@ async function resolveSessionCreateAgent(
       initialTitle: input.provisionalTitle,
       // Paseo never persists an internal agent, so nothing could resume its
       // provider session either. Same as the daemon's own ephemeral helpers.
-      ...(sessionConfig.internal ? { persistSession: false } : {}),
+      ...(sessionConfig.internal || sessionConfig.sideChat?.ephemeral
+        ? { persistSession: false }
+        : {}),
       workspaceId: requireResolvedWorkspaceId(workspaceId),
       background: input.background,
     },

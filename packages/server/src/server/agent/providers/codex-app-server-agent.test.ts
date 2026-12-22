@@ -1837,6 +1837,38 @@ describe("Codex app-server provider", () => {
     expect(events).toEqual([]);
   });
 
+  test("a side chat on a client that serves a derived provider is read-only too", async () => {
+    const client = createProviderWithFakeAppServer(createFakeCodexAppServer(), {
+      customProvider: { id: "slp-codex-peer", label: "SLP Codex Peer", extends: "codex" },
+    });
+    const session = await client.createSession({
+      provider: "codex",
+      cwd: "/workspace/project",
+      modeId: "full-access",
+      providerOptions: { sandbox_mode: "danger-full-access", approval_policy: "never" },
+      sideChat: { parentAgentId: "parent-1" },
+    });
+    const handlers = session as unknown as {
+      handleCommandApprovalRequest(params: unknown): Promise<unknown>;
+      handleFileChangeApprovalRequest(params: unknown): Promise<unknown>;
+    };
+
+    await expect(session.getCurrentMode()).resolves.toBe("read-only");
+    await expect(session.setMode("full-access")).rejects.toThrow(/read-only/);
+    await expect(
+      handlers.handleCommandApprovalRequest({
+        itemId: "item-1",
+        threadId: "t",
+        turnId: "u",
+        command: "rm -rf .",
+      }),
+    ).resolves.toEqual({ decision: "decline" });
+    await expect(
+      handlers.handleFileChangeApprovalRequest({ itemId: "item-2", threadId: "t", turnId: "u" }),
+    ).resolves.toEqual({ decision: "decline" });
+    await session.close();
+  });
+
   test("setMode and setThinkingOption return a next-turn notice while a turn is active", async () => {
     const session = createSession({ modeId: "auto", thinkingOptionId: "medium" });
 

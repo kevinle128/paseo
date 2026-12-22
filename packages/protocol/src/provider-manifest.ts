@@ -324,8 +324,23 @@ export function getAgentProviderDefinition(
 // Providers where a side chat's read-only rule is enforced by code (Codex sandbox, Claude tool gate).
 const SIDE_CHAT_PROVIDER_IDS: ReadonlySet<string> = new Set(["claude", "codex"]);
 
-export function supportsSideChat(provider: string): boolean {
-  return SIDE_CHAT_PROVIDER_IDS.has(provider);
+/**
+ * A provider that extends claude or codex runs on that adapter, so it keeps the same read-only
+ * enforcement. `extendsOf` names the provider a custom provider extends; one that extends `pi` or
+ * `acp` (or any other adapter) stays unsupported.
+ */
+export function supportsSideChat(
+  provider: string,
+  extendsOf?: (provider: string) => string | null | undefined,
+): boolean {
+  const seen = new Set<string>();
+  let current = provider;
+  for (;;) {
+    seen.add(current);
+    const base = extendsOf?.(current);
+    if (!base || seen.has(base)) return SIDE_CHAT_PROVIDER_IDS.has(current);
+    current = base;
+  }
 }
 
 export const BUILTIN_PROVIDER_IDS = AGENT_PROVIDER_DEFINITIONS.map((d) => d.id);

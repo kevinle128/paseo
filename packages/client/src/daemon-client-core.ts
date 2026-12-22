@@ -4872,7 +4872,7 @@ export class DaemonClientCore {
   /** Opens a read-only side chat on a Codex or Claude agent; resolves with the side agent id. */
   async createSideChat(
     parentAgentId: string,
-    options: { initialPrompt?: string; requestId?: string } = {},
+    options: { initialPrompt?: string; agentId?: string; requestId?: string } = {},
   ): Promise<{ agentId: string }> {
     const resolvedRequestId = this.createRequestId(options.requestId);
     const message = this.codec.parseInbound({
@@ -4880,6 +4880,7 @@ export class DaemonClientCore {
       parentAgentId,
       requestId: resolvedRequestId,
       ...(options.initialPrompt ? { initialPrompt: options.initialPrompt } : {}),
+      ...(options.agentId ? { agentId: options.agentId } : {}),
     });
     const payload = await this.sendRequest({
       requestId: resolvedRequestId,

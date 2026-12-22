@@ -2426,6 +2426,9 @@ export const AgentSideChatCreateRequestMessageSchema = z.object({
   type: z.literal("agent.side_chat.create.request"),
   parentAgentId: z.string(),
   initialPrompt: z.string().optional(),
+  // The caller picks the side agent's id so it can open the tab before the daemon answers.
+  // Repeating an id that already names a side chat of this parent returns that side chat.
+  agentId: z.uuid().optional(),
   requestId: z.string(),
 });
 
@@ -4564,6 +4567,8 @@ export const ServerInfoStatusPayloadSchema = z
         agentForkContextCursor: z.boolean().optional(),
         // COMPAT(sideChat): added in v0.20.3, remove gate after 2027-06-20.
         sideChat: z.boolean().optional(),
+        // COMPAT(sideChatEphemeral): added in v0.20.3, remove gate after 2027-06-21.
+        sideChatEphemeral: z.boolean().optional(),
         // COMPAT(providerSubagents): added in v0.1.107, remove gate after 2027-01-12.
         providerSubagents: z.boolean().optional(),
         // COMPAT(agentBackgroundWork): added after v0.11.0-beta.5, remove gate after 2027-04-06.

@@ -463,7 +463,16 @@ test("session create with an internal config skips provider session persistence"
     ...input,
     config: { provider: "codex", cwd: "/tmp/paseo-create-test" },
   });
+  await createAgentCommand(dependencies, {
+    ...input,
+    config: {
+      provider: "codex",
+      cwd: "/tmp/paseo-create-test",
+      sideChat: { parentAgentId: "parent", ephemeral: true },
+    },
+  });
 
+  expect(createAgent.mock.calls[2]?.[2]).toMatchObject({ persistSession: false });
   expect(createAgent).toHaveBeenNthCalledWith(
     1,
     expect.objectContaining({ provider: "codex", internal: true }),

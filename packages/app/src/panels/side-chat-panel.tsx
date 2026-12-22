@@ -1,10 +1,12 @@
 import { useTranslation } from "react-i18next";
 import invariant from "tiny-invariant";
 import { AgentEmbed, type EmbeddedComposer } from "@/agent-embed";
+import { LoadingState } from "@/components/ui/loading-state";
 import { useAgentDescriptor } from "@/agent-presentation";
 import { usePaneContext } from "@/panels/pane-context";
 import { definePanel, type PanelDescriptor } from "@/panels/panel-registry";
 import { useSessionStore } from "@/stores/session-store";
+import { usePendingSideChats } from "@/workspace-tabs/pending-side-chats";
 import { selectSideChatTitle } from "@/workspace-tabs/side-chat";
 
 // Defined once so the embed's memoized surface does not change on every render.
@@ -36,6 +38,8 @@ function useSideChatDescriptor(
 function SideChatPanel() {
   const { serverId, target } = usePaneContext();
   invariant(target.kind === "side_chat", "SideChatPanel requires a side chat target");
+  const isPending = usePendingSideChats((state) => state.agentIds.has(target.agentId));
+  if (isPending) return <LoadingState testID="side-chat-pending" />;
   return (
     <AgentEmbed
       serverId={serverId}

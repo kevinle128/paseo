@@ -6,6 +6,8 @@ export interface BulkClosableTabGroups {
   archiveAgentTabs: Array<{ tabId: string; agentId: string }>;
   layoutOnlyAgentTabs: Array<{ tabId: string; agentId: string }>;
   terminalTabs: Array<{ tabId: string; terminalId: string }>;
+  /** A side chat keeps no history, so closing it deletes the agent instead of archiving it. */
+  sideChatTabs: Array<{ tabId: string; agentId: string; target: WorkspaceTabDescriptor["target"] }>;
   otherTabs: Array<{ tabId: string; target: WorkspaceTabDescriptor["target"] }>;
 }
 
@@ -40,7 +42,7 @@ interface CloseWorkspaceTabWithCleanupInput {
 }
 
 interface CloseBulkWorkspaceTabsInput {
-  client: Pick<DaemonClient, "closeItems"> | null;
+  client: Pick<DaemonClient, "closeItems" | "deleteAgent"> | null;
   groups: BulkClosableTabGroups;
   closeTab: (tabId: string, action: () => Promise<void>) => Promise<void>;
   closeWorkspaceTabWithCleanup: (input: CloseWorkspaceTabWithCleanupInput) => void;
@@ -57,6 +59,7 @@ export function classifyBulkClosableTabs(
     archiveAgentTabs: [],
     layoutOnlyAgentTabs: [],
     terminalTabs: [],
+    sideChatTabs: [],
     otherTabs: [],
   };
 
@@ -71,8 +74,11 @@ export function classifyBulkClosableTabs(
       continue;
     }
     if (tab.target.kind === "side_chat") {
-      // Closing a side chat archives its agent, like an agent tab.
-      groups.archiveAgentTabs.push({ tabId: tab.tabId, agentId: tab.target.agentId });
+      groups.sideChatTabs.push({
+        tabId: tab.tabId,
+        agentId: tab.target.agentId,
+        target: tab.target,
+      });
       continue;
     }
     if (tab.target.kind === "terminal") {
@@ -89,8 +95,8 @@ export function buildBulkCloseConfirmationMessage(
   input: BulkClosableTabGroups,
   labels: BulkCloseConfirmationLabels = DEFAULT_BULK_CLOSE_CONFIRMATION_LABELS,
 ): string {
-  const { archiveAgentTabs, layoutOnlyAgentTabs, terminalTabs, otherTabs } = input;
-  const tabCount = layoutOnlyAgentTabs.length + otherTabs.length;
+  const { archiveAgentTabs, layoutOnlyAgentTabs, terminalTabs, sideChatTabs, otherTabs } = input;
+  const tabCount = layoutOnlyAgentTabs.length + sideChatTabs.length + otherTabs.length;
   if (archiveAgentTabs.length > 0 && terminalTabs.length > 0 && tabCount > 0) {
     return labels.all({
       agents: archiveAgentTabs.length,
@@ -182,6 +188,14 @@ export async function closeBulkWorkspaceTabs(input: CloseBulkWorkspaceTabsInput)
           tabId,
           target: { kind: "terminal", terminalId },
         });
+      }),
+    ),
+    ...groups.sideChatTabs.map(({ tabId, agentId, target }) =>
+      closeTab(tabId, async () => {
+        void client?.deleteAgent(agentId).catch((error) => {
+          warn?.(`[workspaceTabClose] Failed to delete side chat ${logLabel}`, { error, agentId });
+        });
+        closeWorkspaceTabWithCleanup({ tabId, target });
       }),
     ),
     ...groups.otherTabs.map(({ tabId, target }) =>

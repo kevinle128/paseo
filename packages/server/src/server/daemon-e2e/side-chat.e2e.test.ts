@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { AgentPromptInput, AgentSessionConfig } from "../agent/agent-sdk-types.js";
 import { createDaemonTestContext, type DaemonTestContext } from "../test-utils/index.js";
@@ -89,6 +90,26 @@ test("holds the snapshot until the first message, then sends it once, in front o
   const second = JSON.stringify(turns.at(-1)?.prompt);
   expect(second).toContain("And then?");
   expect(second).not.toContain("Side conversation boundary.");
+}, 60_000);
+
+test("uses the caller's id, hides the side chat from lists, repeats safely and deletes it with no record left", async () => {
+  const parent = await ctx.client.createAgent({ provider: "claude", cwd });
+  const agentId = randomUUID();
+
+  const first = await ctx.client.createSideChat(parent.id, { agentId });
+  const again = await ctx.client.createSideChat(parent.id, { agentId });
+
+  expect(first.agentId).toBe(agentId);
+  expect(again.agentId).toBe(agentId);
+  expect((await ctx.client.fetchAgent(agentId))?.agent.id).toBe(agentId);
+  for (const includeBackground of [false, true]) {
+    const listed = await ctx.client.fetchAgents({ includeBackground });
+    expect(listed.entries.map((entry) => entry.agent.id)).not.toContain(agentId);
+  }
+
+  await ctx.client.deleteAgent(agentId);
+
+  expect((await ctx.client.fetchAgent(agentId))?.agent ?? null).toBeNull();
 }, 60_000);
 
 test("refuses a provider that cannot enforce read-only, and an unknown parent", async () => {

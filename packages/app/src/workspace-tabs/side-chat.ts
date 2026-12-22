@@ -1,6 +1,11 @@
 import { useCallback } from "react";
 import { SIDE_CHAT_PARENT_LABEL } from "@getpaseo/protocol/agent-labels";
+import type { ProviderSnapshotEntry } from "@getpaseo/protocol/agent-types";
 import { supportsSideChat } from "@getpaseo/protocol/provider-manifest";
+import { providersSnapshotQueryRoot } from "@/data/providers-snapshot";
+import { queryClient } from "@/data/query-client";
+import { clearSideChatPending, markSideChatPending } from "@/workspace-tabs/pending-side-chats";
+import { collectAllTabs, useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { i18n } from "@/i18n/i18next";
 import { resolveAgentLabel } from "@/panels/tab-labels";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
@@ -18,18 +23,25 @@ export interface SideChatParent {
 export type SideChatBlock = "no_agent" | "unsupported_provider" | "unsupported_host";
 
 interface SideChatHostInfo {
-  features?: { sideChat?: boolean };
+  features?: { sideChat?: boolean; sideChatEphemeral?: boolean };
 }
 
 /** Why a side chat cannot open from `parent` on this host, or null when it can. */
 export function getSideChatBlock(input: {
   parent: Pick<SideChatParent, "provider"> | null;
   serverInfo: SideChatHostInfo | null;
+  /** The host's provider snapshot; a custom provider is judged by the provider it extends. */
+  providerEntries?: ReadonlyArray<{ provider: string; extends?: string }>;
 }): SideChatBlock | null {
   if (!input.parent) return "no_agent";
   // COMPAT(sideChat): added in v0.20.3, remove gate after 2027-06-20.
-  if (input.serverInfo?.features?.sideChat !== true) return "unsupported_host";
-  return supportsSideChat(input.parent.provider) ? null : "unsupported_provider";
+  // COMPAT(sideChatEphemeral): added in v0.20.3, remove gate after 2027-06-21. A host without it
+  // keeps side chat history and ignores the client's agent id.
+  const features = input.serverInfo?.features;
+  if (features?.sideChat !== true || features.sideChatEphemeral !== true) return "unsupported_host";
+  const extendsOf = (provider: string) =>
+    input.providerEntries?.find((entry) => entry.provider === provider)?.extends;
+  return supportsSideChat(input.parent.provider, extendsOf) ? null : "unsupported_provider";
 }
 
 const BLOCK_MESSAGE_KEYS = {
@@ -90,26 +102,59 @@ export function readSideChatTitle(serverId: string, agentId: string): string {
   return selectSideChatTitle(useSessionStore.getState(), serverId, agentId);
 }
 
+function hasTab(workspaceKey: string, tabId: string): boolean {
+  const layout = useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+  return layout ? collectAllTabs(layout.root).some((tab) => tab.tabId === tabId) : false;
+}
+
+function readProviderEntries(serverId: string) {
+  return queryClient
+    .getQueriesData<{ entries?: ProviderSnapshotEntry[] }>({
+      queryKey: providersSnapshotQueryRoot(serverId),
+    })
+    .flatMap(([, data]) => data?.entries ?? []);
+}
+
 /** Opens a side chat from `parent` and shows it in the Side panel. Throws when it cannot open. */
 export function useStartSideChat(serverId: string) {
   const client = useHostRuntimeClient(serverId);
   const serverInfo = useSessionStore((state) => state.sessions[serverId]?.serverInfo ?? null);
   return useCallback(
     async (input: { parent: SideChatParent | null; initialPrompt?: string }) => {
-      const block = getSideChatBlock({ parent: input.parent, serverInfo });
+      const block = getSideChatBlock({
+        parent: input.parent,
+        serverInfo,
+        providerEntries: readProviderEntries(serverId),
+      });
       if (block || !input.parent) throw new Error(sideChatBlockMessage(block ?? "no_agent"));
       if (!client) throw new Error(i18n.t("common.errors.daemonClientUnavailable"));
-      const { agentId } = await client.createSideChat(input.parent.agentId, {
-        initialPrompt: input.initialPrompt,
+      // The tab opens with an id the daemon will use, so it shows at once and the chat fills it.
+      const agentId = crypto.randomUUID();
+      const workspaceKey = buildWorkspaceTabPersistenceKey({
+        serverId,
+        workspaceId: input.parent.workspaceId,
       });
-      openWorkspaceSideChat({
-        workspaceKey: buildWorkspaceTabPersistenceKey({
-          serverId,
-          workspaceId: input.parent.workspaceId,
-        }),
+      markSideChatPending(agentId);
+      const tabId = openWorkspaceSideChat({
+        workspaceKey,
         agentId,
         workspaceId: input.parent.workspaceId,
       });
+      try {
+        await client.createSideChat(input.parent.agentId, {
+          initialPrompt: input.initialPrompt,
+          agentId,
+        });
+      } catch (error) {
+        if (workspaceKey && tabId) useWorkspaceLayoutStore.getState().closeTab(workspaceKey, tabId);
+        throw error;
+      } finally {
+        clearSideChatPending(agentId);
+      }
+      // Closed while it was being created: the close had nothing to delete yet.
+      if (workspaceKey && tabId && !hasTab(workspaceKey, tabId)) {
+        await client.deleteAgent(agentId).catch(() => undefined);
+      }
     },
     [client, serverId, serverInfo],
   );

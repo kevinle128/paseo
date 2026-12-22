@@ -232,7 +232,11 @@ describe("NewTabPanel launcher", () => {
 
   function hostSupportsSideChat(supported: boolean) {
     useSessionStore.setState({
-      sessions: { [SERVER_ID]: { serverInfo: { features: { sideChat: supported } } } } as never,
+      sessions: {
+        [SERVER_ID]: {
+          serverInfo: { features: { sideChat: supported, sideChatEphemeral: supported } },
+        },
+      } as never,
     });
   }
 

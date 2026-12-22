@@ -131,7 +131,6 @@ import {
   PARENT_AGENT_ID_LABEL,
   SIDE_CHAT_PARENT_LABEL,
 } from "@getpaseo/protocol/agent-labels";
-import { supportsSideChat } from "@getpaseo/protocol/provider-manifest";
 import { buildSideChatContextText, type SideChatPolicy } from "./agent/side-chat-policy.js";
 import { applyRecordPatch } from "./record-patch.js";
 import type { WorkspaceGitRuntimeSnapshot, WorkspaceGitService } from "./workspace-git-service.js";
@@ -4166,8 +4165,13 @@ export class Session {
     try {
       await this.agentManager.deleteAgentState(agentId);
     } catch (error) {
-      abandonAgentDeleteIfSupported(this.agentStorage, agentId);
-      throw error;
+      if (knownAgent?.labels?.[SIDE_CHAT_PARENT_LABEL]) {
+        // A side chat has no history worth keeping; its record goes even when the provider cannot clean up.
+        this.sessionLogger.warn({ err: error, agentId }, "Failed to clean up a deleted side chat");
+      } else {
+        abandonAgentDeleteIfSupported(this.agentStorage, agentId);
+        throw error;
+      }
     }
     await this.agentStorage.remove(agentId);
     // Directory removal is daemon-wide; agent_deleted below stays a source-scoped RPC reply.
@@ -9985,7 +9989,7 @@ export class Session {
         });
         return;
       }
-      if (!supportsSideChat(parent.provider)) {
+      if (!this.agentManager.supportsSideChat(parent.provider)) {
         respond({
           agentId: null,
           error: "This provider does not support a read-only side chat yet.",
@@ -9993,9 +9997,18 @@ export class Session {
         });
         return;
       }
+      if (msg.agentId) {
+        const existing =
+          this.agentManager.getAgent(msg.agentId) ?? (await this.agentStorage.get(msg.agentId));
+        if (existing?.labels?.[SIDE_CHAT_PARENT_LABEL] === parent.id) {
+          respond({ agentId: existing.id });
+          return;
+        }
+      }
       const snapshot = await this.buildAgentForkContext(parent.id);
       const policy: SideChatPolicy = {
         parentAgentId: parent.id,
+        ephemeral: true,
         context: buildSideChatContextText(snapshot.attachment.text),
       };
       const { agent } = await this.createSessionAgent(
@@ -10018,7 +10031,7 @@ export class Session {
             [SIDE_CHAT_PARENT_LABEL]: parent.id,
           },
         },
-        undefined,
+        msg.agentId,
         undefined,
         undefined,
         policy,
