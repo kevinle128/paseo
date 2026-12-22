@@ -6,9 +6,12 @@ import type { AgentModelDefinition } from "../../agent-sdk-types.js";
 import {
   buildClaudeModeDependentAliasModel,
   getClaudeCustomModelThinkingOptions,
+  getClaudeFamilyContextWindowMaxTokens,
+  getClaudeHarnessModels,
   getClaudeManifestModels,
   normalizeClaudeManifestModelId,
   normalizeClaudeRuntimeModelId as normalizeClaudeManifestRuntimeModelId,
+  type ClaudeHarnessModelRow,
 } from "./model-manifest.js";
 
 const CLAUDE_SETTINGS_MODEL_ENV_KEYS = [
@@ -55,22 +58,37 @@ export function getClaudeContextWindowMaxTokens(
   if (modelId?.trim().toLowerCase().endsWith("[1m]")) {
     return 1_000_000;
   }
-  return findClaudeModel(modelId)?.contextWindowMaxTokens;
+  return (
+    findClaudeModel(modelId)?.contextWindowMaxTokens ??
+    getClaudeFamilyContextWindowMaxTokens(modelId)
+  );
 }
 
 export async function getClaudeModelsWithSettings(
   logger: Logger,
   configDir: string,
   claudeCodeVersion?: string,
-  discoveredModelIds: ReadonlySet<string> = new Set(),
+  harnessRows: readonly ClaudeHarnessModelRow[] = [],
 ): Promise<AgentModelDefinition[]> {
-  const hardcodedModels = getClaudeManifestModels(claudeCodeVersion, discoveredModelIds);
-  const { models: settingsModels, defaultModelId } = await readClaudeSettings(logger, configDir);
-  if (settingsModels.length === 0) {
-    return hardcodedModels;
-  }
+  const discoveredModelIds = new Set(
+    harnessRows
+      .map((row) => normalizeClaudeRuntimeModelId(row.resolvedModel ?? row.value))
+      .filter((id): id is string => id !== null),
+  );
+  const harness = getClaudeHarnessModels(harnessRows, claudeCodeVersion);
+  const baseModels = [
+    ...harness.added,
+    ...getClaudeManifestModels(claudeCodeVersion, discoveredModelIds),
+  ];
+  const harnessDefaultId = baseModels.some((model) => model.id === harness.defaultModelId)
+    ? harness.defaultModelId
+    : null;
+  const { models: settingsModels, defaultModelId: settingsDefaultId } = await readClaudeSettings(
+    logger,
+    configDir,
+  );
 
-  const models = [...hardcodedModels];
+  const models = [...baseModels];
 
   for (const model of settingsModels) {
     const existingIndex = models.findIndex((candidate) => candidate.id === model.id);
@@ -87,8 +105,10 @@ export async function getClaudeModelsWithSettings(
     models.push(resolveConfiguredClaudeModel({ ...manifestModel, ...model }));
   }
 
-  // Claude Code starts model-less sessions on the settings.json `model`, so the catalog marks it
-  // as the default instead of the manifest's newest model.
+  // Claude Code starts model-less sessions on the settings.json `model`, then on the model its
+  // own default row resolves to; the catalog marks that one as the default instead of the
+  // manifest's newest model.
+  const defaultModelId = settingsDefaultId ?? harnessDefaultId;
   return defaultModelId === null
     ? models
     : models.map((model) => withDefaultFlag(model, defaultModelId));

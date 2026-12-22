@@ -571,6 +571,7 @@ function wrapClientProvider(
       return inner.capabilities;
     },
     catalogRefresh: inner.catalogRefresh,
+    catalogFollowsHarnessVersion: inner.catalogFollowsHarnessVersion,
     supportsLaunchWrap,
     createSession: async (config, launchContext, options) =>
       wrapSessionProvider(

@@ -20,12 +20,15 @@ import {
   AgentManagerShuttingDownError,
   commandMayHaveChangedExternalState,
   type AgentManagerEvent,
+  type AgentManagerOptions,
   type ManagedAgent,
 } from "./agent-manager.js";
 import { AgentStorage, parseStoredAgentRecord } from "./agent-storage.js";
 import { AgentTimeline, createStoredAgentTimeline } from "./timeline/index.js";
 import { DeferredTimelineBackend, openTestTimelineDatabase } from "./timeline/testing.js";
-import { AgentTurnStartCanceledError } from "./agent-sdk-types.js";
+import { AgentTurnStartCanceledError, type ProviderSnapshotEntry } from "./agent-sdk-types.js";
+import { ProviderSnapshotManager, readCatalogFromSnapshot } from "./provider-snapshot-manager.js";
+import { BUILTIN_PROVIDER_IDS } from "@getpaseo/protocol/provider-manifest";
 import { ForegroundPromptStart } from "./agent-run-state.js";
 import {
   CodexAppServerAgentClient,
@@ -2904,6 +2907,295 @@ test("normalizeConfig injects the provider default model while leaving mode omit
 
   expect(snapshot.config.model).toBe("gpt-5.4");
   expect(snapshot.config.modeId).toBeUndefined();
+});
+
+describe("default model from the provider snapshot", () => {
+  class CountingCatalogClient extends TestAgentClient {
+    catalogCalls = 0;
+
+    override async fetchCatalog() {
+      this.catalogCalls += 1;
+      return super.fetchCatalog();
+    }
+  }
+
+  function readyEntry(modelIds: string[]): ProviderSnapshotEntry {
+    return {
+      provider: "codex",
+      status: "ready",
+      enabled: true,
+      models: modelIds.map((id, index) => ({
+        provider: "codex",
+        id,
+        label: id,
+        isDefault: index === 1,
+      })),
+    } as ProviderSnapshotEntry;
+  }
+
+  async function createModelLessAgent(
+    readProviderCatalog: AgentManagerOptions["readProviderCatalog"],
+  ) {
+    const workdir = mkdtempSync(join(tmpdir(), "agent-manager-snapshot-default-test-"));
+    const client = new CountingCatalogClient();
+    const manager = new AgentManager({
+      clients: { codex: client },
+      readProviderCatalog,
+      logger,
+    });
+    const snapshot = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: undefined,
+    });
+    return { model: snapshot.config.model, client };
+  }
+
+  test("uses the default of the snapshot entry and does not ask the client for a catalogue", async () => {
+    const { model, client } = await createModelLessAgent(async () =>
+      readyEntry(["saved-first", "saved-default"]),
+    );
+
+    expect(model).toBe("saved-default");
+    expect(client.catalogCalls).toBe(0);
+  });
+
+  test("leaves the model unset while the snapshot entry is not ready", async () => {
+    const { model } = await createModelLessAgent(
+      async () => ({ ...readyEntry(["saved-first"]), status: "error" }) as ProviderSnapshotEntry,
+    );
+
+    expect(model).toBeUndefined();
+  });
+
+  test("still creates the agent with no model when reading the snapshot throws", async () => {
+    const { model } = await createModelLessAgent(async () => {
+      throw new Error("snapshot is unavailable");
+    });
+
+    expect(model).toBeUndefined();
+  });
+});
+
+describe("default model from a saved catalogue", () => {
+  /** A Codex client whose catalogue the snapshot manager saves and follows by version. */
+  class VersionedCatalogClient extends TestAgentClient {
+    readonly catalogRefresh = "on_demand" as const;
+    readonly catalogFollowsHarnessVersion = true;
+    version = "0.179.0";
+    failure: Error | null = null;
+    catalogCalls = 0;
+    readonly installation = {
+      inspect: async () => ({ status: "installed" as const, version: this.version }),
+    };
+
+    async getCatalogCacheKey() {
+      return "host";
+    }
+
+    override async fetchCatalog() {
+      this.catalogCalls += 1;
+      if (this.failure) throw this.failure;
+      return {
+        models: [
+          { provider: "codex", id: "saved-first", label: "Saved first" },
+          { provider: "codex", id: "saved-default", label: "Saved default", isDefault: true },
+        ],
+        modes: [],
+      };
+    }
+  }
+
+  function createSnapshotManager(client: VersionedCatalogClient, cachePath: string) {
+    return new ProviderSnapshotManager({
+      logger,
+      providerOverrides: Object.fromEntries(
+        BUILTIN_PROVIDER_IDS.filter((id) => id !== "codex").map((id) => [id, { enabled: false }]),
+      ),
+      extraClients: { codex: client },
+      catalogCachePath: cachePath,
+    });
+  }
+
+  async function createModelLessAgentThrough(manager: ProviderSnapshotManager) {
+    const workdir = mkdtempSync(join(tmpdir(), "agent-manager-saved-default-test-"));
+    const state = manager.getAgentManagerProviderState();
+    const agents = new AgentManager({
+      clients: state.clients,
+      providerDefinitions: state.providerDefinitions,
+      readProviderCatalog: readCatalogFromSnapshot(manager),
+      logger,
+    });
+    const snapshot = await agents.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: undefined,
+    });
+    return snapshot.config.model;
+  }
+
+  async function saveCatalog(client: VersionedCatalogClient, cachePath: string) {
+    const first = createSnapshotManager(client, cachePath);
+    try {
+      await first.getProvider({ provider: "codex", wait: true });
+    } finally {
+      await first.shutdown();
+    }
+  }
+
+  test("after a restart a model-less create uses the saved default and does not call the harness", async () => {
+    const cachePath = join(
+      mkdtempSync(join(tmpdir(), "agent-manager-saved-cache-")),
+      "catalogs.json",
+    );
+    const client = new VersionedCatalogClient();
+    await saveCatalog(client, cachePath);
+    expect(client.catalogCalls).toBe(1);
+
+    const restarted = createSnapshotManager(client, cachePath);
+    try {
+      expect(await createModelLessAgentThrough(restarted)).toBe("saved-default");
+    } finally {
+      await restarted.shutdown();
+    }
+    expect(client.catalogCalls).toBe(1);
+  });
+
+  test("when the harness fails a model-less create still uses the saved default", async () => {
+    const cachePath = join(
+      mkdtempSync(join(tmpdir(), "agent-manager-saved-cache-")),
+      "catalogs.json",
+    );
+    const client = new VersionedCatalogClient();
+    await saveCatalog(client, cachePath);
+
+    client.version = "0.180.0";
+    client.failure = new Error("harness is offline");
+    const restarted = createSnapshotManager(client, cachePath);
+    try {
+      expect(await createModelLessAgentThrough(restarted)).toBe("saved-default");
+    } finally {
+      await restarted.shutdown();
+    }
+    expect(client.catalogCalls).toBe(2);
+  });
+});
+
+describe("default model of a custom provider extending claude from a saved catalogue", () => {
+  const CUSTOM_PROVIDER = "custom-claude";
+
+  /**
+   * A stand-in for the claude command: `--version` prints the version in `version.txt`; any other
+   * call is a harness call, which is logged and fails.
+   */
+  function createFakeClaude(): {
+    script: string;
+    setVersion(v: string): void;
+    harnessCalls(): number;
+  } {
+    const dir = mkdtempSync(join(tmpdir(), "agent-manager-custom-claude-"));
+    const script = join(dir, "claude");
+    writeFileSync(
+      script,
+      `#!/usr/bin/env bash
+if [ "$1" = "--version" ]; then echo "$(cat "${dir}/version.txt") (Claude Code)"; exit 0; fi
+echo call >> "${dir}/calls.log"
+exit 1
+`,
+      { mode: 0o755 },
+    );
+    writeFileSync(join(dir, "version.txt"), "2.1.354");
+    return {
+      script,
+      setVersion: (version) => writeFileSync(join(dir, "version.txt"), version),
+      harnessCalls: () => {
+        try {
+          return readFileSync(join(dir, "calls.log"), "utf8").split("\n").filter(Boolean).length;
+        } catch {
+          return 0;
+        }
+      },
+    };
+  }
+
+  /** The saved entry of an earlier run at harness version 2.1.354. */
+  function writeSavedCatalog(cachePath: string): void {
+    mkdirSync(join(cachePath, ".."), { recursive: true });
+    const models = [
+      { provider: CUSTOM_PROVIDER, id: "saved-first", label: "Saved first" },
+      { provider: CUSTOM_PROVIDER, id: "saved-default", label: "Saved default", isDefault: true },
+    ];
+    writeFileSync(
+      cachePath,
+      JSON.stringify({
+        version: 1,
+        entries: {
+          [CUSTOM_PROVIDER]: {
+            '["provider","host"]': {
+              fetchedAt: "2026-12-22T00:00:00.000Z",
+              binaryFingerprint: "version:2.1.354",
+              catalog: { models, modes: [] },
+            },
+          },
+        },
+      }),
+    );
+  }
+
+  async function createModelLessAgentOnCustomClaude(script: string, cachePath: string) {
+    const manager = new ProviderSnapshotManager({
+      logger,
+      providerOverrides: {
+        ...Object.fromEntries(BUILTIN_PROVIDER_IDS.map((id) => [id, { enabled: false }])),
+        [CUSTOM_PROVIDER]: { extends: "claude", label: "Custom Claude", command: [script] },
+      },
+      catalogCachePath: cachePath,
+    });
+    try {
+      const state = manager.getAgentManagerProviderState();
+      const sessionClient = new TestAgentClient(CUSTOM_PROVIDER);
+      const agents = new AgentManager({
+        clients: { ...state.clients, [CUSTOM_PROVIDER]: sessionClient },
+        providerDefinitions: state.providerDefinitions,
+        readProviderCatalog: readCatalogFromSnapshot(manager),
+        logger,
+      });
+      const workdir = mkdtempSync(join(tmpdir(), "agent-manager-custom-claude-cwd-"));
+      const snapshot = await agents.createAgent(
+        { provider: CUSTOM_PROVIDER, cwd: workdir },
+        undefined,
+        { workspaceId: undefined },
+      );
+      return snapshot.config.model;
+    } finally {
+      await manager.shutdown();
+    }
+  }
+
+  test("after a restart a model-less create uses the saved default and does not call the harness", async () => {
+    const claude = createFakeClaude();
+    const cachePath = join(
+      mkdtempSync(join(tmpdir(), "agent-manager-custom-cache-")),
+      "catalogs.json",
+    );
+    writeSavedCatalog(cachePath);
+
+    expect(await createModelLessAgentOnCustomClaude(claude.script, cachePath)).toBe(
+      "saved-default",
+    );
+    expect(claude.harnessCalls()).toBe(0);
+  });
+
+  test("a new harness version is tried once and a failing harness keeps the saved default", async () => {
+    const claude = createFakeClaude();
+    const cachePath = join(
+      mkdtempSync(join(tmpdir(), "agent-manager-custom-cache-")),
+      "catalogs.json",
+    );
+    writeSavedCatalog(cachePath);
+    claude.setVersion("2.1.355");
+
+    expect(await createModelLessAgentOnCustomClaude(claude.script, cachePath)).toBe(
+      "saved-default",
+    );
+    expect(claude.harnessCalls()).toBe(1);
+  });
 });
 
 test("normalizeConfig leaves Claude mode omitted", async () => {

@@ -131,6 +131,7 @@ function createClient(
 ): AgentClient {
   return {
     provider,
+    catalogRefresh: "background",
     capabilities: {
       supportsStreaming: false,
       supportsSessionPersistence: false,
@@ -434,7 +435,7 @@ describe("ProviderSnapshotManager background refresh", () => {
         catalogRefresh,
       };
     };
-    const enabled = new Set<AgentProvider>(["claude", "codex", "copilot", "opencode"]);
+    const enabled = new Set<AgentProvider>(["claude", "pi", "copilot", "opencode"]);
     const providerOverrides = Object.fromEntries(
       BUILTIN_PROVIDER_IDS.filter((id) => !enabled.has(id)).map((id) => [id, { enabled: false }]),
     );
@@ -443,7 +444,7 @@ describe("ProviderSnapshotManager background refresh", () => {
       providerOverrides,
       extraClients: {
         claude: createTaggedClient("claude", "background"),
-        codex: createTaggedClient("codex"),
+        pi: createTaggedClient("pi"),
         copilot: createTaggedClient("copilot", "on_demand"),
         opencode: createTaggedClient("opencode", "on_demand"),
       },
@@ -451,7 +452,7 @@ describe("ProviderSnapshotManager background refresh", () => {
     });
     try {
       await timers.advanceMinutes(75);
-      expect(probes.map((probe) => probe.provider)).toEqual(["claude", "codex", "claude", "codex"]);
+      expect(probes.map((probe) => probe.provider)).toEqual(["claude", "pi", "claude", "pi"]);
     } finally {
       manager.destroy();
     }

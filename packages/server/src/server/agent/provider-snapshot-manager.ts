@@ -23,6 +23,7 @@ import {
   type AgentProvider,
   type AgentSessionConfig,
   type FetchCatalogOptions,
+  type ProviderCatalog as DiscoveredCatalog,
   type ProviderSnapshotEntry,
   type ProviderUsageEnvironment,
 } from "./agent-sdk-types.js";
@@ -32,7 +33,10 @@ import {
   mergeAgentModeMetadata,
   type AgentModePrivilege,
 } from "./create-agent-mode.js";
-import { ProviderCatalogCache } from "./provider-catalog-cache.js";
+import {
+  ProviderCatalogCache,
+  type PersistedProviderCatalogEntry,
+} from "./provider-catalog-cache.js";
 import {
   raceProviderRefreshAbort,
   runProviderRefreshWithDeadline,
@@ -274,6 +278,26 @@ interface ProviderCatalog {
   result?: ProviderSnapshotRecord;
   stale?: RefreshReason;
   load?: Promise<void>;
+  /**
+   * The harness version the published list was built from, as `version:<version>`. Only a client
+   * with `catalogFollowsHarnessVersion` sets it; a later read compares it with the installed one.
+   */
+  builtFromFingerprint?: string;
+  /**
+   * The inspected harness version of the latest refresh that did not fetch a catalogue, as
+   * `version:<version>`. A read at that version starts no further harness call; a refresh, a
+   * restart or a different version tries again. A successful fetch clears it.
+   */
+  failedAtFingerprint?: string;
+}
+
+/** What a catalogue publish tells the binding about where the list came from. */
+interface CatalogPublishResult {
+  incomplete: boolean;
+  /** Present when the list was built or loaded under this fingerprint; absent keeps the old one. */
+  builtFrom?: { fingerprint: string | undefined };
+  /** Present when the refresh failed; the fingerprint is the inspected version it tried. */
+  failedAt?: { fingerprint: string | undefined };
 }
 
 interface RegistryGeneration {
@@ -316,6 +340,8 @@ export class ProviderSnapshotManager {
   /** Aborts provider work in flight when the manager stops. */
   private readonly stopped = new AbortController();
   private readonly runningProbes = new Set<Promise<void>>();
+  /** One harness version check per provider and catalogue key; reads join it instead of starting another. */
+  private readonly versionChecks = new Map<string, Promise<void>>();
   private refreshTimeoutMs: number;
   private diagnosticTimeoutMs: number;
   private readonly logger: Logger;
@@ -434,6 +460,8 @@ export class ProviderSnapshotManager {
         catalogs.set(provider, {
           result: catalog.result,
           stale: strongerRefresh(catalog.stale, reason),
+          builtFromFingerprint: catalog.builtFromFingerprint,
+          failedAtFingerprint: catalog.failedAtFingerprint,
         });
       }
     }
@@ -1410,8 +1438,14 @@ export class ProviderSnapshotManager {
     }
     this.publishTargets([snapshotCwd]);
     if (refresh !== "manual" && catalog.load) return catalog.load;
-    const retryError = options.retryError && catalog.result?.entry.status === "error";
-    if (!refresh && catalog.result && !catalog.stale && !retryError) return;
+    const retryError =
+      options.retryError &&
+      catalog.result?.entry.status === "error" &&
+      !followsFailedVersion(client, catalog);
+    if (!refresh && catalog.result && !catalog.stale && !retryError) {
+      this.checkHarnessVersion({ key, catalog, client, options });
+      return;
+    }
     const effectiveRefresh = strongerRefresh(refresh, catalog.stale);
     const background = effectiveRefresh === "background";
     catalog.stale = undefined;
@@ -1432,7 +1466,7 @@ export class ProviderSnapshotManager {
             definition,
             initial,
             client,
-            publish: (entry, { incomplete }) => {
+            publish: (entry, { incomplete, builtFrom, failedAt }) => {
               if (!isCurrent()) return false;
               const result = identifyEntry(structuredClone(entry));
               const boundTargets = [...this.targets].flatMap(([cwd, target]) =>
@@ -1471,6 +1505,11 @@ export class ProviderSnapshotManager {
                 return false;
               }
               current.result = result;
+              if (builtFrom) {
+                current.builtFromFingerprint = builtFrom.fingerprint;
+                current.failedAtFingerprint = undefined;
+              }
+              if (failedAt) current.failedAtFingerprint = failedAt.fingerprint;
               if (isGlobal && (entry.status === "ready" || entry.status === "unavailable")) {
                 this.usageActivityCache.set(provider, {
                   at: Date.now(),
@@ -1505,7 +1544,7 @@ export class ProviderSnapshotManager {
     definition: ProviderDefinition;
     initial: ProviderSnapshotEntry;
     client: AgentClient;
-    publish: (entry: ProviderSnapshotEntry, result: { incomplete: boolean }) => boolean;
+    publish: (entry: ProviderSnapshotEntry, result: CatalogPublishResult) => boolean;
   }): Promise<void> {
     const {
       cacheKey,
@@ -1518,11 +1557,54 @@ export class ProviderSnapshotManager {
       publish: setEntry,
     } = options;
     const refreshMode = definition.catalogRefresh ?? "background";
+    const followsHarnessVersion = client.catalogFollowsHarnessVersion === true;
     const persistedCacheKey = buildPersistedCatalogKey(
       cacheKey,
       definition.configuration?.providerOptions,
     );
     const applyCatalogConfig = definition.applyCatalogConfig ?? ((catalog) => catalog);
+
+    const publishPersisted = (
+      persisted: PersistedProviderCatalogEntry,
+      builtFrom: CatalogPublishResult["builtFrom"],
+      failedAt?: CatalogPublishResult["failedAt"],
+    ): boolean => {
+      const persistedCatalog = applyCatalogConfig(persisted.catalog);
+      return setEntry(
+        {
+          ...base,
+          defaultModeId:
+            persistedCatalog.defaultModeId === undefined
+              ? base.defaultModeId
+              : persistedCatalog.defaultModeId,
+          status: "ready",
+          enabled: true,
+          models: normalizeAgentModelCatalog(persistedCatalog.models),
+          modes: persistedCatalog.modes,
+          fetchedAt: persisted.fetchedAt,
+        },
+        { incomplete: false, builtFrom, failedAt },
+      );
+    };
+    // A failed harness call keeps the saved list visible. The saved entry stays as it is.
+    // The version this refresh tried, so reads at that version do not start the same call again.
+    const failedVersion = async (): Promise<CatalogPublishResult["failedAt"]> =>
+      followsHarnessVersion
+        ? { fingerprint: await this.harnessVersionFingerprint(provider).catch(() => undefined) }
+        : undefined;
+    const publishSavedAfterFailure = async (
+      cause: unknown,
+      failedAt: CatalogPublishResult["failedAt"],
+    ): Promise<boolean> => {
+      if (!followsHarnessVersion || !this.catalogCache) return false;
+      const persisted = await this.catalogCache.get(provider, persistedCacheKey);
+      if (!persisted || !publishPersisted(persisted, undefined, failedAt)) return false;
+      this.logger.warn(
+        { err: cause, provider, target: catalogOptions },
+        "Provider catalogue refresh failed; keeping the saved catalogue",
+      );
+      return true;
+    };
 
     try {
       const outcome = await runProviderRefreshWithDeadline({
@@ -1530,6 +1612,16 @@ export class ProviderSnapshotManager {
         timeoutMs: this.refreshTimeoutMs,
         signal: this.stopped.signal,
         operation: async (context) => {
+          const readFingerprint = (): Promise<string | undefined> =>
+            context.runActivity("binary-fingerprint", () =>
+              raceProviderRefreshAbort(
+                context.signal,
+                followsHarnessVersion
+                  ? this.harnessVersionFingerprint(provider)
+                  : (client.getCatalogBinaryFingerprint?.(catalogOptions) ??
+                      Promise.resolve(undefined)),
+              ),
+            );
           const availability = await context.runActivity("availability", () =>
             raceProviderRefreshAbort(
               context.signal,
@@ -1552,13 +1644,7 @@ export class ProviderSnapshotManager {
           if (!refresh && refreshMode === "on_demand" && this.catalogCache) {
             const persisted = await this.catalogCache.get(provider, persistedCacheKey);
             if (persisted) {
-              const currentFingerprint = await context.runActivity("binary-fingerprint", () =>
-                raceProviderRefreshAbort(
-                  context.signal,
-                  client.getCatalogBinaryFingerprint?.(catalogOptions) ??
-                    Promise.resolve(undefined),
-                ),
-              );
+              const currentFingerprint = await readFingerprint();
               const fingerprintMatches =
                 !persisted.binaryFingerprint ||
                 !currentFingerprint ||
@@ -1575,20 +1661,13 @@ export class ProviderSnapshotManager {
                 catalog: await definition.fetchCatalog(catalogOptions, client, context),
                 discovered: true,
               };
+          const tracksFingerprint = this.catalogCache !== null || followsHarnessVersion;
           const binaryFingerprint =
-            this.catalogCache &&
+            tracksFingerprint &&
             rawResult.discovered &&
             rawResult.catalog.incomplete !== true &&
             refreshMode === "on_demand"
-              ? await context
-                  .runActivity("binary-fingerprint", () =>
-                    raceProviderRefreshAbort(
-                      context.signal,
-                      client.getCatalogBinaryFingerprint?.(catalogOptions) ??
-                        Promise.resolve(undefined),
-                    ),
-                  )
-                  .catch(() => undefined)
+              ? await readFingerprint().catch(() => undefined)
               : undefined;
           return {
             kind: "fetched" as const,
@@ -1603,34 +1682,32 @@ export class ProviderSnapshotManager {
         return;
       }
       if (outcome.kind === "error") {
+        const failedAt = await failedVersion();
+        if (await publishSavedAfterFailure(new Error(outcome.message), failedAt)) return;
         setEntry(
           { ...base, status: "error", enabled: true, error: outcome.message },
-          { incomplete: false },
+          { incomplete: false, failedAt },
         );
         return;
       }
       if (outcome.kind === "hydrated") {
-        const { persisted } = outcome;
-        const hydratedCatalog = applyCatalogConfig(persisted.catalog);
-        setEntry(
-          {
-            ...base,
-            defaultModeId:
-              hydratedCatalog.defaultModeId === undefined
-                ? base.defaultModeId
-                : hydratedCatalog.defaultModeId,
-            status: "ready",
-            enabled: true,
-            models: normalizeAgentModelCatalog(hydratedCatalog.models),
-            modes: hydratedCatalog.modes,
-            fetchedAt: persisted.fetchedAt,
-          },
-          { incomplete: false },
-        );
+        publishPersisted(outcome.persisted, {
+          fingerprint: outcome.persisted.binaryFingerprint,
+        });
         return;
       }
 
       const { rawCatalog, discovered, binaryFingerprint } = outcome;
+      const failedAt = rawCatalog.incomplete === true ? await failedVersion() : undefined;
+      if (
+        rawCatalog.incomplete === true &&
+        (await publishSavedAfterFailure(
+          new Error("The harness catalogue was incomplete"),
+          failedAt,
+        ))
+      ) {
+        return;
+      }
       const configuredCatalog = applyCatalogConfig(rawCatalog);
       const models = normalizeAgentModelCatalog(configuredCatalog.models);
       if (models.length !== configuredCatalog.models.length) {
@@ -1653,30 +1730,27 @@ export class ProviderSnapshotManager {
           modes: configuredCatalog.modes,
           fetchedAt,
         },
-        { incomplete: configuredCatalog.incomplete === true },
+        {
+          incomplete: configuredCatalog.incomplete === true,
+          builtFrom:
+            followsHarnessVersion && !failedAt ? { fingerprint: binaryFingerprint } : undefined,
+          failedAt,
+        },
       );
-      if (
-        this.catalogCache &&
-        discovered &&
-        rawCatalog.incomplete !== true &&
-        refreshMode === "on_demand"
-      ) {
-        this.catalogCache.set(provider, persistedCacheKey, {
-          fetchedAt,
-          ...(binaryFingerprint ? { binaryFingerprint } : {}),
-          catalog: {
-            models: normalizeAgentModelCatalog(rawCatalog.models),
-            modes: rawCatalog.modes,
-            ...(rawCatalog.defaultModeId !== undefined
-              ? { defaultModeId: rawCatalog.defaultModeId }
-              : {}),
-          },
-        });
-      }
+      this.saveCatalog({
+        provider,
+        key: persistedCacheKey,
+        fetchedAt,
+        binaryFingerprint,
+        rawCatalog,
+        saves: discovered && refreshMode === "on_demand",
+      });
     } catch (error) {
+      const failedAt = await failedVersion();
+      if (await publishSavedAfterFailure(error, failedAt)) return;
       const emitted = setEntry(
         { ...base, status: "error", enabled: true, error: toErrorMessage(error) },
-        { incomplete: false },
+        { incomplete: false, failedAt },
       );
       if (emitted) {
         this.logger.warn(
@@ -1685,6 +1759,71 @@ export class ProviderSnapshotManager {
         );
       }
     }
+  }
+
+  private saveCatalog(input: {
+    provider: AgentProvider;
+    key: string;
+    fetchedAt: string;
+    binaryFingerprint: string | undefined;
+    rawCatalog: DiscoveredCatalog;
+    /** Only a discovered, on-demand catalogue is saved. */
+    saves: boolean;
+  }): void {
+    const { provider, key, fetchedAt, binaryFingerprint, rawCatalog, saves } = input;
+    if (!saves || rawCatalog.incomplete === true) return;
+    this.catalogCache?.set(provider, key, {
+      fetchedAt,
+      ...(binaryFingerprint ? { binaryFingerprint } : {}),
+      catalog: {
+        models: normalizeAgentModelCatalog(rawCatalog.models),
+        modes: rawCatalog.modes,
+        ...(rawCatalog.defaultModeId !== undefined
+          ? { defaultModeId: rawCatalog.defaultModeId }
+          : {}),
+      },
+    });
+  }
+
+  /** `version:<version>` from the installation inspect, or undefined when it reports no version. */
+  private async harnessVersionFingerprint(provider: AgentProvider): Promise<string | undefined> {
+    const inspection = (await this.installations.inspect(provider))?.inspection;
+    return inspection?.status === "installed" && inspection.version
+      ? `version:${inspection.version}`
+      : undefined;
+  }
+
+  /**
+   * Compares the installed harness version with the one the published list was built from and
+   * refreshes the list once when they differ. The read that called it does not wait.
+   */
+  private checkHarnessVersion(input: {
+    key: string;
+    catalog: ProviderCatalog;
+    client: AgentClient;
+    options: ProviderLoadOptions & { provider: AgentProvider };
+  }): void {
+    const { key, catalog, client, options } = input;
+    const { provider } = options;
+    const status = catalog.result?.entry.status;
+    if (!client.catalogFollowsHarnessVersion || (status !== "ready" && status !== "error")) return;
+    const checkKey = JSON.stringify([provider, key]);
+    if (this.versionChecks.has(checkKey)) return;
+    const check = (async () => {
+      const { builtFromFingerprint: builtFrom, failedAtFingerprint: failedAt } = catalog;
+      if (!builtFrom && !failedAt) return;
+      const installed = await this.harnessVersionFingerprint(provider);
+      if (installed === undefined || installed === builtFrom || installed === failedAt) return;
+      await this.loadProvider({ ...options, refresh: "manual" });
+    })()
+      .catch((error: unknown) => {
+        this.logger.warn({ err: error, provider }, "Failed to check the harness version");
+      })
+      .finally(() => {
+        this.versionChecks.delete(checkKey);
+      });
+    this.versionChecks.set(checkKey, check);
+    void this.trackProbe(check);
   }
 
   private publishTargets(cwds: Iterable<string>): void {
@@ -1869,6 +2008,21 @@ function identifyEntry(entry: ProviderSnapshotEntry): ProviderSnapshotRecord {
  * is not ready or is incomplete. Providers report a failed startup probe as unavailable, so it
  * counts as transient too.
  */
+/**
+ * The catalogue reader of a model-less agent create: it reads the provider snapshot, which saves
+ * the catalogue and calls the harness only when its version changed, instead of asking the client.
+ */
+export function readCatalogFromSnapshot(
+  manager: ProviderSnapshotManager,
+): (input: { provider: AgentProvider; cwd: string }) => Promise<ProviderSnapshotEntry> {
+  return ({ provider, cwd }) => manager.getProvider({ provider, cwd, wait: true });
+}
+
+/** A client that follows the harness version tries again only for a version it has not failed at. */
+function followsFailedVersion(client: AgentClient, catalog: ProviderCatalog): boolean {
+  return client.catalogFollowsHarnessVersion === true && catalog.failedAtFingerprint !== undefined;
+}
+
 function keepsPublishedResult(options: {
   published: ProviderSnapshotRecord;
   next: ProviderSnapshotRecord;

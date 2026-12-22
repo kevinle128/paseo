@@ -1,3 +1,5 @@
+import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
+
 import type { AgentModelDefinition, AgentSelectOption } from "../../agent-sdk-types.js";
 
 type ClaudeEffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
@@ -331,6 +333,90 @@ export function getClaudeManifestModels(
   return definitions;
 }
 
+/** The fields of a Claude Code `supportedModels()` row that the catalog reads. */
+export type ClaudeHarnessModelRow = Pick<
+  ModelInfo,
+  "value" | "resolvedModel" | "displayName" | "description" | "supportedEffortLevels"
+>;
+
+const CLAUDE_FAMILY_PATTERN = /claude[-_ ](mythos|fable|opus|sonnet|haiku)[-_ ]+\d/i;
+const CLAUDE_MANIFEST_VERSION_PATTERN =
+  /^claude-(mythos|fable|opus|sonnet|haiku)-(\d+)(?:-(\d+))?$/;
+
+/**
+ * The context window of the newest manifest model of the family a Claude id belongs to, for a
+ * model the manifest does not list. Newest is the highest major.minor; `[1m]` variants and
+ * aliases never count.
+ */
+export function getClaudeFamilyContextWindowMaxTokens(
+  modelId: string | null | undefined,
+): number | undefined {
+  const family = CLAUDE_FAMILY_PATTERN.exec(modelId ?? "")?.[1]?.toLowerCase();
+  if (!family) return undefined;
+  let newest: { major: number; minor: number; contextWindowMaxTokens?: number } | undefined;
+  for (const entry of CLAUDE_MODEL_MANIFEST as readonly ClaudeModelManifestEntry[]) {
+    const match = CLAUDE_MANIFEST_VERSION_PATTERN.exec(entry.id);
+    if (match?.[1] !== family) continue;
+    const major = Number(match[2]);
+    const minor = Number(match[3] ?? 0);
+    if (!newest || major > newest.major || (major === newest.major && minor > newest.minor)) {
+      newest = { major, minor, contextWindowMaxTokens: entry.contextWindowMaxTokens };
+    }
+  }
+  return newest?.contextWindowMaxTokens;
+}
+
+function labelOfHarnessModel(row: ClaudeHarnessModelRow): string {
+  const label = row.description.split(" · ")[0]?.trim();
+  return label && label !== row.description.trim() ? label : row.displayName;
+}
+
+export interface ClaudeHarnessModels {
+  /** Models the harness reports that the manifest lacks. */
+  added: AgentModelDefinition[];
+  /** The model the harness `default` row resolves to, or null when it names none. */
+  defaultModelId: string | null;
+}
+
+/**
+ * Builds the models Claude Code reports through `supportedModels()` that the manifest does not
+ * list, from the harness data alone. A manifest model keeps its manifest definition.
+ */
+export function getClaudeHarnessModels(
+  rows: readonly ClaudeHarnessModelRow[],
+  claudeCodeVersion?: string,
+): ClaudeHarnessModels {
+  const added = new Map<string, AgentModelDefinition>();
+  let defaultModelId: string | null = null;
+  for (const row of rows) {
+    const id = row.resolvedModel;
+    if (!id) continue;
+    const manifestId = normalizeClaudeRuntimeModelId(id);
+    if (row.value === "default") defaultModelId = manifestId ?? id;
+    if (manifestId !== null || added.has(id)) continue;
+    const effortLevels = row.supportedEffortLevels ?? [];
+    const thinkingOptions = buildThinkingOptions(
+      effortLevels.length > 0 ? effortLevels : undefined,
+      false,
+      CLAUDE_DEFAULT_THINKING_OPTION_ID,
+      supportsIndependentClaudeUltracode(claudeCodeVersion),
+    );
+    const contextWindowMaxTokens = getClaudeFamilyContextWindowMaxTokens(id);
+    added.set(id, {
+      provider: "claude",
+      id,
+      label: labelOfHarnessModel(row),
+      description: row.description,
+      ...(contextWindowMaxTokens !== undefined ? { contextWindowMaxTokens } : {}),
+      ...(thinkingOptions ? { thinkingOptions } : {}),
+      ...(thinkingOptions && effortLevels.includes(CLAUDE_DEFAULT_THINKING_OPTION_ID)
+        ? { defaultThinkingOptionId: CLAUDE_DEFAULT_THINKING_OPTION_ID }
+        : {}),
+    });
+  }
+  return { added: [...added.values()], defaultModelId };
+}
+
 function isModelAvailableInClaudeCode(
   model: ClaudeModelManifestEntry,
   claudeCodeVersion: string | undefined,
@@ -508,8 +594,11 @@ export function normalizeClaudeRuntimeModelId(value: string | null | undefined):
     }
   }
 
+  // The major alone must not be followed by a short minor version: "claude-opus-5-6" names
+  // Opus 5.6, which the manifest may lack, and is not the "claude-opus-5" entry. A date after
+  // the major ("claude-opus-5-20260724") is not a minor version.
   const singleSegmentMatch = trimmed.match(
-    /claude[-_ ](mythos|fable|opus|sonnet|haiku)[-_ ]+(\d+)(\[1m\])?/i,
+    /claude[-_ ](mythos|fable|opus|sonnet|haiku)[-_ ]+(\d+)(?!\d|[-.]\d{1,2}(?!\d))(\[1m\])?/i,
   );
   if (!singleSegmentMatch) {
     return null;
@@ -537,10 +626,17 @@ export function isClaudeModeDependentModelAlias(modelId: string | null | undefin
 }
 
 const CLAUDE_MODEL_COMMAND_ALIASES = /^(opus|sonnet|haiku|opusplan)(\[1m\])?$/i;
+// A versioned id such as "claude-opus-5-6" names a model whether or not the manifest lists it.
+const CLAUDE_VERSIONED_MODEL_ID =
+  /claude[-_ ](mythos|fable|opus|sonnet|haiku)[-_ ]+\d+[-.]\d{1,2}(?!\d)/i;
 
 /** True when `/model <value>` names a model Claude Code accepts: a known alias or a Claude model id. */
 export function isClaudeModelCommandArgument(value: string): boolean {
-  return CLAUDE_MODEL_COMMAND_ALIASES.test(value) || normalizeClaudeRuntimeModelId(value) !== null;
+  return (
+    CLAUDE_MODEL_COMMAND_ALIASES.test(value) ||
+    CLAUDE_VERSIONED_MODEL_ID.test(value) ||
+    normalizeClaudeRuntimeModelId(value) !== null
+  );
 }
 
 /** Catalog entry for a mode-dependent alias; null when the id is any other model. */
