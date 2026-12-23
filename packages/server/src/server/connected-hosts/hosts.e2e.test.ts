@@ -2067,6 +2067,59 @@ test(
   },
 );
 
+test.each([{ sender: "an agent" }, { sender: "a person" }])(
+  "$sender on another host is told the valid modes when the recipient does not have the one it sends",
+  { timeout: 15000 },
+  async ({ sender }) => {
+    const prompts: string[] = [];
+    const a = await daemon({ mcpEnabled: true });
+    const b = await daemon({
+      agentClients: createTestAgentClients({
+        settableModeIds: ["default", "plan"],
+        onStartTurn: (prompt) => prompts.push(String(prompt)),
+      }),
+    });
+    const origin = await api(a);
+    const destination = await api(b);
+    await origin.paseo.hosts.add({ connection: `127.0.0.1:${b.port}` });
+    const serverId = (await online(origin.paseo)).hosts[0]!.serverId!;
+    const create = async (instance: TestPaseoDaemon, client: typeof origin) => {
+      const workspace = await client.paseo.workspaces.create({
+        source: { kind: "directory", path: instance.staticDir },
+      });
+      return workspace.agents.create({
+        config: { provider: "claude/claude-test", modeId: "default" },
+        title: "Mode recipient",
+      });
+    };
+    const caller = await create(a, origin);
+    const recipient = await create(b, destination);
+    const query = sender === "an agent" ? `?callerAgentId=${caller.id}` : "";
+    const mcp = new Client({ name: "wrong-mode-send", version: "1" });
+    cleanup.push(() => mcp.close());
+    await mcp.connect(
+      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${a.port}/mcp/agents${query}`)),
+    );
+
+    const response = await mcp.callTool({
+      name: "send_agent_prompt",
+      arguments: {
+        serverId,
+        agentId: recipient.id,
+        prompt: "Rejected task",
+        sessionMode: "foreground",
+        notifyOnFinish: false,
+      },
+    });
+
+    expect(response.isError).toBe(true);
+    expect(JSON.stringify(response.content)).toMatch(
+      /Invalid mode 'foreground' for this agent.*Valid modes: .*default/,
+    );
+    expect(prompts).toEqual([]);
+  },
+);
+
 test(
   "remote top-level sends set the mode through the existing RPC before sending",
   { timeout: 15000 },

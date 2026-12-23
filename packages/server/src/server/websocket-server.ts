@@ -13,6 +13,7 @@ import {
 } from "./agent/agent-messages/index.js";
 import { createAgentQueueBackend, type AgentQueueBackend } from "./session/agent-queue-source.js";
 import {
+  assertRecipientModeAvailable,
   sendPreparedPromptToAgent,
   waitForAgentRunStartWithTimeout,
   waitForQueuedRunStart,
@@ -946,6 +947,8 @@ export class VoiceAssistantWebSocketServer {
         ),
       isRunning: (agentId) => agentManager.hasInFlightRun(agentId),
       canSteer: (agentId) => agentManager.canSteer(agentId),
+      assertModeAvailable: (agentId, modeId) =>
+        assertRecipientModeAvailable({ agentManager, agentStorage, agentId, modeId }),
       hasPendingPermission: (agentId) => agentManager.hasPendingPermissions(agentId),
       subscribe: (notify) =>
         agentManager.subscribe(

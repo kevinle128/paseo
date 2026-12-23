@@ -185,6 +185,12 @@ async function* emptyHistory(): AsyncGenerator<AgentStreamEvent> {
 }
 
 describe("wrapSessionProvider", () => {
+  test("keeps the mode set the session declares", () => {
+    const session = Object.assign(new FakeSession(), { settableModeIds: ["a", "b"] });
+
+    expect(wrapSessionProvider("custom-claude", session).settableModeIds).toEqual(["a", "b"]);
+  });
+
   test("forwards every optional AgentSession method", async () => {
     const session = new FakeSession();
     const wrapped = wrapSessionProvider("custom-claude", session);

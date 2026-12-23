@@ -3886,6 +3886,8 @@ interface ConsumedRootCompaction {
 
 export class CodexAppServerAgentSession implements AgentSession {
   readonly provider = CODEX_PROVIDER;
+  // `validateCodexMode` takes every preset; the mode list leaves some out.
+  readonly settableModeIds: readonly string[] = Object.keys(MODE_PRESETS);
   readonly capabilities = CODEX_APP_SERVER_CAPABILITIES;
   readonly persistenceUpdatedOnResume = true;
 
@@ -8514,6 +8516,7 @@ function isCodexCreateConfigUnattended(input: AgentCreateConfigUnattendedInput):
 
 export class CodexAppServerAgentClient implements AgentClient {
   readonly provider = CODEX_PROVIDER;
+  readonly settableModeIds: readonly string[] = Object.keys(MODE_PRESETS);
   readonly capabilities = CODEX_APP_SERVER_CAPABILITIES;
   readonly catalogRefresh = "on_demand" as const;
   readonly catalogFollowsHarnessVersion = true;

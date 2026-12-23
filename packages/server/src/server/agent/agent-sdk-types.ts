@@ -855,6 +855,12 @@ export interface ProviderUsageEnvironment {
 }
 
 export interface AgentSession {
+  /**
+   * The complete set of mode ids `setMode` takes; it throws for any other, and for every id when
+   * the set is empty. Absent: not declared, so no mode is refused before the provider. Read it from
+   * what the provider's own validation reads. Internal; never sent to clients.
+   */
+  readonly settableModeIds?: readonly string[];
   /** Persist the session's current handle immediately after an interactive resume. */
   readonly persistenceUpdatedOnResume?: boolean;
   usageSession?(): AgentUsageSession | null;
@@ -1040,6 +1046,8 @@ export interface AgentClient {
    * behind it updates, so only the version shows the change. Internal; never sent to clients.
    */
   readonly catalogFollowsHarnessVersion?: boolean;
+  /** `AgentSession.settableModeIds` of the sessions this client normally opens. */
+  readonly settableModeIds?: readonly string[];
   /** Sessions honor `AgentLaunchContext.wrap`. The provider registry sets it from the provider contract. */
   supportsLaunchWrap?: boolean;
   /** Throw unless the live provider runtime can apply a wrap. Plugin providers connect to learn it. */

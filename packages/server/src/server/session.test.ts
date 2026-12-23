@@ -20,7 +20,8 @@ import {
 import { tmpdir } from "os";
 import { join, resolve as resolvePath } from "path";
 import pino from "pino";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { AgentModeUnavailableError } from "./agent/agent-prompt.js";
 
 import {
   assertPullRequestAutoMergeDisableReady,
@@ -7889,6 +7890,93 @@ describe("session agent_update and agent_stream ordering", () => {
     } finally {
       await session.cleanup();
     }
+  });
+
+  async function sessionSendingToAgent(
+    delivery: Partial<Parameters<typeof createAgentMessageDelivery>[0]>,
+  ) {
+    const receiptDir = mkdtempSync(join(tmpdir(), "paseo-agent-mode-send-"));
+    const agentMessages = createAgentMessageDelivery({
+      store: createMemoryAgentMessageQueueStore(),
+      paseoHome: receiptDir,
+      dispatch: async () => "steered",
+      onError: () => {},
+      ...delivery,
+    });
+    const messages: SessionOutboundMessage[] = [];
+    const session = createSessionForTest({
+      messages,
+      agentMessages,
+      messageReceipts: new MessageReceipts(receiptDir),
+      paseoHome: receiptDir,
+      agentManager: {
+        getAgent: (id: string) => ({ id, status: "idle", config: { title: null } }) as never,
+        waitForAgentClose: async () => {},
+      },
+      agentStorage: {
+        get: async (id: string) => ({ id, title: "Recipient", lastUserMessageAt: null }) as never,
+      },
+    });
+    onTestFinished(async () => {
+      await session.cleanup();
+      await agentMessages.close();
+      rmSync(receiptDir, { recursive: true, force: true });
+    });
+    return { session, messages, agentMessages };
+  }
+  const refuseForeground = () => {
+    throw new AgentModeUnavailableError("foreground", "claude", ["default", "plan"]);
+  };
+
+  test("a send with a mode the agent does not have is not accepted and queues nothing", async () => {
+    const { session, messages, agentMessages } = await sessionSendingToAgent({
+      assertModeAvailable: refuseForeground,
+    });
+
+    await session.handleMessage({
+      type: "send_agent_message_request",
+      requestId: "req-mode",
+      agentId: "agent-1",
+      sourceAgentId: "sender-1",
+      text: "Do it",
+      messageId: "msg-mode",
+      sessionMode: "foreground",
+    });
+
+    expect(findByType(messages, "send_agent_message_response")).toMatchObject({
+      payload: {
+        accepted: false,
+        error: expect.stringContaining("Valid modes: default, plan"),
+      },
+    });
+    expect((await agentMessages.list("agent-1")).items).toEqual([]);
+  });
+
+  test("a person is told when their queued message cannot be delivered", async () => {
+    const { session, messages } = await sessionSendingToAgent({
+      dispatch: async () => refuseForeground(),
+    });
+
+    await session.handleMessage({
+      type: "send_agent_message_request",
+      requestId: "req-queued",
+      agentId: "agent-1",
+      text: "Do it",
+      messageId: "msg-queued",
+      activeTurnBehavior: "queue",
+      sessionMode: "foreground",
+    });
+
+    await expect
+      .poll(() => findByType(messages, "activity_log"))
+      .toMatchObject({
+        payload: {
+          type: "error",
+          content: expect.stringMatching(
+            /^Failed to dispatch queued agent message: .*Invalid mode 'foreground'/,
+          ),
+        },
+      });
   });
 
   test("agent-originated send_agent_message defaults omitted activeTurnBehavior to steer for modern clients and keeps explicit queue", async () => {

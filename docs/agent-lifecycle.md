@@ -180,14 +180,20 @@ the message and holds the queue; the reason is in the daemon log.
 
 The queue is saved in `$PASEO_HOME/paseo.db` ([data model](data-model.md#agent-message-queues)),
 and a message is saved before its receipt is sent. Inline images are first saved as uploads, so the
-queue holds references. An empty message is refused, and a recipient holds at most 100
-messages.
+queue holds references. A recipient holds at most 100 messages. An empty message is refused, and so
+is a `sessionMode` the recipient's provider cannot set. That applies only to a provider that declares
+the fixed set of modes its `setMode` accepts: Claude, Codex, OMP, and Pi, which accepts none. A
+provider without the declaration, such as OpenCode or an ACP agent, gets the message as before.
 
 A message is marked `dispatching` before the provider can receive it and removed when the provider
 admits it. A dispatch that fails transiently (busy/non-steering turn, run-start timeout, mode/RPC
 error, or rejected start) returns the batch to the queue rather than deleting it; non-busy failures
-also hold the queue until the next prompt reopens it. Only pre-dispatch unresolvable payloads (such
-as missing local attachments) or rejected out-of-band commands are discarded so they do not block later messages.
+also hold the queue until the next prompt reopens it. A message that can never be delivered is
+discarded so it does not block later ones: a payload that cannot be resolved before dispatch (such
+as a missing local attachment), a rejected out-of-band command, or a `sessionMode` outside the set
+its provider declares. For that mode only the messages that ask for it leave, and the rest go on; a
+queued provider switch keeps its hold instead. An agent sender on the same host gets an `errored`
+notice that its discarded message was not delivered, also after a restart.
 
 Shutdown does not send the queue. It waits only for dispatches already in flight, and everything
 else stays saved, held messages included. Closing an idle runtime keeps the queue. Archiving or

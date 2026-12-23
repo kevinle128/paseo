@@ -1,4 +1,8 @@
-import { AgentTurnBusyError, AgentTurnChangedError } from "../agent-prompt.js";
+import {
+  AgentModeUnavailableError,
+  AgentTurnBusyError,
+  AgentTurnChangedError,
+} from "../agent-prompt.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +14,7 @@ import {
   parseAgentMessages,
   type AgentMessageQueueStore,
 } from "./index.js";
+import type { AgentPromptSource } from "./envelope.js";
 import type { AgentPromptInput } from "../agent-sdk-types.js";
 
 function createClock() {
@@ -206,7 +211,8 @@ test("explicit interrupt and conflicting session modes retain ordered dispatch b
 
 test("dispatch failures hold queued batches instead of discarding them and recover on reopen", async () => {
   const clock = createClock();
-  const failed = new Error("provider rejected");
+  // It reads like a mode refusal and is not one the queue may drop a message for.
+  const failed = new Error("Invalid mode 'x' for Claude provider");
   const errors: unknown[] = [];
   let shouldFail = true;
   const sent: string[][] = [];
@@ -228,7 +234,7 @@ test("dispatch failures hold queued batches instead of discarding them and recov
     source: { kind: "agent-message" as const, agentId: "worker" },
     text: "report",
   };
-  const bad = await delivery.enqueue({ ...message, messageId: "bad" });
+  const bad = await delivery.enqueue({ ...message, messageId: "bad", sessionMode: "x" });
   const before = delivery.waitForDispatch("parent", new AbortController().signal);
   clock.advance(2000);
   await before;
@@ -1089,6 +1095,9 @@ function createRecipient(
     canSteer?: boolean;
     outOfBand?: (prompt: AgentPromptInput) => boolean;
     store?: AgentMessageQueueStore;
+    assertModeAvailable?: (recipientId: string, modeId: string) => void;
+    /** The error the dispatch fails with, when it fails. */
+    refuse?: (request: { sessionMode?: string; providerSwitch?: unknown }) => Error | undefined;
   } = {},
 ) {
   const clock = createClock();
@@ -1107,6 +1116,7 @@ function createRecipient(
     schedule: clock.schedule,
     isRunning: () => running,
     canSteer: () => options.canSteer ?? true,
+    assertModeAvailable: options.assertModeAvailable,
     subscribe: (listener) => {
       settleListeners.add(listener);
       return () => settleListeners.delete(listener);
@@ -1126,6 +1136,8 @@ function createRecipient(
     dispatch: async (request) => {
       // The manager admits the prompt, the provider gets it, and the provider answers.
       await managerReady;
+      const refusal = options.refuse?.(request);
+      if (refusal) throw refusal;
       if (!request.admit()) throw new Error("The prompt was not admitted");
       received.push(...request.messageIds);
       sent.push({
@@ -1141,7 +1153,7 @@ function createRecipient(
       return "turn_started";
     },
     onError: (error) => {
-      throw error;
+      if (!options.refuse) throw error;
     },
   });
   const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -3882,5 +3894,267 @@ test("hasPending excludes agent-notification items only when includeNotification
   expect(recipient.delivery.hasPending("recipient")).toBe(true);
   expect(recipient.delivery.hasPending("recipient", { includeNotifications: false })).toBe(true);
 
+  await recipient.delivery.close();
+});
+
+/** The recipient has the modes "default" and "plan". */
+function refuseUnknownMode({ sessionMode }: { sessionMode?: string }): Error | undefined {
+  if (!sessionMode || sessionMode === "default" || sessionMode === "plan") return undefined;
+  return new AgentModeUnavailableError(sessionMode, "claude", ["default", "plan"]);
+}
+
+function enqueueFromAgent(
+  delivery: ReturnType<typeof createRecipient>["delivery"],
+  messageId: string,
+  extra: { sessionMode?: string; activeTurnBehavior?: "queue" | "steer" } = {},
+) {
+  return delivery.enqueue({
+    recipientId: "recipient",
+    messageId,
+    source: { kind: "agent-message", agentId: "sender" },
+    text: messageId,
+    ...extra,
+  });
+}
+
+test("a message with an unusable mode leaves the queue and the messages batched with it go next", async () => {
+  const recipient = createRecipient({ running: false, refuse: refuseUnknownMode });
+  const bad = await enqueueFromAgent(recipient.delivery, "bad", { sessionMode: "x" });
+  await enqueueFromAgent(recipient.delivery, "first");
+  await enqueueFromAgent(recipient.delivery, "second");
+  const refused = expect(bad.dispatched).rejects.toThrow(
+    "Invalid mode 'x' for this agent (provider 'claude'). Valid modes: default, plan",
+  );
+
+  await recipient.tick(2000);
+
+  expect(recipient.sent.map((dispatch) => dispatch.ids)).toEqual([["first", "second"]]);
+  expect(await recipient.delivery.list("recipient")).toEqual({ held: false, items: [] });
+  await refused;
+  await recipient.delivery.close();
+});
+
+test("an unusable message that waits alone leaves the queue and holds nothing", async () => {
+  const recipient = createRecipient({ running: false, refuse: refuseUnknownMode });
+  const bad = await enqueueFromAgent(recipient.delivery, "bad", { sessionMode: "x" });
+  const refused = expect(bad.dispatched).rejects.toThrow(AgentModeUnavailableError);
+
+  await recipient.tick(2000);
+
+  expect(recipient.sent).toEqual([]);
+  expect(await recipient.delivery.list("recipient")).toEqual({ held: false, items: [] });
+  await refused;
+  await recipient.delivery.close();
+});
+
+test("messages with different unusable modes all leave in the step that finds the first", async () => {
+  const recipient = createRecipient({ running: false, refuse: refuseUnknownMode });
+  await enqueueFromAgent(recipient.delivery, "bad-x", { sessionMode: "x" });
+  await enqueueFromAgent(recipient.delivery, "bad-y", { sessionMode: "y" });
+  await enqueueFromAgent(recipient.delivery, "good");
+
+  await recipient.tick(2000);
+
+  expect(recipient.sent.map((dispatch) => dispatch.ids)).toEqual([["good"]]);
+  expect(await recipient.delivery.list("recipient")).toEqual({ held: false, items: [] });
+  await recipient.delivery.close();
+});
+
+test("an agent steer passes the unusable messages ahead of it into the running turn", async () => {
+  const recipient = createRecipient({ refuse: refuseUnknownMode });
+  await enqueueFromAgent(recipient.delivery, "bad-x", { sessionMode: "x" });
+  await enqueueFromAgent(recipient.delivery, "bad-y", { sessionMode: "y" });
+  await enqueueFromAgent(recipient.delivery, "good", { activeTurnBehavior: "steer" });
+
+  await recipient.settle();
+
+  expect(recipient.sent).toEqual([
+    { ids: ["good"], behavior: "steer", idleOnly: false, mode: undefined },
+  ]);
+  expect(await recipient.delivery.list("recipient")).toEqual({ held: false, items: [] });
+  await recipient.delivery.close();
+});
+
+test("a queued provider switch that fails on its mode keeps the hold", async () => {
+  const recipient = createRecipient({
+    running: false,
+    refuse: ({ providerSwitch }) =>
+      providerSwitch ? new AgentModeUnavailableError("x", "codex", ["auto"]) : undefined,
+  });
+  await recipient.queueSwitch("switch");
+
+  await recipient.tick(2000);
+
+  expect(await recipient.delivery.list("recipient")).toMatchObject({
+    held: true,
+    items: [{ id: "switch", state: "queued" }],
+  });
+  await recipient.delivery.close();
+});
+
+test("an empty session mode is no mode, so the message is delivered", async () => {
+  const recipient = createRecipient({ running: false, refuse: refuseUnknownMode });
+  const message = await enqueueFromAgent(recipient.delivery, "plain", { sessionMode: "" });
+
+  await recipient.tick(2000);
+
+  await expect(message.dispatched).resolves.toBe("turn_started");
+  expect(recipient.sent).toEqual([
+    { ids: ["plain"], behavior: "steer", idleOnly: true, mode: undefined },
+  ]);
+  await recipient.delivery.close();
+});
+
+/** A delivery whose recipient "recipient" has no mode "x"; every other prompt is taken. */
+function createRefusingDelivery() {
+  const clock = createClock();
+  const prompts: Array<{ recipientId: string; prompt: AgentPromptInput }> = [];
+  const withdrawn: string[] = [];
+  const store = createMemoryAgentMessageQueueStore();
+  const delivery = createAgentMessageDelivery({
+    store,
+    schedule: clock.schedule,
+    dispatch: async (request) => {
+      const refusal = refuseUnknownMode(request);
+      if (refusal) throw refusal;
+      prompts.push({ recipientId: request.recipientId, prompt: request.prompt });
+      return "steered";
+    },
+    onError: () => {},
+  });
+  delivery.onWithdrawn(({ id }) => {
+    withdrawn.push(id);
+  });
+  return {
+    delivery,
+    store,
+    prompts,
+    withdrawn,
+    async tick() {
+      clock.advance(10_000);
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+    send(messageId: string, source: AgentPromptSource | null) {
+      return delivery.enqueue({
+        recipientId: "recipient",
+        messageId,
+        source: source ?? undefined,
+        text: "Private instructions",
+        sessionMode: "x",
+      });
+    },
+  };
+}
+
+test("a sender on this host is told that its message left the queue, and why", async () => {
+  const refusing = createRefusingDelivery();
+  await refusing.send("bad", { kind: "agent-message", agentId: "sender" });
+
+  await refusing.tick();
+  await refusing.tick();
+
+  expect(refusing.withdrawn).toEqual(["bad"]);
+  expect(
+    refusing.prompts.map(({ recipientId, prompt }) => ({
+      recipientId,
+      messages: parseAgentMessages(String(prompt)),
+    })),
+  ).toEqual([
+    {
+      recipientId: "sender",
+      messages: [
+        {
+          id: "recipient:bad:undelivered",
+          source: { kind: "agent-notification", agentId: "recipient", event: "errored" },
+          text:
+            "Your message was not delivered and left the queue. " +
+            "Recipient: agent recipient. Message id: bad. " +
+            "Reason: Invalid mode 'x' for this agent (provider 'claude'). Valid modes: default, plan",
+        },
+      ],
+    },
+  ]);
+  await refusing.delivery.close();
+});
+
+test("a sender on another host and a person get no notice", async () => {
+  const refusing = createRefusingDelivery();
+  const admitted: string[] = [];
+  refusing.delivery.onEnqueued(({ id }) => admitted.push(id));
+  await refusing.send("remote", { kind: "agent-message", agentId: "sender", serverId: "other" });
+  await refusing.send("person", null);
+
+  await refusing.tick();
+  await refusing.tick();
+
+  expect(refusing.withdrawn.toSorted()).toEqual(["person", "remote"]);
+  expect(admitted).toEqual(["remote", "person"]);
+  expect(refusing.prompts).toEqual([]);
+  expect(await refusing.store.listAll()).toEqual([]);
+  await refusing.delivery.close();
+});
+
+/** Admission's check: "recipient" declares the modes "a" and "b"; no one else declares any. */
+function assertKnownMode(recipientId: string, modeId: string): void {
+  if (recipientId !== "recipient" || modeId === "a" || modeId === "b") return;
+  throw new AgentModeUnavailableError(modeId, "claude", ["a", "b"]);
+}
+
+test("a mode the recipient does not have is refused before the message is saved or sent", async () => {
+  const recipient = createRecipient({ running: false, assertModeAvailable: assertKnownMode });
+  let sent = false;
+
+  await expect(
+    enqueueFromAgent(recipient.delivery, "queued", { sessionMode: "x" }),
+  ).rejects.toThrow("Valid modes: a, b");
+  await expect(
+    recipient.delivery.sendDirect(
+      { recipientId: "recipient", prompt: "direct", sessionMode: "x" },
+      async () => {
+        sent = true;
+        return { disposition: "steered" };
+      },
+    ),
+  ).rejects.toThrow(AgentModeUnavailableError);
+
+  expect(sent).toBe(false);
+  expect(await recipient.delivery.list("recipient")).toEqual({ held: false, items: [] });
+  await recipient.delivery.enqueue({ recipientId: "undeclared", text: "any", sessionMode: "x" });
+  await enqueueFromAgent(recipient.delivery, "known", { sessionMode: "a" });
+  await recipient.tick(2000);
+  expect(recipient.sent.map((dispatch) => dispatch.mode)).toEqual(["x", "a"]);
+  await recipient.delivery.close();
+});
+
+test("a mode that goes to another provider is not checked against the current one", async () => {
+  const recipient = createRecipient({ assertModeAvailable: assertKnownMode });
+  await recipient.queueSwitch("switch");
+  await recipient.delivery.enqueue({
+    recipientId: "recipient",
+    messageId: "switch-with-mode",
+    text: "switch-with-mode",
+    providerSwitch: { provider: "codex", modeId: "x" },
+    sessionMode: "x",
+  });
+  await enqueueFromAgent(recipient.delivery, "behind", { sessionMode: "x" });
+
+  expect((await recipient.delivery.list("recipient")).items.map((item) => item.id)).toEqual([
+    "switch",
+    "switch-with-mode",
+    "behind",
+  ]);
+  await recipient.delivery.close();
+});
+
+test("checking a mode does not let a later message overtake the one that carries it", async () => {
+  const recipient = createRecipient({ running: false, assertModeAvailable: assertKnownMode });
+
+  await Promise.all([
+    enqueueFromAgent(recipient.delivery, "with-mode", { sessionMode: "a" }),
+    enqueueFromAgent(recipient.delivery, "plain"),
+  ]);
+  await recipient.tick(2000);
+
+  expect(recipient.ids()).toEqual(["with-mode", "plain"]);
   await recipient.delivery.close();
 });

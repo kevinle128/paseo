@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,7 +6,17 @@ import { join } from "node:path";
 
 import { createTestLogger } from "../../test-utils/test-logger.js";
 import { AgentManager } from "./agent-manager.js";
-import { waitForAgentRunStartWithTimeout } from "./agent-prompt.js";
+import {
+  AgentModeUnavailableError,
+  assertRecipientModeAvailable,
+  waitForAgentRunStartWithTimeout,
+} from "./agent-prompt.js";
+import { AgentStorage, parseStoredAgentRecord } from "./agent-storage.js";
+import { ClaudeAgentClient } from "./providers/claude/agent.js";
+import { GenericACPAgentClient } from "./providers/generic-acp-agent.js";
+import { OpenCodeAgentClient } from "./providers/opencode-agent.js";
+import { PiRpcAgentClient } from "./providers/pi/agent.js";
+import { FakePi } from "./providers/pi/test-utils/fake-pi.js";
 import { ForegroundPromptStart } from "./agent-run-state.js";
 import type {
   AgentClient,
@@ -244,4 +254,42 @@ test("waiting for a run start still gives up at the run start budget", async () 
     vi.useRealTimers();
     await scenario.cleanup();
   }
+});
+
+test("a recipient with no live session is held only to the modes its provider declares", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-mode-admission-"));
+  onTestFinished(() => rmSync(workdir, { recursive: true, force: true }));
+  const logger = createTestLogger();
+  const agentStorage = new AgentStorage(join(workdir, "agents"), logger);
+  const agentManager = new AgentManager({
+    clients: {
+      claude: new ClaudeAgentClient({ logger }),
+      pi: new PiRpcAgentClient({ logger, runtime: new FakePi() }),
+      opencode: new OpenCodeAgentClient(logger),
+      acp: new GenericACPAgentClient({ logger, command: ["unused"] }),
+    },
+    registry: agentStorage,
+    logger,
+  });
+  const stored = async (provider: string) => {
+    const id = randomUUID();
+    const at = new Date().toISOString();
+    await agentStorage.upsert(
+      parseStoredAgentRecord({ id, provider, cwd: workdir, createdAt: at, updatedAt: at }),
+    );
+    return id;
+  };
+  const check = (agentId: string, modeId: string) => () =>
+    assertRecipientModeAvailable({ agentManager, agentStorage, agentId, modeId });
+  const claude = await stored("claude");
+  const pi = await stored("pi");
+  const opencode = await stored("opencode");
+  const acp = await stored("acp");
+
+  expect(check(claude, "foreground")).toThrow(AgentModeUnavailableError);
+  expect(check(claude, "plan")).not.toThrow();
+  expect(check(pi, "plan")).toThrow(AgentModeUnavailableError);
+  expect(check(opencode, "my-own-agent")).not.toThrow();
+  expect(check(acp, "foreground")).not.toThrow();
+  expect(check("unknown-agent", "foreground")).not.toThrow();
 });

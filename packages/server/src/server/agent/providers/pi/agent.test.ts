@@ -22,6 +22,15 @@ import type { AgentSession, AgentSessionConfig, AgentStreamEvent } from "../../a
 import { PiProviderOptionsSchema, PiRpcAgentClient, PiRpcAgentSession } from "./agent.js";
 import { PiCliRuntime } from "./cli-runtime.js";
 import { FakePi } from "./test-utils/fake-pi.js";
+import { createTestAgentMessages } from "../../../test-utils/agent-messages.js";
+import { createTestLogger } from "../../../../test-utils/test-logger.js";
+import { AgentManager } from "../../agent-manager.js";
+import {
+  createMemoryAgentMessageQueueStore,
+  parseAgentMessages,
+} from "../../agent-messages/index.js";
+import { AgentModeUnavailableError, assertRecipientModeAvailable } from "../../agent-prompt.js";
+import { AgentStorage } from "../../agent-storage.js";
 import { createPiExtensionHost } from "./extensions/index.js";
 import { PiExtensionHost } from "./extensions/host.js";
 import type { PiModel, PiThinkingLevel } from "./rpc-types.js";
@@ -5039,4 +5048,71 @@ test("Pi image rendering preserves turn ownership across an interrupt and follow
   expect(imageEvent).toMatchObject({ turnId: first.turnId });
   native.finishTurn();
   await events.nextTurnCompletion();
+});
+
+test("a queued message with a mode leaves a Pi agent's queue, and those behind it arrive", async () => {
+  const workdir = mkdtempSync(path.join(tmpdir(), "paseo-pi-mode-"));
+  onTestFinished(() => rmSync(workdir, { recursive: true, force: true }));
+  const logger = createTestLogger();
+  const pi = new FakePi();
+  const agentStorage = new AgentStorage(path.join(workdir, "agents"), logger);
+  const client = createClient(pi);
+  // FakePi stands in for the Pi CLI, which test machines may not have.
+  client.isAvailable = async () => true;
+  const agentManager = new AgentManager({
+    clients: { pi: client },
+    registry: agentStorage,
+    logger,
+  });
+  const agent = await agentManager.createAgent({ provider: "pi", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  const store = createMemoryAgentMessageQueueStore();
+  for (const [id, sessionMode] of [["with-mode", "plan"], ["first"], ["second"]] as const) {
+    await store.enqueue({
+      recipientId: agent.id,
+      id: id!,
+      enqueuedAt: new Date().toISOString(),
+      text: id!,
+      attachments: [],
+      source: { kind: "agent-message", agentId: `${id}-sender` },
+      sessionMode,
+      unarchive: true,
+      clearPendingPermissions: false,
+      urgency: null,
+      held: false,
+    });
+  }
+  const delivery = createTestAgentMessages({
+    agentManager,
+    agentStorage,
+    logger,
+    store,
+    assertModeAvailable: (agentId, modeId) =>
+      assertRecipientModeAvailable({ agentManager, agentStorage, agentId, modeId }),
+  });
+  const notices: Array<{ recipientId: string; id: string }> = [];
+  delivery.onEnqueued(({ recipientId, id, source }) => {
+    if (source?.kind === "agent-notification") notices.push({ recipientId, id });
+  });
+  onTestFinished(async () => {
+    await delivery.close();
+    await agentManager.closeAgent(agent.id);
+  });
+  const delivered = () =>
+    pi
+      .latestSession()
+      .prompts.flatMap((prompt) => parseAgentMessages(prompt.message) ?? [])
+      .map((message) => message.id);
+
+  await delivery.start();
+
+  await expect.poll(delivered).toEqual(["first", "second"]);
+  expect(await delivery.list(agent.id)).toEqual({ held: false, items: [] });
+  expect(notices).toEqual([
+    { recipientId: "with-mode-sender", id: `${agent.id}:with-mode:undelivered` },
+  ]);
+  await expect(
+    delivery.enqueue({ recipientId: agent.id, text: "again", sessionMode: "plan" }),
+  ).rejects.toThrow(AgentModeUnavailableError);
 });
