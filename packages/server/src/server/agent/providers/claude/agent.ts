@@ -1769,6 +1769,7 @@ export function readEventIdentifiers(message: SDKMessage): EventIdentifiers {
 export class ClaudeAgentClient implements AgentClient {
   private readonly discoverModels: typeof discoverClaudeModels;
   readonly provider = "claude" as const;
+  readonly settableModeIds: readonly string[] = Array.from(VALID_CLAUDE_MODES);
   readonly capabilities = CLAUDE_CAPABILITIES;
   readonly catalogRefresh = "on_demand" as const;
   readonly catalogFollowsHarnessVersion = true;
@@ -2614,6 +2615,7 @@ class ClaudeContextUsageState {
 
 class ClaudeAgentSession implements AgentSession {
   readonly provider = "claude" as const;
+  readonly settableModeIds: readonly string[] = Array.from(VALID_CLAUDE_MODES);
   readonly capabilities = CLAUDE_CAPABILITIES;
 
   private readonly config: ClaudeAgentConfig;

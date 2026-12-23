@@ -1962,3 +1962,9 @@ describe("fetchCatalog", () => {
     ]);
   });
 });
+
+test("a registry client keeps the mode set its provider declares", () => {
+  const registry = buildProviderRegistry(logger, { ompRuntime: new FakeOmp() });
+
+  expect(registry.omp.createClient(logger).settableModeIds).toEqual(["full", "write", "ask"]);
+});

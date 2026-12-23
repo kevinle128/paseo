@@ -13,7 +13,11 @@ import { LaunchWrapUnsupportedError, ProviderOptionsValidationError } from "./pr
 import type { AgentToolResult } from "@getpaseo/plugin/server";
 import type { RuntimeCleanupCandidate } from "./idle-runtime-cleanup/index.js";
 import { AgentNotFoundError, ensureAgentLoaded } from "./agent-loading.js";
-import { AgentTurnBusyError, AgentTurnChangedError } from "./agent-prompt.js";
+import {
+  AgentTurnBusyError,
+  AgentTurnChangedError,
+  assertAgentModeAvailable,
+} from "./agent-prompt.js";
 import { TimelineProjection } from "./timeline-projection.js";
 import { lastAssistantMessageText } from "./assistant-message.js";
 import type { PluginLifecycle } from "../plugins/lifecycle/index.js";
@@ -1451,6 +1455,16 @@ export class AgentManager {
       provider,
       (id) => this.providerDefinitions.get(id)?.derivedFromProviderId,
     );
+  }
+
+  /**
+   * The mode set of the session a dispatch to this agent would use, if its provider declares one.
+   * A history session is reopened before anything sets a mode on it, so it does not count.
+   */
+  getSettableModeIds(agentId: string, provider: AgentProvider): readonly string[] | undefined {
+    const session = this.agents.get(agentId)?.session;
+    if (session && !this.historySessions.has(session)) return session.settableModeIds;
+    return this.clients.get(provider)?.settableModeIds;
   }
 
   getRegisteredProviderIds(): AgentProvider[] {
@@ -3927,6 +3941,11 @@ export class AgentManager {
         async (agent) => {
           if (agent.config.sideChat)
             throw new Error("A side chat stays read-only; its mode is fixed");
+          assertAgentModeAvailable({
+            modeId,
+            provider: agent.provider,
+            settableModeIds: agent.session.settableModeIds,
+          });
           const notice = (await agent.session.setMode(modeId)) ?? null;
           await this.drainSessionEvents(agentId);
           const currentMode = (await agent.session.getCurrentMode()) ?? modeId;

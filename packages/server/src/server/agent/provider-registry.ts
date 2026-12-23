@@ -485,6 +485,9 @@ export function wrapSessionProvider(provider: AgentProvider, inner: AgentSession
     get controls() {
       return inner.controls;
     },
+    get settableModeIds() {
+      return inner.settableModeIds;
+    },
     get openOptionsPatch() {
       return inner.openOptionsPatch;
     },
@@ -572,6 +575,7 @@ function wrapClientProvider(
     },
     catalogRefresh: inner.catalogRefresh,
     catalogFollowsHarnessVersion: inner.catalogFollowsHarnessVersion,
+    settableModeIds: inner.settableModeIds,
     supportsLaunchWrap,
     createSession: async (config, launchContext, options) =>
       wrapSessionProvider(

@@ -104,6 +104,7 @@ import {
 import { createTestLogger } from "../../../test-utils/test-logger.js";
 import { asInternals as castInternals, createStub } from "../../test-utils/class-mocks.js";
 import { AgentManager } from "../agent-manager.js";
+import { AgentModeUnavailableError } from "../agent-prompt.js";
 import { AgentStorage } from "../agent-storage.js";
 import { buildProviderRegistry } from "../provider-registry.js";
 import { isolatePaseoHome } from "../../../test-utils/isolated-paseo-home.js";
@@ -10560,3 +10561,30 @@ describe("legacy empty additions", () => {
     expect(item.detail.unifiedDiff).toContain("diff --git a/second.txt b/second.txt");
   });
 });
+
+test.each(["read-only", "auto-review"])(
+  "a mode Codex accepts without listing it passes the guard: %s",
+  async (modeId) => {
+    const appServer = createFakeCodexAppServer();
+    const manager = new AgentManager({
+      clients: { codex: createProviderWithFakeAppServer(appServer) },
+      logger: createTestLogger(),
+    });
+    const agent = await manager.createAgent(createConfig({ cwd: tmpdir() }), undefined, {
+      workspaceId: undefined,
+    });
+    try {
+      const listed = manager.getAgent(agent.id)?.availableModes.map((mode) => mode.id);
+      expect(listed).toEqual(["auto", "full-access"]);
+
+      await manager.setAgentMode(agent.id, modeId);
+
+      expect(manager.getAgent(agent.id)?.currentModeId).toBe(modeId);
+      await expect(manager.setAgentMode(agent.id, "foreground")).rejects.toThrow(
+        AgentModeUnavailableError,
+      );
+    } finally {
+      await manager.closeAgent(agent.id);
+    }
+  },
+);

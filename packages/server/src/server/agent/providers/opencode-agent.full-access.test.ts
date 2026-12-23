@@ -1,6 +1,8 @@
+import { tmpdir } from "node:os";
 import { describe, expect, test, vi } from "vitest";
 
 import { createTestLogger } from "../../../test-utils/test-logger.js";
+import { AgentManager } from "../agent-manager.js";
 import type { AgentStreamEvent } from "../agent-sdk-types.js";
 import { OpenCodeAgentClient } from "./opencode-agent.js";
 import {
@@ -499,4 +501,36 @@ describe("OpenCode auto_accept feature", () => {
 
     await session.close();
   });
+});
+
+test.each([
+  { modeId: "full-access", current: "build" },
+  { modeId: "default", current: "default" },
+  { modeId: "my-own-agent", current: "my-own-agent" },
+])("a mode OpenCode does not list still reaches it: $modeId", async ({ modeId, current }) => {
+  const { openCodeClient, runtime } = mockOpenCodeClient({
+    agents: [{ name: "build", mode: "primary", hidden: false, description: "Build agent" }],
+  });
+  // Opening the agent takes more than one client from the fake server.
+  runtime.enqueueClient(openCodeClient);
+  runtime.enqueueClient(openCodeClient);
+  const client = new OpenCodeAgentClient(createTestLogger(), undefined, {
+    serverManager: runtime,
+    createClient: runtime.createClient,
+  });
+  // The fake server stands in for the OpenCode CLI, which test machines may not have.
+  client.isAvailable = async () => true;
+  const manager = new AgentManager({ clients: { opencode: client }, logger: createTestLogger() });
+  const agent = await manager.createAgent({ provider: "opencode", cwd: tmpdir() }, undefined, {
+    workspaceId: undefined,
+  });
+  try {
+    expect(manager.getAgent(agent.id)?.availableModes.map((mode) => mode.id)).toEqual(["build"]);
+
+    await manager.setAgentMode(agent.id, modeId);
+
+    expect(manager.getAgent(agent.id)?.currentModeId).toBe(current);
+  } finally {
+    await manager.closeAgent(agent.id);
+  }
 });

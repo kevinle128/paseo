@@ -653,6 +653,8 @@ function createRuntime(
 
 class OmpHistorySession implements AgentSession {
   readonly provider: AgentProvider;
+  // It only reads history: `setMode` throws for every id.
+  readonly settableModeIds: readonly string[] = [];
   readonly capabilities: AgentCapabilityFlags = withOmpCapabilities();
 
   constructor(
@@ -736,6 +738,7 @@ class OmpHistorySession implements AgentSession {
 
 export class OmpAgentSession implements AgentSession {
   readonly provider: AgentProvider = OMP_PROVIDER;
+  readonly settableModeIds: readonly string[] = OMP_MODES.map((mode) => mode.id);
   readonly capabilities: AgentCapabilityFlags = withOmpCapabilities();
 
   private readonly subscribers = new Set<(event: AgentStreamEvent) => void>();
@@ -2665,6 +2668,7 @@ export class OmpAgentSession implements AgentSession {
 
 export class OmpAgentClient implements AgentClient {
   readonly provider: AgentProvider = OMP_PROVIDER;
+  readonly settableModeIds: readonly string[] = OMP_MODES.map((mode) => mode.id);
   readonly capabilities: AgentCapabilityFlags = withOmpCapabilities();
   readonly installation: AgentClientInstallation;
 

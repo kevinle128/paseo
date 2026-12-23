@@ -9,7 +9,7 @@ import {
 } from "./finish-subscriptions/index.js";
 import type { AgentMessageDelivery } from "./agent-messages/index.js";
 import { createTestAgentMessages } from "../test-utils/agent-messages.js";
-import { type PromptDispatchDisposition } from "./agent-prompt.js";
+import { assertRecipientModeAvailable, type PromptDispatchDisposition } from "./agent-prompt.js";
 import { parseAgentMessage, parseAgentMessages } from "./agent-messages/index.js";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -4084,6 +4084,65 @@ class HeldTurnAgentClient implements AgentClient {
 }
 
 describe("send_agent_prompt MCP tool", () => {
+  it("refuses a mode the recipient does not have and leaves nothing behind", async () => {
+    const workdir = await mkdtemp(join(tmpdir(), "mcp-send-mode-"));
+    const storage = new AgentStorage(join(workdir, "agents"), logger);
+    const manager = new AgentManager({
+      clients: createTestAgentClients({ settableModeIds: ["auto", "full-access"] }),
+      registry: storage,
+      logger,
+    });
+    const delivery = createTestAgentMessages({
+      agentManager: manager,
+      agentStorage: storage,
+      logger,
+      assertModeAvailable: (agentId, modeId) =>
+        assertRecipientModeAvailable({
+          agentManager: manager,
+          agentStorage: storage,
+          agentId,
+          modeId,
+        }),
+    });
+    const daemon = {};
+    serverDeliveries.set(daemon, delivery);
+    try {
+      const create = () =>
+        manager.createAgent({ provider: "codex", cwd: existingCwd }, undefined, {
+          workspaceId: "wks_parent",
+        });
+      const parent = await create();
+      const child = await create();
+      const server = await createAgentMcpServer(
+        {
+          agentManager: manager,
+          agentStorage: storage,
+          callerAgentId: parent.id,
+          providerSnapshotManager: createOpenCodeManager().manager,
+          logger,
+        },
+        undefined,
+        undefined,
+        daemon,
+      );
+
+      await expect(
+        invokeToolWithParsedInput(
+          registeredTool(server, "send_agent_prompt"),
+          { agentId: child.id, prompt: "Do it", sessionMode: "foreground" },
+          false,
+        ),
+      ).rejects.toThrow(/Invalid mode 'foreground' for this agent.*Valid modes: /);
+
+      expect(await delivery.list(child.id)).toEqual({ held: false, items: [] });
+      // The completion subscription the call registered is gone with it.
+      await expect.poll(() => serverSubscriptionRecords.get(server)!.size).toBe(0);
+    } finally {
+      await delivery.close();
+      await removeAgentStateDir(manager, storage, workdir);
+    }
+  });
+
   it.each([
     {
       agentScoped: true,

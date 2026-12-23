@@ -1186,6 +1186,8 @@ function createRuntime(
 
 export class PiRpcAgentSession implements AgentSession {
   readonly provider: AgentProvider;
+  // Pi has no modes: `setMode` throws for every id.
+  readonly settableModeIds: readonly string[] = [];
   readonly capabilities: AgentCapabilityFlags;
 
   private readonly subscribers = new Set<(event: AgentStreamEvent) => void>();
@@ -2766,6 +2768,7 @@ export class PiRpcAgentSession implements AgentSession {
 
 export class PiRpcAgentClient implements AgentClient {
   readonly provider: AgentProvider;
+  readonly settableModeIds: readonly string[] = [];
   readonly capabilities: AgentCapabilityFlags;
   readonly installation: AgentClientInstallation;
 

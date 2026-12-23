@@ -7,7 +7,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { openDaemonDatabase } from "../../database/index.js";
 import { AgentManager } from "../agent-manager.js";
-import { sendPreparedPromptToAgent, waitForQueuedRunStart } from "../agent-prompt.js";
+import {
+  AgentModeUnavailableError,
+  sendPreparedPromptToAgent,
+  waitForQueuedRunStart,
+} from "../agent-prompt.js";
 import type {
   AgentClient,
   AgentPromptInput,
@@ -925,6 +929,84 @@ test("daemon-level agentMessages.withdraw cancels a pending FinishSubscription v
     expect(observation.waits).toEqual([]);
   } finally {
     unsubscribeWithdrawn();
+    await agentMessages.close();
+  }
+});
+
+test("an undelivered message takes only its own subscription with it", async () => {
+  const home = await mkdtemp(join(tmpdir(), "finish-undelivered-"));
+  homes.push(home);
+  const store = createJsonFinishSubscriptionStore(home);
+  const observation = new Observation();
+  const received: Array<{ recipientId: string; prompt: string }> = [];
+  const agentMessages = createAgentMessageDelivery({
+    store: createMemoryAgentMessageQueueStore(),
+    schedule: (_delayMs, callback) => {
+      const timer = setTimeout(callback, 0);
+      return () => clearTimeout(timer);
+    },
+    dispatch: async (request) => {
+      if (request.sessionMode === "x") throw new AgentModeUnavailableError("x", "codex", ["auto"]);
+      received.push({ recipientId: request.recipientId, prompt: String(request.prompt) });
+      return "turn_started";
+    },
+    onError: () => {},
+  });
+  const finishSubscriptions = createFinishSubscriptions({
+    store,
+    messages: () => agentMessages,
+    callerIsActive: async () => true,
+    serverId: "server-1",
+    logger: createTestLogger(),
+    retryDelayMs: 1,
+    open: (record, signal) => observation.open(record, signal),
+    pendingWork: (record) => observation.pendingWork(record),
+  });
+  services.push(finishSubscriptions);
+  agentMessages.onWithdrawn(({ id }) => finishSubscriptions.withdraw(id));
+  await finishSubscriptions.start();
+  const toParent = () =>
+    received
+      .filter((entry) => entry.recipientId === intent.callerAgentId)
+      .map((entry) => parseAgentMessage(entry.prompt)?.source);
+  const send = async (messageId: string, sessionMode?: string) => {
+    const registration = await finishSubscriptions.register({ ...intent, messageId }, true);
+    const receipt = await agentMessages.enqueue({
+      recipientId: intent.childAgentId,
+      messageId,
+      text: messageId,
+      source: { kind: "agent-message", agentId: intent.callerAgentId },
+      sessionMode,
+      onDispatch: () => registration.accept(),
+    });
+    void receipt.dispatched.catch(() => registration.reject());
+    return receipt;
+  };
+
+  try {
+    await (
+      await send("delivered")
+    ).dispatched;
+    await expect((await send("bad", "x")).dispatched).rejects.toThrow(AgentModeUnavailableError);
+
+    // Only the undelivered notice: the recipient ran no turn for the bad message.
+    await expect
+      .poll(toParent)
+      .toEqual([{ kind: "agent-notification", agentId: "child", event: "errored" }]);
+    await expect
+      .poll(async () => (await store.list()).map((record) => record.messageId))
+      .toEqual(["delivered"]);
+
+    await expect
+      .poll(() => observation.waits.filter((wait) => !wait.signal.aborted).length)
+      .toBe(1);
+    observation.waits.findLast((wait) => !wait.signal.aborted)!.result.resolve(outcome("idle"));
+
+    await expect
+      .poll(() => toParent().map((source) => source && "event" in source && source.event))
+      .toEqual(["errored", "finished"]);
+    await expect.poll(async () => (await store.list()).length).toBe(0);
+  } finally {
     await agentMessages.close();
   }
 });

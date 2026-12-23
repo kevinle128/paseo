@@ -49,7 +49,13 @@ import {
   createAgentMessageDelivery,
   createMemoryAgentMessageQueueStore,
 } from "./agent-messages/index.js";
-import { AgentTurnBusyError, sendPreparedPromptToAgent, startAgentRun } from "./agent-prompt.js";
+import {
+  AgentModeUnavailableError,
+  AgentTurnBusyError,
+  sendPreparedPromptToAgent,
+  startAgentRun,
+} from "./agent-prompt.js";
+import { createTestAgentClient } from "../test-utils/fake-agent-client.js";
 import { StaleProviderSessionError } from "./stale-provider-session-error.js";
 import {
   ensureAgentLoaded,
@@ -19753,4 +19759,81 @@ describe("per-turn user context", () => {
     expect(imageOnly.options?.resolveUserContext).toBeUndefined();
     expect(imageOnly.requests).toEqual([]);
   });
+});
+
+async function createModeAgent(client: AgentClient) {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-mode-"));
+  const manager = new AgentManager({ clients: { [client.provider]: client }, logger });
+  const agent = await manager.createAgent({ provider: client.provider, cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  onTestFinished(async () => {
+    await manager.closeAgent(agent.id);
+    rmSync(workdir, { recursive: true, force: true });
+  });
+  return { manager, agentId: agent.id };
+}
+
+function modeClient(settableModeIds: readonly string[] | undefined, requested: string[]) {
+  return createTestAgentClient("claude", {
+    settableModeIds,
+    beforeSetMode: async (modeId) => {
+      requested.push(modeId);
+    },
+  });
+}
+
+test("setAgentMode refuses a mode outside the declared set before the provider sees it", async () => {
+  const requested: string[] = [];
+  const { manager, agentId } = await createModeAgent(modeClient(["a", "b"], requested));
+
+  await expect(manager.setAgentMode(agentId, "x")).rejects.toThrow(AgentModeUnavailableError);
+  await manager.setAgentMode(agentId, "a");
+
+  expect(requested).toEqual(["a"]);
+});
+
+test("setAgentMode refuses every mode for a session that declares none", async () => {
+  const requested: string[] = [];
+  const { manager, agentId } = await createModeAgent(modeClient([], requested));
+
+  await expect(manager.setAgentMode(agentId, "plan")).rejects.toThrow("Valid modes: none");
+
+  expect(requested).toEqual([]);
+});
+
+test("setAgentMode lets a session without a declared set decide, whatever it lists", async () => {
+  const requested: string[] = [];
+  const { manager, agentId } = await createModeAgent(modeClient(undefined, requested));
+  expect(manager.getAgent(agentId)?.availableModes.map((mode) => mode.id)).not.toContain("x");
+
+  await manager.setAgentMode(agentId, "x");
+
+  expect(requested).toEqual(["x"]);
+});
+
+test("admission reads the normal session's modes while the live session only shows history", async () => {
+  // A history session refuses every mode, and a dispatch reopens it before it sets one.
+  class HistoryModeClient extends TestAgentClient {
+    readonly settableModeIds = ["a"];
+    override async resumeSession(
+      handle: AgentPersistenceHandle,
+      config?: Partial<AgentSessionConfig>,
+      launchContext?: AgentLaunchContext,
+    ): Promise<AgentSession> {
+      const session = await super.resumeSession(handle, config, launchContext);
+      return Object.assign(session, { settableModeIds: [] });
+    }
+  }
+  const manager = new AgentManager({ clients: { codex: new HistoryModeClient() }, logger });
+  const agent = await manager.resumeAgentFromPersistence(
+    { provider: "codex", sessionId: "saved-thread" },
+    { cwd: tmpdir() },
+    undefined,
+    undefined,
+    { purpose: "history" },
+  );
+  onTestFinished(() => manager.closeAgent(agent.id));
+
+  expect(manager.getSettableModeIds(agent.id, "codex")).toEqual(["a"]);
 });

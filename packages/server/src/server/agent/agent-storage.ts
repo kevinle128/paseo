@@ -238,6 +238,11 @@ export class AgentStorage {
     await this.load();
   }
 
+  /** The record already in memory, for a caller that cannot wait. Null before the first load. */
+  peek(agentId: string): StoredAgentRecord | null {
+    return this.cache.get(agentId) ?? null;
+  }
+
   async listAll(): Promise<StoredAgentRecord[]> {
     await this.load();
     return Array.from(this.cache.values());
