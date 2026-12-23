@@ -106,6 +106,7 @@ interface Deferred<T> {
 }
 
 interface FakeAgentSessionOptions {
+  settableModeIds?: readonly string[];
   providerName: string;
   config: AgentSessionConfig;
   supportsMcpServers?: boolean;
@@ -121,6 +122,8 @@ interface FakeAgentSessionOptions {
 }
 
 export interface TestAgentClientOptions {
+  /** The provider declares the fixed set of modes its `setMode` accepts. */
+  settableModeIds?: readonly string[];
   beforeCreateSession?: (config: AgentSessionConfig) => Promise<void>;
   beforeResumeSession?: (handle: AgentPersistenceHandle) => Promise<void>;
   closeSession?: () => Promise<void>;
@@ -402,6 +405,7 @@ class FakeAgentSession implements AgentSession {
   private activeForegroundTurnId: string | null = null;
 
   readonly steerActiveTurn: AgentSession["steerActiveTurn"];
+  readonly settableModeIds?: readonly string[];
   private readonly onInterrupt: (() => void) | undefined;
   private readonly beforeSetMode: ((modeId: string) => Promise<void>) | undefined;
   private readonly closeSession: (() => Promise<void>) | undefined;
@@ -419,6 +423,7 @@ class FakeAgentSession implements AgentSession {
     this.id = options.sessionId ?? randomUUID();
     this.memoryMarker = options.memoryMarker ?? null;
     this.steerActiveTurn = options.steerActiveTurn;
+    this.settableModeIds = options.settableModeIds;
     this.onInterrupt = options.onInterrupt;
     this.beforeSetMode = options.beforeSetMode;
     this.closeSession = options.closeSession;
@@ -1326,6 +1331,7 @@ class FakeAgentSession implements AgentSession {
 
 class FakeAgentClient implements AgentClient {
   readonly capabilities: AgentCapabilityFlags;
+  readonly settableModeIds?: readonly string[];
   constructor(
     public readonly provider: string,
     private readonly options: TestAgentClientOptions,
@@ -1334,6 +1340,7 @@ class FakeAgentClient implements AgentClient {
       ...TEST_CAPABILITIES,
       supportsMcpServers: options.supportsMcpServers === true,
     };
+    this.settableModeIds = options.settableModeIds;
   }
 
   async createSession(
@@ -1352,6 +1359,7 @@ class FakeAgentClient implements AgentClient {
       onInterrupt: this.options.onInterrupt,
       beforeSetMode: this.options.beforeSetMode,
       historyEvents: this.options.historyEvents,
+      settableModeIds: this.options.settableModeIds,
     });
   }
 
@@ -1383,6 +1391,7 @@ class FakeAgentClient implements AgentClient {
       onInterrupt: this.options.onInterrupt,
       beforeSetMode: this.options.beforeSetMode,
       historyEvents: this.options.historyEvents,
+      settableModeIds: this.options.settableModeIds,
     });
   }
 

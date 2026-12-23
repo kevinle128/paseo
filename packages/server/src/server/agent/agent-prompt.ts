@@ -32,6 +32,52 @@ export type AgentRunController = Pick<
 
 export class AgentTurnBusyError extends Error {}
 
+/** The mode a message asks for is not one the agent has, so no retry can deliver the message. */
+export class AgentModeUnavailableError extends Error {
+  constructor(
+    readonly modeId: string,
+    provider: string,
+    readonly validModeIds: readonly string[],
+  ) {
+    super(
+      `Invalid mode '${modeId}' for this agent (provider '${provider}'). ` +
+        `Valid modes: ${validModeIds.join(", ") || "none"}`,
+    );
+    this.name = "AgentModeUnavailableError";
+  }
+}
+
+/**
+ * Throws for a mode outside the set the provider declares. A provider without a declaration may
+ * ignore or take a mode it does not list, so it decides for itself.
+ */
+export function assertAgentModeAvailable(input: {
+  modeId: string;
+  provider: string;
+  settableModeIds: readonly string[] | undefined;
+}): void {
+  const { modeId, provider, settableModeIds } = input;
+  if (!settableModeIds || settableModeIds.includes(modeId)) return;
+  throw new AgentModeUnavailableError(modeId, provider, settableModeIds);
+}
+
+/** The same rule when a message is admitted, before anything opens the recipient. */
+export function assertRecipientModeAvailable(input: {
+  agentManager: Pick<AgentManager, "getAgent" | "getSettableModeIds">;
+  agentStorage: Pick<AgentStorage, "peek">;
+  agentId: string;
+  modeId: string;
+}): void {
+  const { agentManager, agentStorage, agentId, modeId } = input;
+  const provider = (agentManager.getAgent(agentId) ?? agentStorage.peek(agentId))?.provider;
+  if (!provider) return;
+  assertAgentModeAvailable({
+    modeId,
+    provider,
+    settableModeIds: agentManager.getSettableModeIds(agentId, provider),
+  });
+}
+
 /** The turn a steer targeted ended or changed before the provider took the steer. */
 export class AgentTurnChangedError extends Error {}
 

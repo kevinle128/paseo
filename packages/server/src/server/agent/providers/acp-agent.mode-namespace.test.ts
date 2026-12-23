@@ -1,4 +1,9 @@
 import { afterEach, describe, expect, test } from "vitest";
+import { createTestAgentMessages } from "../../test-utils/agent-messages.js";
+import { AgentManager } from "../agent-manager.js";
+import { parseAgentMessages } from "../agent-messages/index.js";
+import { assertRecipientModeAvailable } from "../agent-prompt.js";
+import { AgentStorage } from "../agent-storage.js";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { SessionConfigOption, SessionUpdate } from "@agentclientprotocol/sdk";
@@ -71,6 +76,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         ? {...option, currentValue: request.params.value} : option);
       reply({configOptions});
       break;
+    case "session/prompt":
+      appendFileSync(process.argv[3], JSON.stringify(request) + "\n");
+      reply({stopReason: "end_turn"});
+      break;
     default:
       reject("Unexpected request: " + request.method);
   }
@@ -79,7 +88,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 
 interface ModeCall {
   method: string;
-  params: { sessionId: string; modeId?: string; configId?: string; value?: string };
+  params: {
+    sessionId: string;
+    modeId?: string;
+    configId?: string;
+    value?: string;
+    prompt?: Array<{ text?: string }>;
+  };
 }
 
 let session: AgentSession | undefined;
@@ -141,6 +156,8 @@ async function fixture(
     modeId: options.startupMode,
   });
   return {
+    client,
+    cwd: directory,
     session,
     async calls(): Promise<ModeCall[]> {
       const lines = (await readFile(calls, "utf8")).trim();
@@ -323,4 +340,55 @@ describe("Copilot Allow All through the public client", () => {
     ]);
     expect(await peer.session.getCurrentMode()).toBe(planMode);
   });
+});
+
+test("a queued message with a mode ACP does not list is delivered, as is the one behind it", async () => {
+  const peer = await fixture();
+  const logger = createTestLogger();
+  const agentStorage = new AgentStorage(path.join(peer.cwd, "agents"), logger);
+  const agentManager = new AgentManager({
+    clients: { "mode-peer": peer.client },
+    registry: agentStorage,
+    logger,
+  });
+  const agent = await agentManager.createAgent(
+    { provider: "mode-peer", cwd: peer.cwd },
+    undefined,
+    { workspaceId: undefined },
+  );
+  const delivery = createTestAgentMessages({
+    agentManager,
+    agentStorage,
+    logger,
+    assertModeAvailable: (agentId, modeId) =>
+      assertRecipientModeAvailable({ agentManager, agentStorage, agentId, modeId }),
+  });
+  const notices: string[] = [];
+  delivery.onEnqueued(({ source }) => {
+    if (source?.kind === "agent-notification") notices.push(source.event);
+  });
+  const send = (messageId: string, sender: string, sessionMode?: string) =>
+    delivery.enqueue({
+      recipientId: agent.id,
+      messageId,
+      text: messageId,
+      source: { kind: "agent-message", agentId: sender },
+      sessionMode,
+    });
+  const delivered = async () =>
+    (await peer.calls())
+      .filter((call) => call.method === "session/prompt")
+      .flatMap((call) => parseAgentMessages(String(call.params.prompt?.[0]?.text)) ?? [])
+      .map((message) => message.id);
+  try {
+    await send("with-mode", "first-sender", "foreground");
+    await send("plain", "second-sender");
+
+    await expect.poll(delivered).toEqual(["with-mode", "plain"]);
+    expect(await delivery.list(agent.id)).toEqual({ held: false, items: [] });
+    expect(notices).toEqual([]);
+  } finally {
+    await delivery.close();
+    await agentManager.closeAgent(agent.id);
+  }
 });

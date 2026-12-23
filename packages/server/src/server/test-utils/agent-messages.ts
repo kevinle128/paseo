@@ -1,6 +1,7 @@
 import {
   createAgentMessageDelivery,
   createMemoryAgentMessageQueueStore,
+  type AgentMessageQueueStore,
 } from "../agent/agent-messages/index.js";
 import {
   sendPreparedPromptToAgent,
@@ -17,9 +18,14 @@ export function createTestAgentMessages(params: {
   agentStorage: AgentStorage;
   logger: Logger;
   schedule?: (delayMs: number, callback: () => void) => () => void;
+  /** The daemon's admission check, for a test of a refused send. */
+  assertModeAvailable?: (recipientId: string, modeId: string) => void;
+  /** Pass a saved queue to test what a restarted daemon does with it. */
+  store?: AgentMessageQueueStore;
 }) {
   return createAgentMessageDelivery({
-    store: createMemoryAgentMessageQueueStore(),
+    store: params.store ?? createMemoryAgentMessageQueueStore(),
+    assertModeAvailable: params.assertModeAvailable,
     tryRunOutOfBand: (request, onAccepted) =>
       params.agentManager.tryRunOutOfBand(
         request.recipientId,

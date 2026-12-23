@@ -1,4 +1,5 @@
 import {
+  AgentModeUnavailableError,
   AgentTurnBusyError,
   AgentTurnChangedError,
   type PromptDispatchDisposition,
@@ -180,6 +181,11 @@ interface Dependencies {
   onDelivered?: (
     message: Pick<EnqueueStoreInput, "recipientId" | "id" | "fingerprint">,
   ) => Promise<void>;
+  /**
+   * Throws for a mode the recipient cannot use, so the message is refused before it is saved or
+   * sent. Reads only what is already known.
+   */
+  assertModeAvailable?: (recipientId: string, modeId: string) => void;
   /** Includes admitted starts and provider turns, including compaction. */
   isRunning?: (recipientId: string) => boolean;
   /** The recipient's provider can take a message into a running turn. */
@@ -658,13 +664,41 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
       }
   }
 
+  /**
+   * Tell an agent on this host that its message can never arrive. It goes through the sender's
+   * queue, not the receipt, so it also reaches a sender whose message was restored after a restart.
+   */
+  async function tellSender(message: Admitted, error: unknown): Promise<void> {
+    const { source, id, recipientId } = message;
+    if (source?.kind !== "agent-message" || source.serverId) return;
+    const reason = error instanceof Error ? error.message : String(error);
+    try {
+      await enqueueMessage({
+        recipientId: source.agentId,
+        messageId: `${recipientId}:${id}:undelivered`,
+        source: { kind: "agent-notification", agentId: recipientId, event: "errored" },
+        text:
+          "Your message was not delivered and left the queue. " +
+          `Recipient: agent ${recipientId}. Message id: ${id}. Reason: ${reason}`,
+        activeTurnBehavior: "steer",
+        unarchive: false,
+      });
+    } catch (failure) {
+      report(failure, source.agentId);
+    }
+  }
+
   /** These can never be delivered. They leave the queue so later messages are not stuck. */
   async function discard(recipientId: string, messages: Admitted[], error: unknown): Promise<void> {
     const ids = idsOf(messages);
+    // Each notice is saved before its message goes: a crash in between repeats the same notice.
+    const notices = messages.map((message) => tellSender(message, error));
     const removed = write(store.remove(recipientId, ids), recipientId, ids);
     for (const message of messages) fail(message, error);
     report(error, recipientId, ids);
     await removed;
+    for (const id of ids) await announceWithdrawn(recipientId, id);
+    await Promise.all(notices);
   }
 
   /** The saved messages of a batch that are still queued, as the prompts they become. */
@@ -719,14 +753,17 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
     await write(store.clearUrgency(recipientId, ids), recipientId, ids);
   }
 
-  /** Return `"retry"` to loop with remaining messages, or `"done"` once handled. */
+  /**
+   * Return `"retry"` to loop with remaining messages, `"discarded"` to do the same after some left
+   * the queue for good, or `"done"` once handled.
+   */
   async function handleDispatchError(input: {
     error: unknown;
     recipientId: string;
     messages: Admitted[];
     request: DispatchRequest;
     stopped: () => boolean;
-  }): Promise<"retry" | "done"> {
+  }): Promise<"retry" | "discarded" | "done"> {
     const { error, recipientId, messages, request, stopped } = input;
     // A Stop reached the recipient before the provider admitted the prompt.
     if (stopped()) {
@@ -752,6 +789,21 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
       await handBack(recipientId, messages);
       return "done";
     }
+    // A mode the recipient does not have fails every retry, so only the messages that ask for it
+    // leave. A provider switch carries its mode for another provider and keeps the hold.
+    if (error instanceof AgentModeUnavailableError) {
+      const rejected = messages.filter(
+        (message) => message.sessionMode === error.modeId && !message.providerSwitch,
+      );
+      if (rejected.length) {
+        await handBack(
+          recipientId,
+          messages.filter((message) => !rejected.includes(message)),
+        );
+        await discard(recipientId, rejected, error);
+        return "discarded";
+      }
+    }
     // Transient timeouts, non-fatal RPC failures, and rejected turn starts stay queued
     // and hold until the next user prompt instead of dropping batches.
     await handBack(recipientId, messages);
@@ -761,7 +813,11 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
     return "done";
   }
 
-  /** Dispatch one batch. A batch that finds the recipient stopped, or busy when idle-only, stays queued. */
+  /**
+   * Dispatch one batch. A batch that finds the recipient stopped, or busy when idle-only, stays
+   * queued. True when every message of the batch left the queue for good, so the step that sent it
+   * can go on to the next group.
+   */
   async function deliver(
     recipientId: string,
     batch: Admitted[],
@@ -771,14 +827,19 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
       activeTurnBehavior?: QueuedMessageUrgency;
       allowReplace?: boolean;
     },
-  ): Promise<void> {
+  ): Promise<boolean> {
+    let discarded = false;
     for (;;) {
       const prepared = await prepare(recipientId, batch);
-      if (!prepared.length || stopped() || closed) return;
+      if (stopped() || closed) return false;
+      if (!prepared.length) return discarded;
       const dispatching = await markDispatching(recipientId, prepared);
-      if (!dispatching.length) return;
+      if (!dispatching.length) return false;
       const messages = messagesOf(dispatching);
-      if (stopped() || closed) return handBack(recipientId, messages);
+      if (stopped() || closed) {
+        await handBack(recipientId, messages);
+        return false;
+      }
       if (messages.some(isWithdrawn)) {
         await handBack(recipientId, messages);
         continue;
@@ -787,7 +848,8 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
       try {
         for (const message of messages) message.beforeDispatch?.();
         const disposition = await dependencies.dispatch(request);
-        return complete(recipientId, messages, disposition);
+        await complete(recipientId, messages, disposition);
+        return false;
       } catch (error) {
         const outcome = await handleDispatchError({
           error,
@@ -796,8 +858,8 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
           request,
           stopped,
         });
-        if (outcome === "retry") continue;
-        return;
+        if (outcome === "done") return false;
+        discarded ||= outcome === "discarded";
       }
     }
   }
@@ -889,11 +951,15 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
     const nowIds = new Set(idsOf(now));
     const deferred = prefix.filter((message) => isUrgent(message) && !nowIds.has(message.id));
     await clearUrgency(recipientId, deferred);
-    await deliver(recipientId, now, stopped, {
+    const options = {
       idleOnly: !replaceActiveTurn && isHumanQueued(head),
       activeTurnBehavior: behavior,
       allowReplace: replaceActiveTurn,
-    });
+    };
+    let group = now;
+    while (await deliver(recipientId, group, stopped, options)) {
+      group = modeGroups(released.filter(isQueued))[0] ?? [];
+    }
     return true;
   }
 
@@ -920,11 +986,12 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
     if (!waiting()) return;
     const running = (): boolean => waiting() && isRunning(recipientId);
     if (running()) await offerOutOfBand(recipientId, beforeSwitch(ahead), stopped, running);
-    // Later mode groups stay queued for the turn ends that follow.
-    if (waiting() && !isRunning(recipientId))
-      await deliver(recipientId, modeGroups(ahead.filter(isQueued))[0] ?? [], stopped, {
-        idleOnly: true,
-      });
+    // Later mode groups stay queued for the turn ends that follow. A group that left the queue for
+    // good starts no turn, so the step goes on to the next one.
+    while (waiting() && !isRunning(recipientId)) {
+      const group = modeGroups(ahead.filter(isQueued))[0] ?? [];
+      if (!(await deliver(recipientId, group, stopped, { idleOnly: true }))) return;
+    }
   }
 
   /**
@@ -1242,6 +1309,17 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
     await Promise.all(writes);
   }
 
+  /** Refuses a mode the recipient cannot use, without yielding, so admission order holds. */
+  function checkMode(
+    recipientId: string,
+    { sessionMode, providerSwitch }: Pick<Message, "sessionMode" | "providerSwitch">,
+  ): void {
+    if (!sessionMode || providerSwitch) return;
+    // Behind a queued provider switch the message runs on the target provider.
+    if (inboxes.get(recipientId)?.messages.some((message) => message.providerSwitch)) return;
+    dependencies.assertModeAvailable?.(recipientId, sessionMode);
+  }
+
   async function enqueueMessage(
     message: Message,
     options: {
@@ -1263,6 +1341,7 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
       await queued.saved;
       return queued.receipt;
     }
+    checkMode(recipientId, message);
     const requestedBehavior = message.activeTurnBehavior ?? "queue";
     const activeTurnBehavior: AgentMessageBehavior =
       requestedBehavior === "steer" && isRunning(recipientId) && !canSteer(recipientId)
@@ -1370,6 +1449,7 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
           return { disposition: "queued", receipt: existing.receipt };
         }
       }
+      checkMode(recipientId, direct);
 
       const stopsBefore = inboxes.get(recipientId)?.stops ?? 0;
       const stopped = () => (inboxes.get(recipientId)?.stops ?? 0) !== stopsBefore;

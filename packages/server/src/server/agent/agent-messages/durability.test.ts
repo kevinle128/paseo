@@ -1,16 +1,22 @@
 import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { createTestLogger } from "../../../test-utils/test-logger.js";
+import { createTestAgentMessages } from "../../test-utils/agent-messages.js";
+import { createTestAgentClient } from "../../test-utils/fake-agent-client.js";
 import { openDaemonDatabase, type DaemonDatabase } from "../../database/index.js";
+import { AgentManager } from "../agent-manager.js";
 import { AgentTurnStartRejectedError } from "../agent-prompt.js";
 import type { AgentPromptInput, AgentTimelineItem } from "../agent-sdk-types.js";
+import { AgentStorage } from "../agent-storage.js";
+import type { AgentPromptSource } from "./envelope.js";
 import {
   agentMessageQueueSchema,
   createAgentMessageDelivery,
   createSqliteAgentMessageQueueStore,
   MAX_AGENT_QUEUE_DEPTH,
+  parseAgentMessages,
   projectAgentMessages,
   type AgentMessageDelivery,
   type AgentMessageQueueStore,
@@ -537,4 +543,259 @@ test("restored agent-notification source in SQLite still excludes finish notices
 
   resolveResume();
   await third.delivery.close();
+});
+
+const PROVIDER_MODES = new Set(["default", "plan", "bypassPermissions"]);
+
+/**
+ * A daemon with a real agent manager, so the queue's dispatch sets the session mode as it does in
+ * production. The recipient's provider refuses a mode it does not have, as Claude does.
+ */
+async function openDaemonWithAgent(options: { running?: boolean } = {}) {
+  const paseoHome = await createHome();
+  const logger = createTestLogger();
+  /** The message ids in the order the recipient's provider read them. */
+  const received: string[] = [];
+  /** For each sender on this host, the ids of the messages it was told were not delivered. */
+  const told: Record<string, string[]> = { S1: [], S2: [] };
+  let finishTurn!: () => void;
+  const turnHeld = new Promise<void>((resolve) => {
+    finishTurn = resolve;
+  });
+  const read = (prompt: AgentPromptInput, agentName?: string | null) => {
+    const messages = parseAgentMessages(String(prompt));
+    if (!agentName || !told[agentName]) {
+      received.push(...(messages?.map((message) => message.id) ?? [String(prompt)]));
+      return;
+    }
+    for (const message of messages ?? []) {
+      if (message.source?.kind !== "agent-notification") continue;
+      told[agentName].push(message.text.match(/Message id: (\S+?)\./)![1]!);
+    }
+  };
+  const agentStorage = new AgentStorage(join(paseoHome, "agents"), logger);
+  const agentManager = new AgentManager({
+    clients: {
+      claude: createTestAgentClient("claude", {
+        settableModeIds: [...PROVIDER_MODES],
+        beforeSetMode: async (modeId) => {
+          if (!PROVIDER_MODES.has(modeId)) {
+            throw new Error(`Invalid mode '${modeId}' for Claude provider`);
+          }
+        },
+        onStartTurn: (prompt, config) => read(prompt, config.title),
+        steerActiveTurn: async (prompt) => {
+          read(prompt);
+          return { status: "accepted" };
+        },
+        beforeTurnComplete: async (prompt) => {
+          if (prompt === "busy") await turnHeld;
+        },
+      }),
+    },
+    registry: agentStorage,
+    logger,
+  });
+  const { id: recipientId } = await agentManager.createAgent(
+    { provider: "claude", cwd: paseoHome, modeId: "default" },
+    undefined,
+    { workspaceId: undefined },
+  );
+  expect(agentManager.getAgent(recipientId)?.availableModes).not.toEqual([]);
+  const senders: Record<string, string> = {};
+  for (const name of Object.keys(told)) {
+    const agent = await agentManager.createAgent(
+      { provider: "claude", cwd: paseoHome, title: name },
+      undefined,
+      { workspaceId: undefined },
+    );
+    senders[name] = agent.id;
+  }
+  if (options.running) {
+    const turn = agentManager.streamAgent(recipientId, "busy");
+    void (async () => {
+      for await (const _event of turn) {
+        // Drain the running turn.
+      }
+    })();
+    await agentManager.waitForAgentRunStart(recipientId);
+    received.length = 0;
+  }
+
+  const store = createSqliteAgentMessageQueueStore(openQueueDatabase(paseoHome));
+  const timers = new Set<() => void>();
+  const delivery = createTestAgentMessages({
+    agentManager,
+    agentStorage,
+    logger,
+    store,
+    schedule: (_delayMs, callback) => {
+      timers.add(callback);
+      return () => timers.delete(callback);
+    },
+  });
+  onTestFinished(async () => {
+    finishTurn();
+    await delivery.close();
+    for (const id of [recipientId, ...Object.values(senders)]) await agentManager.closeAgent(id);
+  });
+  const tick = () => {
+    const due = Array.from(timers);
+    timers.clear();
+    for (const callback of due) callback();
+  };
+
+  return {
+    delivery,
+    store,
+    recipientId,
+    received,
+    finishTurn,
+    /** An agent message from `name`, who is a live agent on this host if it is in `told`. */
+    from(name: string): AgentPromptSource {
+      return { kind: "agent-message", agentId: senders[name] ?? name };
+    },
+    /** A message saved by the previous daemon, held after its dispatch failed. */
+    async saveHeld(id: string, source: AgentPromptSource | null, sessionMode?: string) {
+      await store.enqueue({
+        recipientId,
+        id,
+        enqueuedAt: new Date().toISOString(),
+        text: id,
+        attachments: [],
+        source,
+        sessionMode,
+        unarchive: true,
+        clearPendingPermissions: false,
+        urgency: null,
+        held: true,
+      });
+    },
+    send(
+      id: string,
+      source: AgentPromptSource,
+      activeTurnBehavior: "queue" | "steer" = "queue",
+      sessionMode?: string,
+    ) {
+      return delivery.enqueue({
+        recipientId,
+        messageId: id,
+        source,
+        text: id,
+        activeTurnBehavior,
+        sessionMode,
+      });
+    },
+    /** What the daemon shows about the recipient. */
+    async recipientState() {
+      await agentManager.flush();
+      const agent = agentManager.getAgent(recipientId)!;
+      return {
+        lifecycle: agent.lifecycle,
+        mode: agent.currentModeId,
+        attention: agent.attention,
+        record: await agentStorage.get(recipientId),
+      };
+    },
+    /** Every quiet window comes due, until the queue is held or at most `waiting` remain. */
+    async drain(waiting = 0) {
+      await vi.waitFor(async () => {
+        tick();
+        const { held, items } = await delivery.list(recipientId);
+        expect(held || items.length <= waiting).toBe(true);
+      });
+    },
+    async outcome() {
+      const { held, items } = await delivery.list(recipientId);
+      return { received, queued: items.map((item) => item.id), held };
+    },
+    /** Resolves once each sender's provider has read exactly these undelivered notices. */
+    async expectTold(expected: Record<string, string[]>) {
+      await vi.waitFor(() => {
+        tick();
+        expect(told).toEqual(expected);
+      });
+    },
+  };
+}
+
+test("a message with a mode the recipient cannot use does not block the messages behind it while the recipient is idle", async () => {
+  const daemon = await openDaemonWithAgent();
+  await daemon.saveHeld("B", daemon.from("S1"), "foreground");
+  await daemon.saveHeld("G1", daemon.from("S2"));
+  await daemon.saveHeld("G2", daemon.from("S3"));
+  await daemon.saveHeld("G3", null);
+  await daemon.delivery.start();
+
+  await daemon.send("G4", daemon.from("S2"));
+  await daemon.drain();
+
+  expect(await daemon.outcome()).toEqual({
+    received: ["G1", "G2", "G3", "G4"],
+    queued: [],
+    held: false,
+  });
+  await daemon.expectTold({ S1: ["B"], S2: [] });
+});
+
+test("a message with a mode the recipient cannot use does not block the messages behind it while the recipient is running", async () => {
+  const daemon = await openDaemonWithAgent({ running: true });
+  await daemon.saveHeld("B", daemon.from("S1"), "foreground");
+  await daemon.saveHeld("G1", daemon.from("S2"));
+  await daemon.saveHeld("G2", daemon.from("S3"));
+  await daemon.saveHeld("G3", null);
+  await daemon.delivery.start();
+
+  await daemon.send("G4", daemon.from("S2"), "steer");
+  await daemon.drain(1);
+
+  // An agent steer never takes a person's queued message into the running turn.
+  expect(await daemon.outcome()).toEqual({
+    received: ["G1", "G2", "G4"],
+    queued: ["G3"],
+    held: false,
+  });
+
+  daemon.finishTurn();
+  await daemon.drain();
+
+  expect(await daemon.outcome()).toEqual({
+    received: ["G1", "G2", "G4", "G3"],
+    queued: [],
+    held: false,
+  });
+  await daemon.expectTold({ S1: ["B"], S2: [] });
+});
+
+test("several messages with modes the recipient cannot use all leave after one reopen", async () => {
+  const daemon = await openDaemonWithAgent();
+  await daemon.saveHeld("B1", daemon.from("S1"), "foreground");
+  await daemon.saveHeld("B2", daemon.from("S2"), "background");
+  await daemon.saveHeld("G1", daemon.from("S3"));
+  await daemon.saveHeld("G2", null);
+  await daemon.delivery.start();
+
+  await daemon.send("G3", daemon.from("S3"));
+  await daemon.drain();
+
+  expect(await daemon.outcome()).toEqual({
+    received: ["G1", "G2", "G3"],
+    queued: [],
+    held: false,
+  });
+  await daemon.expectTold({ S1: ["B1"], S2: ["B2"] });
+});
+
+test("a message that cannot be delivered changes nothing about its recipient", async () => {
+  const daemon = await openDaemonWithAgent();
+  const before = await daemon.recipientState();
+  await daemon.saveHeld("B", daemon.from("S1"), "foreground");
+  await daemon.delivery.start();
+
+  await daemon.send("B2", daemon.from("S2"), "queue", "background");
+  await daemon.drain();
+
+  await daemon.expectTold({ S1: ["B"], S2: ["B2"] });
+  expect(await daemon.outcome()).toEqual({ received: [], queued: [], held: false });
+  expect(await daemon.recipientState()).toEqual(before);
 });
