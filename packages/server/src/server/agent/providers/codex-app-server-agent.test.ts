@@ -10566,10 +10566,17 @@ test.each(["read-only", "auto-review"])(
   "a mode Codex accepts without listing it passes the guard: %s",
   async (modeId) => {
     const appServer = createFakeCodexAppServer();
-    const manager = new AgentManager({
-      clients: { codex: createProviderWithFakeAppServer(appServer) },
-      logger: createTestLogger(),
-    });
+    const provider = createProviderWithFakeAppServer(appServer);
+    // The fake app-server stands in for the Codex CLI, which test machines may not have.
+    const client: AgentClient = {
+      provider: "codex",
+      capabilities: provider.capabilities,
+      isAvailable: async () => true,
+      fetchCatalog: async () => ({ models: [], modes: [] }),
+      createSession: (...args) => provider.createSession(...args),
+      resumeSession: (...args) => provider.resumeSession(...args),
+    };
+    const manager = new AgentManager({ clients: { codex: client }, logger: createTestLogger() });
     const agent = await manager.createAgent(createConfig({ cwd: tmpdir() }), undefined, {
       workspaceId: undefined,
     });

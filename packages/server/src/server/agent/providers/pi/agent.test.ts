@@ -5056,8 +5056,11 @@ test("a queued message with a mode leaves a Pi agent's queue, and those behind i
   const logger = createTestLogger();
   const pi = new FakePi();
   const agentStorage = new AgentStorage(path.join(workdir, "agents"), logger);
+  const client = createClient(pi);
+  // FakePi stands in for the Pi CLI, which test machines may not have.
+  client.isAvailable = async () => true;
   const agentManager = new AgentManager({
-    clients: { pi: createClient(pi) },
+    clients: { pi: client },
     registry: agentStorage,
     logger,
   });
