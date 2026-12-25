@@ -17,6 +17,7 @@ import {
   type BranchCheckoutResolution,
   type BranchSuggestion,
   type CheckoutSnapshotFacts,
+  type CheckoutWorktreeState,
   type CheckoutDiffCompare,
   type CheckoutDiffResult,
   configuredUpstreamRef,
@@ -121,6 +122,11 @@ const DEGRADED_GIT_POLL_INTERVAL_MS = 5_000;
 // does not. Explicit reads still force a refresh, so this only bounds background discovery of
 // changes made outside Paseo.
 const DEGRADED_GIT_POLL_MAX_INTERVAL_MS = 60_000;
+// One scan of a very large checkout can take longer than the gap above, so polling would never stop
+// reading the disk. The gap is therefore at least this many times the length of the last tick,
+// which bounds polling to about a tenth of the time.
+const DEGRADED_GIT_POLL_COST_FACTOR = 10;
+const DEGRADED_GIT_POLL_MAX_COST_INTERVAL_MS = 900_000;
 // A dependency install creates directories for minutes. Collapse the burst into
 // a couple of `git ls-files` runs rather than one per event.
 const WORKING_TREE_IGNORE_REFRESH_QUIET_MS = 300;
@@ -553,6 +559,14 @@ function retainedSnapshotMatchesGit(
   );
 }
 
+/**
+ * One worktree scan for every workspace that sits on the same checkout and refreshes for the same
+ * trigger. The scan starts after the trigger, so it covers the change that caused the refresh.
+ */
+interface SharedWorktreeScan {
+  state: Promise<CheckoutWorktreeState> | null;
+}
+
 interface WorkspaceGitRefreshRequest {
   origin: WorkspaceGitRefreshOrigin;
   force: boolean;
@@ -563,6 +577,7 @@ interface WorkspaceGitRefreshRequest {
   reason: string;
   queueIfBusy: boolean;
   movedRemoteRefs: Set<string>;
+  worktreeScan?: SharedWorktreeScan;
 }
 
 interface ScheduledWorkspaceGitRefreshOptions {
@@ -574,6 +589,7 @@ interface ScheduledWorkspaceGitRefreshOptions {
   reason?: string;
   queueIfBusy?: boolean;
   movedRemoteRefs?: ReadonlySet<string>;
+  worktreeScan?: SharedWorktreeScan;
 }
 
 type WorkspaceGitRefreshState =
@@ -2109,10 +2125,13 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     }
   }
 
-  private degradedPollDelayMs(quietTickCount: number): number {
-    return Math.min(
-      DEGRADED_GIT_POLL_MAX_INTERVAL_MS,
-      DEGRADED_GIT_POLL_INTERVAL_MS * 2 ** quietTickCount,
+  private degradedPollDelayMs(quietTickCount: number, lastTickMs: number): number {
+    return Math.max(
+      Math.min(
+        DEGRADED_GIT_POLL_MAX_INTERVAL_MS,
+        DEGRADED_GIT_POLL_INTERVAL_MS * 2 ** quietTickCount,
+      ),
+      Math.min(DEGRADED_GIT_POLL_MAX_COST_INTERVAL_MS, lastTickMs * DEGRADED_GIT_POLL_COST_FACTOR),
     );
   }
 
@@ -2244,6 +2263,8 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       if (target.closed || this.workingTreeWatchTargets.get(target.cwd) !== target) {
         return;
       }
+      const tickStartedAtMs = this.deps.monotonicNow();
+      const worktreeScan: SharedWorktreeScan = { state: null };
       const changes = await Promise.all(
         Array.from(target.workspaceKeys, async (workspaceKey) => {
           const workspaceTarget = this.workspaceTargets.get(workspaceKey);
@@ -2259,6 +2280,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
             reason: "working-tree-watch-fallback",
             queueIfBusy: true,
             movedRemoteRefs: new Set(),
+            worktreeScan,
           });
           if (target.repoRoot === null && workspaceTarget.latestGit?.isGit === true) {
             workspaceTarget.observationSetupComplete = false;
@@ -2276,7 +2298,10 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
           : target.fallbackPollQuietTickCount + 1;
         target.fallbackPollTimer = setTimeout(
           poll,
-          this.degradedPollDelayMs(target.fallbackPollQuietTickCount),
+          this.degradedPollDelayMs(
+            target.fallbackPollQuietTickCount,
+            this.deps.monotonicNow() - tickStartedAtMs,
+          ),
         );
       } else {
         target.fallbackPolling = false;
@@ -2759,6 +2784,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
   }
 
   private scheduleWorkingTreeRefreshes(target: WorkingTreeWatchTarget, reason: string): void {
+    const worktreeScan: SharedWorktreeScan = { state: null };
     for (const workspaceKey of target.workspaceKeys) {
       const workspaceTarget = this.workspaceTargets.get(workspaceKey);
       if (workspaceTarget) {
@@ -2766,6 +2792,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
           origin: "observation",
           scope: "worktree",
           reason,
+          worktreeScan,
         });
       }
     }
@@ -3408,6 +3435,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       if (target.closed || this.repoTargets.get(target.repoGitRoot) !== target) {
         return;
       }
+      const tickStartedAtMs = this.deps.monotonicNow();
       const workingTreeTargets = new Set<WorkingTreeWatchTarget>();
       const changes = await Promise.all(
         Array.from(target.workspaceKeys, async (workspaceKey) => {
@@ -3445,7 +3473,10 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
           : target.fallbackPollQuietTickCount + 1;
         target.fallbackPollTimer = setTimeout(
           poll,
-          this.degradedPollDelayMs(target.fallbackPollQuietTickCount),
+          this.degradedPollDelayMs(
+            target.fallbackPollQuietTickCount,
+            this.deps.monotonicNow() - tickStartedAtMs,
+          ),
         );
       } else {
         target.fallbackPolling = false;
@@ -3920,6 +3951,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       reason: options?.reason ?? "watch",
       queueIfBusy: options?.queueIfBusy ?? true,
       movedRemoteRefs: new Set(options?.movedRemoteRefs),
+      worktreeScan: options?.worktreeScan,
     };
   }
 
@@ -3959,6 +3991,8 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
           : pending.reason,
       queueIfBusy: pending.queueIfBusy || request.queueIfBusy,
       movedRemoteRefs,
+      // The newer trigger's scan covers the older trigger too. A request without one needs its own.
+      worktreeScan: pending.worktreeScan && request.worktreeScan,
     };
   }
 
@@ -4080,7 +4114,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     if (request.refreshStructure || !facts || !target.latestGit) {
       facts = await this.refreshGitSnapshot(target, request, runRefreshGitCommand);
     } else if (request.refreshWorktree) {
-      await this.refreshWorktreeSnapshot(target, facts, runRefreshGitCommand);
+      await this.refreshWorktreeSnapshot(target, request, facts, runRefreshGitCommand);
     }
     if (!facts) {
       facts = await this.refreshGitSnapshot(target, request, runRefreshGitCommand);
@@ -4241,6 +4275,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
 
   private async refreshWorktreeSnapshot(
     target: WorkspaceGitTarget,
+    request: WorkspaceGitRefreshRequest,
     facts: CheckoutSnapshotFacts,
     runRefreshGitCommand: RunGitCommand,
   ): Promise<void> {
@@ -4257,7 +4292,9 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       facts,
       runGitCommand: runRefreshGitCommand,
     };
-    const worktree = await this.deps.getCheckoutWorktreeState(target.cwd, context);
+    const scan = request.worktreeScan ?? { state: null };
+    scan.state ??= this.deps.getCheckoutWorktreeState(target.cwd, context);
+    const worktree = await scan.state;
     target.latestGit = {
       ...latestGit,
       isDirty: worktree.isDirty,

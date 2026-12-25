@@ -248,6 +248,8 @@ function createService(
         verify: vi.fn(async () => {}),
       })),
       workspaceFolderExists: vi.fn(async () => true),
+      // A real file read would finish at a random point of the fake clock.
+      readGitmodules: vi.fn(async () => ({ kind: "absent" as const })),
       ...overrides,
     } as never,
   });
@@ -1550,10 +1552,84 @@ describe("WorkspaceGitService checkout observation", () => {
     await vi.waitFor(() => {
       expect(service.getMetrics().workspaceRefreshInFlightCount).toBe(0);
     });
+    // The blocked poll lasted about 17 seconds, and the next one waits ten times as long.
     await vi.advanceTimersByTimeAsync(5_000);
+    expect(getCheckoutStatus).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(170_000);
     await vi.waitFor(() => {
       expect(getCheckoutStatus).toHaveBeenCalledTimes(3);
     });
+
+    subscription.unsubscribe();
+    service.dispose();
+  });
+
+  test("workspaces on one checkout share one scan per degraded poll", async () => {
+    const watcher = createWatcherHarness({ failDirectories: new Set([REPO_CWD]) });
+    const alias = path.join(REPO_CWD, "packages", "server");
+    const getCheckoutWorktreeState = vi.fn(async () => ({ isDirty: true, diffStat: null }));
+    const service = createService(watcher, {
+      getCheckoutSnapshotFacts: vi.fn(async (cwd: string) => ({
+        ...createCheckoutFacts(cwd),
+        worktreeRoot: REPO_CWD,
+      })),
+      getCheckoutWorktreeState,
+    });
+    const updates = new Map<string, boolean | null>();
+    service.onSnapshotUpdated((snapshot) => updates.set(snapshot.cwd, snapshot.git.isDirty));
+    const subscriptions = [REPO_CWD, alias].map((cwd) =>
+      service.registerWorkspace({ cwd }, vi.fn()),
+    );
+    await vi.waitFor(() => {
+      expect(service.getMetrics().workingTreeWatchTargetCount).toBe(1);
+      expect(service.getMetrics().workspaceObservationSetupInFlightCount).toBe(0);
+      expect(service.getMetrics().workspaceRefreshInFlightCount).toBe(0);
+      expect(updates.get(alias)).toBe(false);
+    });
+    getCheckoutWorktreeState.mockClear();
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.waitFor(() => {
+      expect(updates).toEqual(
+        new Map([
+          [REPO_CWD, true],
+          [alias, true],
+        ]),
+      );
+    });
+    expect(getCheckoutWorktreeState).toHaveBeenCalledTimes(1);
+
+    for (const subscription of subscriptions) subscription.unsubscribe();
+    service.dispose();
+  });
+
+  test("degraded polling waits ten times as long as its last scan took, up to 15 minutes", async () => {
+    const watcher = createWatcherHarness({ failDirectories: new Set([REPO_CWD]) });
+    let scanMs = 30_000;
+    let clockMs = 0;
+    const getCheckoutStatus = vi.fn(async (cwd: string) => {
+      clockMs += scanMs;
+      return createCheckoutStatus(cwd);
+    });
+    const service = createService(watcher, { getCheckoutStatus, monotonicNow: () => clockMs });
+    const subscription = service.registerWorkspace({ cwd: REPO_CWD }, vi.fn());
+    await vi.waitFor(() => {
+      expect(service.getMetrics().workingTreeWatchTargetCount).toBe(1);
+      expect(getCheckoutStatus).toHaveBeenCalledTimes(1);
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(getCheckoutStatus).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(299_000);
+    expect(getCheckoutStatus).toHaveBeenCalledTimes(2);
+    scanMs = 600_000;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(getCheckoutStatus).toHaveBeenCalledTimes(3);
+
+    await vi.advanceTimersByTimeAsync(899_000);
+    expect(getCheckoutStatus).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(getCheckoutStatus).toHaveBeenCalledTimes(4);
 
     subscription.unsubscribe();
     service.dispose();
@@ -1565,7 +1641,11 @@ describe("WorkspaceGitService checkout observation", () => {
     const watcher = createWatcherHarness({ failDirectories: new Set([REPO_CWD]) });
     let isDirty = false;
     const getCheckoutStatus = vi.fn(async (cwd: string) => createCheckoutStatus(cwd, { isDirty }));
-    const service = createService(watcher, { getCheckoutStatus });
+    const service = createService(watcher, {
+      // These steps move the clock by minutes at once, so a poll must not measure its length by it.
+      monotonicNow: () => 0,
+      getCheckoutStatus,
+    });
     const subscription = service.registerWorkspace({ cwd: REPO_CWD }, vi.fn());
 
     await vi.waitFor(() => {
@@ -1605,7 +1685,11 @@ describe("WorkspaceGitService checkout observation", () => {
     const watcher = createWatcherHarness({ failDirectories: new Set([GIT_DIR]) });
     let isDirty = false;
     const getCheckoutStatus = vi.fn(async (cwd: string) => createCheckoutStatus(cwd, { isDirty }));
-    const service = createService(watcher, { getCheckoutStatus });
+    const service = createService(watcher, {
+      // These steps move the clock by minutes at once, so a poll must not measure its length by it.
+      monotonicNow: () => 0,
+      getCheckoutStatus,
+    });
     const subscription = service.registerWorkspace({ cwd: REPO_CWD }, vi.fn());
 
     await vi.waitFor(() => {
@@ -1955,6 +2039,8 @@ describe("WorkspaceGitService checkout observation", () => {
     const watcher = createWatcherHarness();
     const getCheckoutStatus = vi.fn(async (cwd: string) => createCheckoutStatus(cwd));
     const service = createService(watcher, {
+      // These steps move the clock by minutes at once, so a poll must not measure its length by it.
+      monotonicNow: () => 0,
       getCheckoutStatus,
       getWorkspaceGitSelfHealPhaseMs: () => 1_000_000,
     });
@@ -1990,6 +2076,8 @@ describe("WorkspaceGitService checkout observation", () => {
     const watcher = createWatcherHarness();
     const getCheckoutStatus = vi.fn(async (cwd: string) => createCheckoutStatus(cwd));
     const service = createService(watcher, {
+      // These steps move the clock by minutes at once, so a poll must not measure its length by it.
+      monotonicNow: () => 0,
       getCheckoutStatus,
       getWorkspaceGitSelfHealPhaseMs: () => 1_000_000,
     });
@@ -2520,6 +2608,8 @@ describe("WorkspaceGitService checkout observation", () => {
       signal: null,
     }));
     const service = createService(watcher, {
+      // These steps move the clock by minutes at once, so a poll must not measure its length by it.
+      monotonicNow: () => 0,
       getWorkspaceGitSelfHealPhaseMs: () => 1_000,
       runGitCommand,
     });
