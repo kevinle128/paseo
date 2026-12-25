@@ -60,6 +60,24 @@ describe("runGitCommand fsmonitor isolation", () => {
 
     expect(result.stdout.trim()).toBe("false");
   });
+
+  it.runIf(process.platform === "darwin")(
+    "keeps the built-in monitor of git when the repository turns it on",
+    async () => {
+      const repo = makeTempRepo();
+      git(["init", "-q"], repo);
+      git(["config", "core.fsmonitor", "true"], repo);
+
+      const own = await runGitCommand(["config", "--get", "core.fsmonitor"], { cwd: repo });
+      const pinned = await runGitCommand(["config", "--get", "core.fsmonitor"], {
+        cwd: repo,
+        envOverlay: { GIT_DIR: ".git" },
+      });
+
+      expect(own.stdout.trim()).toBe("true");
+      expect(pinned.stdout.trim()).toBe("false");
+    },
+  );
 });
 
 function git(args: string[], cwd?: string): string {
