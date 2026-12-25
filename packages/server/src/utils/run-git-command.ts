@@ -16,6 +16,7 @@ import {
   readSafeBareRepositorySupport,
   resolveGitDiscovery,
 } from "./git-repository-discovery.js";
+import { readBuiltInFsmonitorSetting } from "./git-fsmonitor.js";
 import { spawnProcess } from "./spawn.js";
 import { terminateWithTreeKill, type ProcessTerminator } from "./tree-kill.js";
 import {
@@ -625,23 +626,28 @@ interface GitLaunch {
 
 // `core.quotepath=false` makes git emit raw UTF-8 paths instead of
 // octal-escaping non-ASCII bytes (e.g. `测试文件.txt` vs `"\346\265\213..."`).
-// `core.fsmonitor=false` prevents repository config from launching a command.
+// An explicit `core.fsmonitor` prevents repository config from launching a command.
 async function resolveGitLaunch(
   options: GitCommandOptions,
   repositoryRootGitDir: string | null,
 ): Promise<GitLaunch> {
+  const gitDirSet = Boolean(
+    options.envOverlay?.GIT_DIR ?? options.env?.GIT_DIR ?? process.env.GIT_DIR,
+  );
   const discovery = await resolveGitDiscovery({
     cwd: options.cwd,
     repositoryRootGitDir,
-    gitDirSet: Boolean(options.envOverlay?.GIT_DIR ?? options.env?.GIT_DIR ?? process.env.GIT_DIR),
+    gitDirSet,
     safeBareRepositorySupported: await readSafeBareRepositorySupport(),
   });
+  const fsmonitor =
+    !gitDirSet && !repositoryRootGitDir && (await readBuiltInFsmonitorSetting(options.cwd));
   return {
     configArgs: [
       "-c",
       "core.quotepath=false",
       "-c",
-      "core.fsmonitor=false",
+      `core.fsmonitor=${fsmonitor}`,
       ...discovery.configArgs,
     ],
     envOverlay: discovery.envOverlay,

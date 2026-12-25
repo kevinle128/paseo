@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { lstat } from "node:fs/promises";
+import { join } from "node:path";
+import { TTLCache } from "@isaacs/ttlcache";
 import type { Logger } from "pino";
 import { snapshotComparisonIndex } from "../../utils/checkout-git.js";
 import { runGitCommand } from "../../utils/run-git-command.js";
@@ -49,10 +52,29 @@ export async function captureTurnSnapshot(cwd: string, agentId = "agent"): Promi
       { cwd, envOverlay: GIT_IDENTITY },
     );
     return commit.stdout.trim();
+  } catch (error) {
+    // A known object can be gone after a prune; the next snapshot then writes them all again.
+    hashedUntracked.clear();
+    throw error;
   } finally {
     await index.cleanup();
   }
 }
+
+interface HashedFile {
+  signature: string;
+  objectId: string;
+}
+
+/**
+ * The object ids of untracked files, by checkout root. The index holds nothing about these files, so
+ * without this every snapshot reads all of them again, at each turn start and end.
+ */
+const hashedUntracked = new TTLCache<string, Map<string, HashedFile>>({
+  ttl: 6 * 60 * 60_000,
+  max: 50,
+});
+const LSTAT_BATCH = 64;
 
 /**
  * Does what `git add -A` does, without its scan of every submodule. `git add` runs `git status`
@@ -72,16 +94,84 @@ async function stageWorkingTree(cwd: string, envOverlay: NodeJS.ProcessEnv): Pro
     cwd: root,
     envOverlay,
   });
-  // A nested repository is listed as `dir/`. Without the slash it is staged as its commit.
-  const paths = [...changed.stdout.split("\0"), ...untracked.stdout.split("\0")]
-    .filter((path) => path.length > 0)
-    .map((path) => path.replace(/\/$/, ""));
-  if (paths.length === 0) return;
-  await runGitCommand(["update-index", "--add", "--remove", "--replace", "-z", "--stdin"], {
-    cwd: root,
-    envOverlay,
-    input: `${[...new Set(paths)].join("\0")}\0`,
-  });
+  const { entries, others } = await hashUntracked(root, splitPaths(untracked.stdout));
+  const paths = [...splitPaths(changed.stdout), ...others];
+  if (paths.length > 0) {
+    await runGitCommand(["update-index", "--add", "--remove", "--replace", "-z", "--stdin"], {
+      cwd: root,
+      envOverlay,
+      input: `${paths.join("\0")}\0`,
+    });
+  }
+  // After the paths above: a file that became a folder has left the index by now.
+  if (entries.length > 0) {
+    await runGitCommand(["update-index", "--add", "--replace", "-z", "--index-info"], {
+      cwd: root,
+      envOverlay,
+      input: `${entries.join("\0")}\0`,
+    });
+  }
+}
+
+function splitPaths(output: string): string[] {
+  return output.split("\0").filter((path) => path.length > 0);
+}
+
+/**
+ * Index entries for the untracked regular files; only a file that is new or changed since the last
+ * snapshot is read. `others` are the paths git has to stage itself: symlinks and nested repositories.
+ */
+async function hashUntracked(
+  root: string,
+  paths: string[],
+): Promise<{ entries: string[]; others: string[] }> {
+  const known = hashedUntracked.get(root);
+  const current = new Map<string, HashedFile>();
+  const modes = new Map<string, string>();
+  const others: string[] = [];
+  const unread: { path: string; signature: string }[] = [];
+  for (let start = 0; start < paths.length; start += LSTAT_BATCH) {
+    const batch = paths.slice(start, start + LSTAT_BATCH);
+    const stats = await Promise.all(
+      batch.map((path) => lstat(join(root, path), { bigint: true }).catch(() => null)),
+    );
+    for (const [offset, path] of batch.entries()) {
+      const stat = stats[offset];
+      if (!stat) continue;
+      if (!stat.isFile()) {
+        // A nested repository is listed as `dir/`. Without the slash it is staged as its commit.
+        others.push(path.replace(/\/$/, ""));
+        continue;
+      }
+      modes.set(path, stat.mode & 0o100n ? "100755" : "100644");
+      const signature = [stat.size, stat.mtimeNs, stat.ctimeNs, stat.ino].join(":");
+      const hashed = known?.get(path);
+      if (hashed?.signature === signature) current.set(path, hashed);
+      else unread.push({ path, signature });
+    }
+  }
+  if (unread.length > 0) {
+    const objectIds = await runGitCommand(["hash-object", "-w", "--stdin-paths"], {
+      cwd: root,
+      input: `${unread.map(({ path }) => quotePath(path)).join("\n")}\n`,
+    });
+    const lines = objectIds.stdout.trim().split("\n");
+    if (lines.length !== unread.length) throw new Error("git hash-object skipped a file");
+    for (const [index, { path, signature }] of unread.entries()) {
+      current.set(path, { signature, objectId: lines[index] });
+    }
+  }
+  hashedUntracked.set(root, current);
+  return {
+    entries: [...current].map(([path, { objectId }]) => `${modes.get(path)} ${objectId}\t${path}`),
+    others,
+  };
+}
+
+/** `hash-object` reads one path per line, and a path in quotes with escapes. */
+function quotePath(path: string): string {
+  if (!/["\\\n]/.test(path)) return path;
+  return `"${path.replace(/["\\]/g, "\\$&").replaceAll("\n", "\\n")}"`;
 }
 
 /** A new turn replaces the start snapshot and drops the end snapshot of the previous turn. */

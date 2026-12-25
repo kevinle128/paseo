@@ -171,6 +171,24 @@ describe("captureTurnSnapshot", () => {
     );
   });
 
+  test("reads an untracked file again only after it changed, and recovers from pruned objects", async () => {
+    const repo = tempRepo();
+    writeFileSync(join(repo, "same.txt"), "same\n");
+    writeFileSync(join(repo, "edited.txt"), "before\n");
+    await captureTurnSnapshot(repo);
+    const same = git(repo, "hash-object", "same.txt");
+    const object = `objects/${same.slice(0, 2)}/${same.slice(2)}`;
+    rmSync(join(repo, git(repo, "rev-parse", "--git-path", object)));
+
+    // The object of the unchanged file is not written again, so the tree cannot be made.
+    writeFileSync(join(repo, "edited.txt"), "after it changed\n");
+    await expect(captureTurnSnapshot(repo)).rejects.toThrow(same);
+
+    const sha = (await captureTurnSnapshot(repo)) as string;
+    expect(git(repo, "show", `${sha}:same.txt`)).toBe("same");
+    expect(git(repo, "show", `${sha}:edited.txt`)).toBe("after it changed");
+  });
+
   test("gives two snapshots of the same tree different shas", async () => {
     const repo = tempRepo();
     const first = await captureTurnSnapshot(repo, "agent-1");
