@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -72,6 +81,94 @@ describe("captureTurnSnapshot", () => {
     expect(readFileSync(join(repo, ".git", "index")).equals(indexBefore)).toBe(true);
     expect(git(repo, "status", "--porcelain")).toBe(statusBefore);
     expect(git(repo, "stash", "list")).toBe("");
+  });
+
+  // Windows has no exec bit and allows neither the odd file name nor, without a privilege, a symlink.
+  test.skipIf(process.platform === "win32")(
+    "records the same tree as `git add -A`, from a subdirectory too",
+    async () => {
+      const repo = tempRepo();
+      for (const name of ["gone.txt", "becomes-dir", "tool.sh", "to-link"]) {
+        writeFileSync(join(repo, name), `${name}\n`);
+      }
+      mkdirSync(join(repo, "becomes-file"));
+      writeFileSync(join(repo, "becomes-file", "inner"), "inner\n");
+      git(repo, "add", ".");
+      git(repo, "commit", "-qm", "more");
+      rmSync(join(repo, "gone.txt"));
+      rmSync(join(repo, "becomes-dir"));
+      mkdirSync(join(repo, "becomes-dir"));
+      writeFileSync(join(repo, "becomes-dir", "inner"), "inner\n");
+      rmSync(join(repo, "becomes-file"), { recursive: true });
+      writeFileSync(join(repo, "becomes-file"), "file\n");
+      chmodSync(join(repo, "tool.sh"), 0o755);
+      rmSync(join(repo, "to-link"));
+      symlinkSync("tracked.txt", join(repo, "to-link"));
+      writeFileSync(join(repo, "né w\nline.txt"), "odd name\n");
+      mkdirSync(join(repo, "sub"));
+      writeFileSync(join(repo, "staged.txt"), "staged\n");
+      git(repo, "add", "staged.txt");
+      writeFileSync(join(repo, "staged.txt"), "edited after staging\n");
+      git(repo, "init", "-q", "nested");
+      git(
+        join(repo, "nested"),
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "nested",
+      );
+
+      const sha = (await captureTurnSnapshot(join(repo, "sub"))) as string;
+
+      git(repo, "-c", "advice.addEmbeddedRepo=false", "add", "-A");
+      expect(git(repo, "ls-tree", "-r", sha)).toBe(
+        git(repo, "ls-tree", "-r", git(repo, "write-tree")),
+      );
+    },
+  );
+
+  test("records the commit of a submodule and does not scan the files in it", async () => {
+    const source = tempRepo();
+    const repo = tempRepo();
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", source, "sub");
+    git(repo, "commit", "-qm", "sub");
+    const pinned = git(join(repo, "sub"), "rev-parse", "HEAD");
+    writeFileSync(join(repo, "sub", "tracked.txt"), "dirty\n");
+    const trace = join(repo, "ignored.log");
+    const previousTrace = process.env.GIT_TRACE;
+    process.env.GIT_TRACE = trace;
+    let sha: string;
+    try {
+      sha = (await captureTurnSnapshot(repo)) as string;
+    } finally {
+      if (previousTrace === undefined) delete process.env.GIT_TRACE;
+      else process.env.GIT_TRACE = previousTrace;
+    }
+
+    expect(git(repo, "rev-parse", `${sha}:sub`)).toBe(pinned);
+    const commands = readFileSync(trace, "utf8");
+    expect(commands).toContain("diff-files");
+    expect(commands).not.toContain("status --porcelain");
+
+    git(
+      join(repo, "sub"),
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-qam",
+      "next",
+    );
+    const moved = (await captureTurnSnapshot(repo)) as string;
+    expect(git(repo, "rev-parse", `${moved}:sub`)).toBe(
+      git(join(repo, "sub"), "rev-parse", "HEAD"),
+    );
   });
 
   test("gives two snapshots of the same tree different shas", async () => {

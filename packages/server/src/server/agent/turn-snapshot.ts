@@ -35,7 +35,7 @@ export async function captureTurnSnapshot(cwd: string, agentId = "agent"): Promi
   const index = await snapshotComparisonIndex(cwd);
   try {
     const envOverlay = { GIT_INDEX_FILE: index.indexFile };
-    await runGitCommand(["add", "-A"], { cwd, envOverlay });
+    await stageWorkingTree(cwd, envOverlay);
     const tree = (await runGitCommand(["write-tree"], { cwd, envOverlay })).stdout.trim();
     const commit = await runGitCommand(
       [
@@ -52,6 +52,36 @@ export async function captureTurnSnapshot(cwd: string, agentId = "agent"): Promi
   } finally {
     await index.cleanup();
   }
+}
+
+/**
+ * Does what `git add -A` does, without its scan of every submodule. `git add` runs `git status`
+ * inside each one to learn whether it is dirty, but a tree only records the commit a submodule is
+ * at, and that scan can cover hundreds of thousands of files at each turn start and end.
+ */
+async function stageWorkingTree(cwd: string, envOverlay: NodeJS.ProcessEnv): Promise<void> {
+  const root = (await runGitCommand(["rev-parse", "--show-toplevel"], { cwd })).stdout.replace(
+    /\r?\n$/,
+    "",
+  );
+  const changed = await runGitCommand(
+    ["diff-files", "--name-only", "-z", "--ignore-submodules=dirty"],
+    { cwd: root, envOverlay },
+  );
+  const untracked = await runGitCommand(["ls-files", "--others", "--exclude-standard", "-z"], {
+    cwd: root,
+    envOverlay,
+  });
+  // A nested repository is listed as `dir/`. Without the slash it is staged as its commit.
+  const paths = [...changed.stdout.split("\0"), ...untracked.stdout.split("\0")]
+    .filter((path) => path.length > 0)
+    .map((path) => path.replace(/\/$/, ""));
+  if (paths.length === 0) return;
+  await runGitCommand(["update-index", "--add", "--remove", "--replace", "-z", "--stdin"], {
+    cwd: root,
+    envOverlay,
+    input: `${[...new Set(paths)].join("\0")}\0`,
+  });
 }
 
 /** A new turn replaces the start snapshot and drops the end snapshot of the previous turn. */
