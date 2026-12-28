@@ -120,3 +120,50 @@ test("refuses a provider that cannot enforce read-only, and an unknown parent", 
   );
   await expect(ctx.client.createSideChat("missing-agent")).rejects.toThrow(/not found/);
 }, 60_000);
+
+async function sideChatConfig(parentId: string) {
+  const { agentId } = await ctx.client.createSideChat(parentId, { initialPrompt: "Question?" });
+  await ctx.client.waitForFinish(agentId, 15_000);
+  return { agentId, sideChat: turns.findLast((turn) => turn.config.sideChat)?.config.sideChat };
+}
+
+test.each([
+  ["claude", "bypassPermissions", true],
+  ["claude", "default", undefined],
+  ["codex", "full-access", true],
+  ["codex", "auto", undefined],
+])(
+  "a side chat of a %s parent in %s approves MCP tools: %s",
+  async (provider, modeId, approveMcpTools) => {
+    const parent = await ctx.client.createAgent({ provider, cwd, modeId });
+
+    const { agentId, sideChat } = await sideChatConfig(parent.id);
+
+    expect(sideChat?.parentAgentId).toBe(parent.id);
+    expect(sideChat?.approveMcpTools).toBe(approveMcpTools);
+    await expect(ctx.client.setAgentMode(agentId, modeId)).rejects.toThrow(/mode is fixed/);
+  },
+  60_000,
+);
+
+test("reads the parent's mode when the side chat opens, not when the parent was created", async () => {
+  const parent = await ctx.client.createAgent({ provider: "claude", cwd, modeId: "default" });
+  await ctx.client.setAgentMode(parent.id, "bypassPermissions");
+
+  const { sideChat } = await sideChatConfig(parent.id);
+
+  expect(sideChat?.approveMcpTools).toBe(true);
+}, 60_000);
+
+test("reads the stored mode of a parent that is not loaded", async () => {
+  const parent = await ctx.client.createAgent({
+    provider: "codex",
+    cwd,
+    modeId: "full-access",
+  });
+  await ctx.daemon.daemon.agentManager.closeAgent(parent.id);
+
+  const { sideChat } = await sideChatConfig(parent.id);
+
+  expect(sideChat?.approveMcpTools).toBe(true);
+}, 60_000);

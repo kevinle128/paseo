@@ -277,6 +277,7 @@ export const ko: TranslationResources = {
       title: "모드",
       searchPlaceholder: "모드 검색...",
       selectWithValue: "에이전트 모드 선택 ({{value}})",
+      readOnly: "읽기 전용",
     },
     sheet: {
       title: "에이전트 설정",

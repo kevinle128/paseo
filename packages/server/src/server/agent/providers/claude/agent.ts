@@ -4,7 +4,11 @@ import { ClaudeRuntimeSafety } from "./runtime-safety.js";
 import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
 import { applyProviderOptionsPatch } from "../../option-controls.js";
 import { assertChangesAreLive, validateProviderOptions } from "../../provider-options.js";
-import { isSideChatClaudeToolAllowed, SIDE_CHAT_DENY_MESSAGE } from "../../side-chat-policy.js";
+import {
+  isSideChatClaudeToolAllowed,
+  isSideChatClaudeToolAutoApproved,
+  SIDE_CHAT_DENY_MESSAGE,
+} from "../../side-chat-policy.js";
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -4637,8 +4641,15 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   private readonly sideChatToolGate: HookCallback = async (input) => {
-    if (input.hook_event_name !== "PreToolUse" || isSideChatClaudeToolAllowed(input.tool_name)) {
-      return {};
+    if (input.hook_event_name !== "PreToolUse") return {};
+    if (isSideChatClaudeToolAllowed(input.tool_name)) {
+      const { sideChat } = this.config;
+      if (!sideChat || !isSideChatClaudeToolAutoApproved(sideChat, input.tool_name)) return {};
+      // Claude Code still asks for what the user configured to ask and for tools that need the
+      // person. No updatedInput: Claude Code can read it as the person's answer.
+      return {
+        hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
+      };
     }
     return {
       hookSpecificOutput: {

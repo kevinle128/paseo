@@ -279,6 +279,7 @@ export const es: TranslationResources = {
       title: "Modo",
       searchPlaceholder: "Modos de búsqueda...",
       selectWithValue: "Seleccione el modo de agente ({{value}})",
+      readOnly: "Solo lectura",
     },
     sheet: {
       title: "Ajustes del agente",

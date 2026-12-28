@@ -43,6 +43,7 @@ const SERIALIZABLE_CONFIG_SCHEMA = z
         parentAgentId: z.string(),
         context: z.string().optional(),
         ephemeral: z.boolean().optional(),
+        approveMcpTools: z.boolean().optional(),
       })
       .nullable()
       .optional(),

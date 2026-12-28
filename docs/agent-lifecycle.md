@@ -299,7 +299,14 @@ normal behavior. Both flags are fixed at creation.
   the provider session reads it: Codex keeps the read-only sandbox whatever options say, and
   Claude denies every tool but reads, web reads and MCP tools in a `PreToolUse` hook that also
   runs for calls an allow rule would approve. A side chat gets no Paseo tools, cannot change mode
-  or provider, and cannot create agents. It keeps no history: the provider session is ephemeral
+  or provider, and cannot create agents.
+  A side chat asks the person before an MCP tool runs, unless the parent ran tools without asking
+  (Claude `bypassPermissions`; Codex approval `never` with `danger-full-access`) when the side chat
+  opened. Then it approves MCP tools itself, and the session stays read-only in its own mode.
+  Claude ask rules, hooks and MCP tools that need the person still reach the person, as do Codex
+  elicitations that are not tool approvals. The value is stored once (`sideChat.approveMcpTools`),
+  so a later mode change on the parent does not reach an open side chat.
+  It keeps no history: the provider session is ephemeral
   (Codex `ephemeral` thread, Claude `persistSession: false`, whose transcript the adapter deletes
   when the session closes), no list or discovery read returns it, and closing its tab deletes
   the agent. The app picks the agent id and opens the tab before the daemon answers; repeating

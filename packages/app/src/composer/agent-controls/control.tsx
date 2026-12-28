@@ -1,3 +1,5 @@
+import Lock from "lucide-react-native/icons/lock";
+import { useTranslation } from "react-i18next";
 import { forwardRef, useCallback, type ComponentProps } from "react";
 import { Text, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -98,6 +100,53 @@ export const AgentControlTrigger = forwardRef<View, AgentControlTriggerProps>(
     );
   },
 );
+
+/** Stands where the mode picker stands on an agent whose mode is fixed. It is not pressable. */
+export function ReadOnlyModeLabel({ surface }: { surface: "toolbar" | "sheet" }) {
+  const { t } = useTranslation();
+  const { glyphs, presentation } = useComposerControlLayout();
+  const value = t("agentControls.mode.readOnly");
+  const isSheet = surface === "sheet";
+  const showValue = isSheet || presentation.showModeLabel;
+  const glyphRole = showValue ? "label" : "icon";
+  const glyph = glyphs[glyphRole];
+  const iconColor =
+    !isSheet && glyph.tone === "foreground"
+      ? styles.iconColorForeground.color
+      : styles.iconColor.color;
+  return (
+    <View
+      style={[
+        isSheet ? styles.sheetRow : styles.toolbarControl,
+        !showValue && styles.toolbarIconOnly,
+      ]}
+      accessible
+      accessibilityRole="text"
+      accessibilityLabel={value}
+      testID="mode-read-only"
+    >
+      {isSheet ? (
+        <>
+          <View style={styles.sheetGlyph}>
+            <Lock size={16} color={iconColor} />
+          </View>
+          <Text style={styles.sheetLabel} numberOfLines={1}>
+            {t("agentControls.mode.title")}
+          </Text>
+        </>
+      ) : (
+        <ComposerToolbarGlyph role={glyphRole}>
+          <Lock size={glyph.size} strokeWidth={glyph.strokeWidth} color={iconColor} />
+        </ComposerToolbarGlyph>
+      )}
+      {showValue ? (
+        <Text style={isSheet ? styles.sheetValue : styles.toolbarValue} numberOfLines={1}>
+          {value}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
 
 const styles = StyleSheet.create((theme) => ({
   toolbarControl: {

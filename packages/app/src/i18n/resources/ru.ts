@@ -279,6 +279,7 @@ export const ru: TranslationResources = {
       title: "Режим",
       searchPlaceholder: "Поиск режимов...",
       selectWithValue: "Выбрать режим агента ({{value}})",
+      readOnly: "Только чтение",
     },
     sheet: {
       title: "Настройки агента",

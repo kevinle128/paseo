@@ -19031,7 +19031,11 @@ describe("unattended Hub execution permission auto-deny", () => {
     const h = createPermissionPromptHarness();
     try {
       const sideChat = await h.manager.createAgent(
-        { provider: "codex", cwd: h.workdir, sideChat: { parentAgentId: "parent-1" } },
+        {
+          provider: "codex",
+          cwd: h.workdir,
+          sideChat: { parentAgentId: "parent-1", approveMcpTools: true },
+        },
         undefined,
         { workspaceId: undefined, background: true },
       );
@@ -19045,8 +19049,11 @@ describe("unattended Hub execution permission auto-deny", () => {
 
       await h.manager.flush();
       await h.storage.flush();
-      expect((await h.storage.get(sideChat.id))?.config?.sideChat).toEqual({
+      // A second store reads the record from disk, as the daemon does after a restart.
+      const reloaded = new AgentStorage(join(h.workdir, "agents"), logger);
+      expect((await reloaded.get(sideChat.id))?.config?.sideChat).toEqual({
         parentAgentId: "parent-1",
+        approveMcpTools: true,
       });
       await expect(h.manager.setAgentMode(sideChat.id, "full-access")).rejects.toThrow(
         /mode is fixed/,

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Text, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import Check from "lucide-react-native/icons/check";
+import Lock from "lucide-react-native/icons/lock";
 import type { AgentMode } from "@getpaseo/protocol/agent-types";
 import { isUnattendedMode } from "./mode";
 import { getAgentModeOptionIcon } from "@/agent-controls/icons";
@@ -13,6 +14,7 @@ import {
   SettingsDetailRow,
   SettingsSection,
   SettingsSwitch,
+  SettingsRow,
 } from "@/components/settings";
 import type { ComboboxOption } from "@/components/ui/combobox";
 import { foregroundIconColorMapping } from "@/components/ui/icon-color";
@@ -40,6 +42,7 @@ export interface AgentSheetControls {
   thinkingItems: readonly ComposerControlItem[];
   featureItems: readonly ComposerControlItem[];
   modeControl: AgentModeControlValue | null;
+  modeReadOnly?: boolean;
 }
 
 /** The select page id of the agent's mode, beside the ids of the composer controls. */
@@ -67,7 +70,7 @@ export function AgentSheetHome({
   footer?: ReactNode;
   onOpenSelect: (controlId: string) => void;
 }) {
-  const { thinkingItems, featureItems, modeControl } = controls;
+  const { thinkingItems, featureItems, modeControl, modeReadOnly } = controls;
   const blocks = useMemo(
     () =>
       layoutSheetHome({
@@ -98,10 +101,28 @@ export function AgentSheetHome({
               onOpenSelect={onOpenSelect}
             />
           ))}
+          {modeReadOnly ? (
+            <View style={styles.block}>
+              <SettingsCard>
+                <ReadOnlyModeRow />
+              </SettingsCard>
+            </View>
+          ) : null}
           {footer}
         </ListSettingsRows>
       </View>
     </SheetScrollView>
+  );
+}
+
+/** The Mode row of an agent whose mode is fixed. It is not pressable. */
+function ReadOnlyModeRow() {
+  const { t } = useTranslation();
+  const leading = useMemo(() => <Lock size={ICON_SIZE.md} color={styles.iconMuted.color} />, []);
+  return (
+    <SettingsRow label={t("agentControls.mode.title")} leading={leading} testID="mode-read-only">
+      <Text style={styles.readOnlyValue}>{t("agentControls.mode.readOnly")}</Text>
+    </SettingsRow>
   );
 }
 
@@ -616,6 +637,10 @@ export function selectPageTitle(
 }
 
 const styles = StyleSheet.create((theme) => ({
+  readOnlyValue: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.base,
+  },
   page: {
     flex: 1,
     minHeight: 0,

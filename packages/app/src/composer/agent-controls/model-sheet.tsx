@@ -36,6 +36,7 @@ import { ComposerControls, ControlTooltipHint } from "./composer-control";
 import { KeyboardToggleClose } from "@/hooks/use-keyboard-toggle";
 import { useModelPickerShortcut } from "./control-items";
 import { AgentSettingsDrawer } from "./agent-settings-drawer";
+import { ReadOnlyModeLabel } from "./control";
 import { AgentModeControl } from "./mode-control";
 import type { AgentSheetControls } from "./sheet-home";
 
@@ -415,6 +416,7 @@ function NarrowPaneModelDialog({
           {controls.modeControl ? (
             <AgentModeControl {...controls.modeControl} surface="sheet" />
           ) : null}
+          {controls.modeReadOnly ? <ReadOnlyModeLabel surface="sheet" /> : null}
           <ComposerControls
             items={controls.featureItems}
             surface="sheet"

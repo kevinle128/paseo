@@ -279,6 +279,7 @@ export const ja: TranslationResources = {
       title: "モード",
       searchPlaceholder: "モードを検索...",
       selectWithValue: "エージェントモードを選択（{{value}}）",
+      readOnly: "読み取り専用",
     },
     sheet: {
       title: "エージェント設定",

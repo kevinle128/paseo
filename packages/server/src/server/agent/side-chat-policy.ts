@@ -1,3 +1,5 @@
+import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
+
 import type { AgentPermissionRequest } from "./agent-sdk-types.js";
 import { PASEO_MCP_SERVER_NAME } from "./runtime-mcp-config.js";
 
@@ -18,6 +20,26 @@ export interface SideChatPolicy {
    * when the daemon restarts. Set at creation, never changed.
    */
   ephemeral?: boolean;
+  /**
+   * The parent ran tools without asking when the side chat opened, so asking for MCP tools here
+   * would be stricter than the agent it answers for. Set at creation, never changed.
+   */
+  approveMcpTools?: boolean;
+}
+
+/**
+ * Claude's bypass mode, or Codex with approval `never` and full disk access; Codex asks for MCP
+ * tools when only one of the two holds. A state that cannot be read counts as asking.
+ */
+export function runsToolsWithoutAsking(
+  modeId: string | null,
+  providerOptions: ProviderOptions | undefined,
+): boolean {
+  if (modeId === "bypassPermissions") return true;
+  const fullAccess = modeId === "full-access";
+  const approval = providerOptions?.approval_policy ?? (fullAccess ? "never" : undefined);
+  const sandbox = providerOptions?.sandbox_mode ?? (fullAccess ? "danger-full-access" : undefined);
+  return approval === "never" && sandbox === "danger-full-access";
 }
 
 export const SIDE_CHAT_ENDED_MESSAGE =
@@ -40,6 +62,17 @@ const CLAUDE_READ_TOOLS: ReadonlySet<string> = new Set([
 
 const MCP_TOOL_PREFIX = "mcp__";
 const PASEO_MCP_TOOL_PREFIX = `${MCP_TOOL_PREFIX}${PASEO_MCP_SERVER_NAME}__`;
+
+export function isSideChatClaudeToolAutoApproved(
+  policy: SideChatPolicy,
+  toolName: string,
+): boolean {
+  return (
+    policy.approveMcpTools === true &&
+    toolName.startsWith(MCP_TOOL_PREFIX) &&
+    isSideChatClaudeToolAllowed(toolName)
+  );
+}
 
 export function isSideChatClaudeToolAllowed(toolName: string): boolean {
   if (CLAUDE_READ_TOOLS.has(toolName)) return true;

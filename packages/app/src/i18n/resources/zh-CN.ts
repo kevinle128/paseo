@@ -277,6 +277,7 @@ export const zhCN: TranslationResources = {
       title: "Mode",
       searchPlaceholder: "搜索 modes...",
       selectWithValue: "选择 Agent mode（{{value}}）",
+      readOnly: "只读",
     },
     sheet: {
       title: "智能体设置",
