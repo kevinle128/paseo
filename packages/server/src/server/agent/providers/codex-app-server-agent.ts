@@ -8442,6 +8442,19 @@ export class CodexAppServerAgentSession implements AgentSession {
     if (Array.isArray(requiredFields) && requiredFields.length > 0) {
       return Promise.resolve({ action: "decline", content: null, _meta: null });
     }
+    // Only a tool approval is answered here; any other elicitation is a question for the person.
+    const isSideChatToolApproval =
+      this.config.sideChat !== undefined &&
+      toObjectRecord(parsed._meta)?.codex_approval_kind === "mcp_tool_call";
+    if (isSideChatToolApproval) {
+      // Paseo's own MCP tools create and steer agents, which can change the workspace.
+      if (parsed.serverName === PASEO_MCP_SERVER_NAME) {
+        return Promise.resolve({ action: "decline", content: null, _meta: null });
+      }
+      if (this.config.sideChat?.approveMcpTools) {
+        return Promise.resolve({ action: "accept", content: {}, _meta: null });
+      }
+    }
     const persistOptions = readCodexMcpElicitationPersistOptions(parsed._meta);
     const requestId = `permission-${randomUUID()}`;
     const request: AgentPermissionRequest = {

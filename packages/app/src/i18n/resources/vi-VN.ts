@@ -278,6 +278,7 @@ export const viVN: TranslationResources = {
       title: "Chế độ",
       searchPlaceholder: "Tìm chế độ...",
       selectWithValue: "Chọn chế độ agent ({{value}})",
+      readOnly: "Chỉ đọc",
     },
     sheet: {
       title: "Cài đặt agent",

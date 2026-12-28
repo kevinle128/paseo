@@ -1741,7 +1741,7 @@ describe("Codex app-server provider", () => {
     });
   });
 
-  function createSideChatSession() {
+  function createSideChatSession(approveMcpTools?: boolean) {
     return createSession({
       modeId: "full-access",
       thinkingOptionId: "medium",
@@ -1749,9 +1749,93 @@ describe("Codex app-server provider", () => {
         sandbox_mode: "danger-full-access",
         approval_policy: "never",
       },
-      sideChat: { parentAgentId: "parent-1" },
+      sideChat: { parentAgentId: "parent-1", ...(approveMcpTools ? { approveMcpTools } : {}) },
     });
   }
+
+  function elicit(
+    approveMcpTools: boolean | undefined,
+    { serverName = "docs", meta }: { serverName?: string; meta?: unknown },
+  ) {
+    const session = createSideChatSession(approveMcpTools);
+    const events: Array<{ type: string }> = [];
+    session.subscribe((event: { type: string }) => events.push(event));
+    const reply = (
+      session as unknown as {
+        handleMcpElicitationRequest(params: unknown, id: number): Promise<unknown>;
+      }
+    ).handleMcpElicitationRequest(
+      {
+        threadId: "t",
+        turnId: "u",
+        serverName,
+        mode: "form",
+        message: "Allow?",
+        requestedSchema: { type: "object", properties: {} },
+        ...(meta ? { _meta: meta } : {}),
+      },
+      1,
+    );
+    return { reply, events };
+  }
+
+  const toolApproval = { codex_approval_kind: "mcp_tool_call" };
+
+  test.each([toolApproval, { ...toolApproval, persist: ["session", "always"] }])(
+    "a side chat that approves MCP tools accepts the approval %j once",
+    async (meta) => {
+      const { reply, events } = elicit(true, { meta });
+
+      expect(events).toEqual([]);
+      await expect(reply).resolves.toEqual({ action: "accept", content: {}, _meta: null });
+    },
+  );
+
+  test.each([
+    [true, undefined],
+    [true, { codex_approval_kind: "tool_suggestion" }],
+    [undefined, toolApproval],
+  ])("a side chat with approveMcpTools %s shows an elicitation marked %j", (approve, meta) => {
+    const { events } = elicit(approve, { meta });
+
+    expect(events.map((event) => event.type)).toEqual(["permission_requested"]);
+  });
+
+  test("a side chat that approves MCP tools still shows the agent's questions", () => {
+    const session = createSideChatSession(true);
+    const events: Array<{ type: string }> = [];
+    session.subscribe((event: { type: string }) => events.push(event));
+
+    void (
+      session as unknown as { handleToolApprovalRequest(params: unknown): Promise<unknown> }
+    ).handleToolApprovalRequest({ itemId: "item-1", threadId: "t", turnId: "u", questions: [] });
+
+    expect(events.map((event) => event.type)).toContain("permission_requested");
+  });
+
+  test.each([true, undefined])(
+    "a side chat with approveMcpTools %s declines Paseo's own MCP tools",
+    async (approve) => {
+      const { reply, events } = elicit(approve, { serverName: "paseo", meta: toolApproval });
+
+      expect(events).toEqual([]);
+      await expect(reply).resolves.toEqual({ action: "decline", content: null, _meta: null });
+    },
+  );
+
+  test("a side chat that approves MCP tools declines shell and file requests", async () => {
+    const handlers = createSideChatSession(true) as unknown as {
+      handleCommandApprovalRequest(params: unknown): Promise<unknown>;
+      handleFileChangeApprovalRequest(params: unknown): Promise<unknown>;
+    };
+
+    await expect(
+      handlers.handleCommandApprovalRequest({ itemId: "i", threadId: "t", turnId: "u" }),
+    ).resolves.toEqual({ decision: "decline" });
+    await expect(
+      handlers.handleFileChangeApprovalRequest({ itemId: "j", threadId: "t", turnId: "u" }),
+    ).resolves.toEqual({ decision: "decline" });
+  });
 
   test("a side chat starts and runs turns read-only whatever mode and options the config carries", async () => {
     const requests: Array<{ method: string; params: unknown }> = [];

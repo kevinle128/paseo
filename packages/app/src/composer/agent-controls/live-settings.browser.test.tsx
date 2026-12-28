@@ -148,7 +148,15 @@ function setupSession() {
 }
 
 // Reads strictly from session-store — zero overlay merging in the view.
-function LiveSheet({ toast, height = SHEET_FRAME_HEIGHT }: { toast: ToastApi; height?: number }) {
+function LiveSheet({
+  toast,
+  height = SHEET_FRAME_HEIGHT,
+  modeReadOnly = false,
+}: {
+  toast: ToastApi;
+  height?: number;
+  modeReadOnly?: boolean;
+}) {
   const agent = useSessionStore((state) => state.sessions[SERVER_ID]?.agents.get(AGENT_ID) ?? null);
   const modeControl = useLiveAgentModeControl(SERVER_ID, AGENT_ID);
 
@@ -203,8 +211,13 @@ function LiveSheet({ toast, height = SHEET_FRAME_HEIGHT }: { toast: ToastApi; he
     optionControls,
   });
   const controls = useMemo<AgentSheetControls>(
-    () => ({ thinkingItems: items.thinking, featureItems: items.features, modeControl }),
-    [items.features, items.thinking, modeControl],
+    () => ({
+      thinkingItems: items.thinking,
+      featureItems: items.features,
+      modeControl: modeReadOnly ? null : modeControl,
+      modeReadOnly,
+    }),
+    [items.features, items.thinking, modeControl, modeReadOnly],
   );
 
   const frameStyle = useMemo(
@@ -230,14 +243,14 @@ function createToast() {
   };
 }
 
-function renderSheet(height = SHEET_FRAME_HEIGHT) {
+function renderSheet(height = SHEET_FRAME_HEIGHT, modeReadOnly = false) {
   const toast = createToast();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <GestureHandlerRootView style={GESTURE_ROOT_STYLE}>
       <QueryClientProvider client={queryClient}>
         <ToastApiProvider api={toast}>
-          <LiveSheet toast={toast} height={height} />
+          <LiveSheet toast={toast} height={height} modeReadOnly={modeReadOnly} />
         </ToastApiProvider>
       </QueryClientProvider>
     </GestureHandlerRootView>,
@@ -620,5 +633,18 @@ describe("live agent settings sheet (browser geometry & races)", () => {
 
     expect(labelColor(autoRow)).toBe(labelColor(defaultRow));
     expect(labelColor(fullAccessRow)).not.toBe(labelColor(defaultRow));
+  });
+
+  it("shows a read-only label in place of the mode rows when the mode is fixed", async () => {
+    setupSession();
+    renderSheet(SHEET_FRAME_HEIGHT, true);
+
+    const label = await screen.findByTestId("mode-read-only");
+    await nextPaint();
+
+    expect(label.textContent).toContain("Read-only");
+    expect(label.getAttribute("role")).not.toBe("button");
+    expect(screen.queryByTestId("mode-option-default")).toBeNull();
+    expect(screen.queryByTestId("mode-control")).toBeNull();
   });
 });

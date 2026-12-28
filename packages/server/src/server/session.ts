@@ -131,7 +131,11 @@ import {
   PARENT_AGENT_ID_LABEL,
   SIDE_CHAT_PARENT_LABEL,
 } from "@getpaseo/protocol/agent-labels";
-import { buildSideChatContextText, type SideChatPolicy } from "./agent/side-chat-policy.js";
+import {
+  buildSideChatContextText,
+  runsToolsWithoutAsking,
+  type SideChatPolicy,
+} from "./agent/side-chat-policy.js";
 import { applyRecordPatch } from "./record-patch.js";
 import type { WorkspaceGitRuntimeSnapshot, WorkspaceGitService } from "./workspace-git-service.js";
 import type { ProjectUpdate } from "./workspace-reconciliation-service.js";
@@ -9959,6 +9963,25 @@ export class Session {
     });
   }
 
+  private async parentRunsToolsWithoutAsking(parentAgentId: string): Promise<boolean> {
+    const live = this.agentManager.getAgent(parentAgentId);
+    if (live) {
+      return runsToolsWithoutAsking(
+        live.currentModeId ?? live.config.modeId ?? null,
+        live.effectiveOptions ?? live.config.providerOptions,
+      );
+    }
+    const stored = await this.agentStorage.get(parentAgentId);
+    if (!stored) return false;
+    return runsToolsWithoutAsking(
+      stored.lastModeId ?? stored.config?.modeId ?? null,
+      this.agentManager.effectiveOptionsFor(
+        stored.provider,
+        stored.config?.providerOptions ?? undefined,
+      ),
+    );
+  }
+
   /**
    * A side chat is a background agent on the parent's provider, model and effort whose first
    * prompt is the parent's fork snapshot plus the boundary text. Its read-only policy is stored
@@ -10010,6 +10033,7 @@ export class Session {
         parentAgentId: parent.id,
         ephemeral: true,
         context: buildSideChatContextText(snapshot.attachment.text),
+        ...((await this.parentRunsToolsWithoutAsking(parent.id)) ? { approveMcpTools: true } : {}),
       };
       const { agent } = await this.createSessionAgent(
         {

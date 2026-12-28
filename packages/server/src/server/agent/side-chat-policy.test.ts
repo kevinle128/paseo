@@ -3,6 +3,7 @@ import {
   buildSideChatContextText,
   isSideChatClaudeToolAllowed,
   isSideChatPermissionAllowed,
+  runsToolsWithoutAsking,
 } from "./side-chat-policy.js";
 
 describe("side chat policy", () => {
@@ -52,6 +53,27 @@ describe("side chat policy", () => {
     expect(isSideChatPermissionAllowed(request("codex", "CodexBash", "tool"))).toBe(false);
     expect(isSideChatPermissionAllowed(request("codex", "CodexFileChange", "tool"))).toBe(false);
     expect(isSideChatPermissionAllowed(request("claude", "Bash", "tool"))).toBe(false);
+  });
+
+  test.each([
+    ["bypassPermissions", {}, true],
+    ["default", {}, false],
+    ["acceptEdits", {}, false],
+    ["auto", {}, false],
+    ["plan", {}, false],
+    ["full-access", {}, true],
+    ["full-access", { approval_policy: "on-request" }, false],
+    ["full-access", { sandbox_mode: "workspace-write" }, false],
+    ["auto", { approval_policy: "never", sandbox_mode: "danger-full-access" }, true],
+    ["auto", { approval_policy: "never" }, false],
+    [null, {}, false],
+  ])("mode %s with options %j runs tools without asking: %s", (modeId, options, expected) => {
+    expect(runsToolsWithoutAsking(modeId, options)).toBe(expected);
+  });
+
+  test("keeps questions and plan approval out of a Claude side chat", () => {
+    expect(isSideChatClaudeToolAllowed("AskUserQuestion")).toBe(false);
+    expect(isSideChatClaudeToolAllowed("ExitPlanMode")).toBe(false);
   });
 
   test("puts the boundary after the inherited snapshot", () => {

@@ -278,6 +278,7 @@ export const ptBR: TranslationResources = {
       title: "Modo",
       searchPlaceholder: "Buscar modos...",
       selectWithValue: "Selecionar modo do agente ({{value}})",
+      readOnly: "Somente leitura",
     },
     sheet: {
       title: "Configurações do agente",

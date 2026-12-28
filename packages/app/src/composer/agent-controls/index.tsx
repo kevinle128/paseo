@@ -44,6 +44,8 @@ import {
   useLiveAgentModeControl,
   type AgentModeControlValue,
 } from "@/composer/agent-controls/mode-control";
+import { ReadOnlyModeLabel } from "@/composer/agent-controls/control";
+import { SIDE_CHAT_PARENT_LABEL } from "@getpaseo/protocol/agent-labels";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
 import type {
   AgentOptionControl,
@@ -154,6 +156,8 @@ interface ControlledAgentControlsProps {
   onRetryModelProvider?: (provider: AgentProvider) => void;
   isRetryingModelProvider?: boolean;
   modeControl?: AgentModeControlValue | null;
+  /** The agent's mode is fixed to read-only, so a label stands in place of the picker. */
+  modeReadOnly?: boolean;
   modelSelectorServerId?: string | null;
   isCompactLayout?: boolean;
 }
@@ -248,6 +252,14 @@ function getModeProviderDefinitions(modeControl: AgentModeControlValue | null) {
 }
 
 type ActiveSheet = "features" | null;
+
+/** The read-only label takes the picker's place in the toolbar, so it takes its width too. */
+function occupiesModeSlot(
+  modeControl: AgentModeControlValue | null | undefined,
+  modeReadOnly: boolean,
+): boolean {
+  return Boolean(modeControl) || modeReadOnly;
+}
 
 function resolveHasAnyControl({
   canSelectModel,
@@ -384,6 +396,7 @@ type AgentControlsSlice = {
   controls: AgentOptionControl[] | undefined;
   runtimeThinkingOptionId: string | null;
   thinkingOptionId: string | null | undefined;
+  isSideChat: boolean;
 } | null;
 
 function selectAgentControlsSlice(
@@ -405,6 +418,7 @@ function selectAgentControlsSlice(
     controls: currentAgent.controls,
     runtimeThinkingOptionId: currentAgent.runtimeInfo?.thinkingOptionId ?? null,
     thinkingOptionId: currentAgent.thinkingOptionId,
+    isSideChat: Boolean(currentAgent.labels[SIDE_CHAT_PARENT_LABEL]),
   };
 }
 
@@ -465,6 +479,7 @@ function ControlledAgentControls({
   onRetryModelProvider,
   isRetryingModelProvider = false,
   modeControl,
+  modeReadOnly = false,
   modelSelectorServerId = null,
   isCompactLayout,
 }: ControlledAgentControlsProps) {
@@ -479,6 +494,7 @@ function ControlledAgentControls({
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
   const [openSelector, setOpenSelector] = useState<string | null>(null);
   useAgentModeCycleShortcut(modeControl);
+  const hasMode = occupiesModeSlot(modeControl, modeReadOnly);
   // A compact composer always folds its controls into the model sheet; the width budget only
   // decides whether the model keeps its label.
   const minimumDensity: ComposerControlDensity = isCompact ? "compact" : "full";
@@ -508,7 +524,7 @@ function ControlledAgentControls({
     canSelectModel,
     thinkingOptions,
     controls: optionControls?.controls,
-    hasMode: modeControl !== null && modeControl !== undefined,
+    hasMode,
     pluginItemCount,
   });
   const featureControls = useMemo(
@@ -529,12 +545,12 @@ function ControlledAgentControls({
     () => ({
       hasModel: canSelectModel,
       hasThinking: canSelectThinking,
-      hasMode: modeControl !== null && modeControl !== undefined,
+      hasMode,
       features: featureControls,
       pluginItemsWidth,
       fontScale,
     }),
-    [canSelectModel, canSelectThinking, featureControls, fontScale, modeControl, pluginItemsWidth],
+    [canSelectModel, canSelectThinking, featureControls, fontScale, hasMode, pluginItemsWidth],
   );
   const presentation = useMemo(() => resolveComposerControlPresentation(density), [density]);
   const layoutContextValue = useMemo(
@@ -690,6 +706,7 @@ function ControlledAgentControls({
             handleToolbarOpenChange={handleToolbarOpenChange}
             handleSheetOpenChange={setOpenSelector}
             modeControl={modeControl}
+            modeReadOnly={modeReadOnly}
             presentation={presentation}
             hasPluginItems={pluginItemsWidth > 0}
             glyphs={layoutContextValue.glyphs}
@@ -723,6 +740,7 @@ function ControlledAgentControls({
             handleSheetModelSelect={handleSheetModelSelect}
             handleSheetOpenChange={setOpenSelector}
             modeControl={modeControl}
+            modeReadOnly={modeReadOnly}
             glyphs={layoutContextValue.glyphs}
             showLabels={presentation.showModelLabel}
             modelSelectorServerId={modelSelectorServerId}
@@ -764,6 +782,7 @@ interface AgentControlsContentProps {
   openSelector: string | null;
   handleSheetOpenChange: (id: string | null) => void;
   modeControl?: AgentModeControlValue | null;
+  modeReadOnly: boolean;
   glyphs: ToolbarGlyphs;
   modelSelectorServerId: string | null;
 }
@@ -806,6 +825,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
     handleToolbarOpenChange,
     handleSheetOpenChange,
     modeControl,
+    modeReadOnly,
     presentation,
     hasPluginItems,
     glyphs,
@@ -868,6 +888,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
       />
 
       {modeControl ? <AgentModeControl {...modeControl} onClose={onDropdownClose} /> : null}
+      {modeReadOnly ? <ReadOnlyModeLabel surface="toolbar" /> : null}
 
       {presentation.aggregateFeatures && hasFeatures ? (
         <>
@@ -951,6 +972,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     handleSheetModelSelect,
     handleSheetOpenChange,
     modeControl,
+    modeReadOnly,
     glyphs,
     showLabels,
     modelSelectorServerId,
@@ -958,8 +980,8 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
   } = props;
 
   const sheetControls = useMemo<AgentSheetControls>(
-    () => ({ thinkingItems, featureItems, modeControl: modeControl ?? null }),
-    [featureItems, modeControl, thinkingItems],
+    () => ({ thinkingItems, featureItems, modeControl: modeControl ?? null, modeReadOnly }),
+    [featureItems, modeControl, modeReadOnly, thinkingItems],
   );
   const pluginItems = useMemo(
     () => <PluginComposerItems serverId={modelSelectorServerId} surface="sheet" />,
@@ -1269,7 +1291,11 @@ export const AgentControls = memo(function AgentControls({
     [agentId, serverId],
   );
 
+  // A side chat stays read-only, so it offers no mode anywhere: toolbar, sheets, shortcut and
+  // Command Center all follow this value.
+  const isSideChat = agent?.isSideChat === true;
   const modeControl = useMemo<AgentModeControlValue | null>(() => {
+    if (isSideChat) return null;
     if (!activeStagedSwitch) return liveModeControl;
     if (stagedModeOptions.length === 0) return null;
     return {
@@ -1289,6 +1315,7 @@ export const AgentControls = memo(function AgentControls({
     agentProviderDefinitions,
     client,
     handleSelectStagedMode,
+    isSideChat,
     liveModeControl,
     snapshotSelectedEntry?.defaultModeId,
     stagedModeOptions,
@@ -1716,6 +1743,7 @@ export const AgentControls = memo(function AgentControls({
             onDropdownClose={onDropdownClose}
             disabled={!client}
             modeControl={modeControl}
+            modeReadOnly={isSideChat}
             modelSelectorServerId={serverId}
             isCompactLayout={isCompactLayout}
           />

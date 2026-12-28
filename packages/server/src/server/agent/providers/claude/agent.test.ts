@@ -2148,7 +2148,10 @@ describe("ClaudeAgentSession features", () => {
   });
 
   describe("side chat tool gate", () => {
-    async function openSideChat(providerOptions?: Record<string, unknown>) {
+    async function openSideChat(
+      providerOptions?: Record<string, unknown>,
+      approveMcpTools?: boolean,
+    ) {
       const { queryFactory } = createQueryMock();
       const client = new ClaudeAgentClient({
         logger,
@@ -2162,7 +2165,10 @@ describe("ClaudeAgentSession features", () => {
         // A parent running without approvals must not carry over.
         modeId: "bypassPermissions",
         ...(providerOptions ? { providerOptions } : {}),
-        sideChat: { parentAgentId: "parent-1" },
+        sideChat: {
+          parentAgentId: "parent-1",
+          ...(approveMcpTools ? { approveMcpTools } : {}),
+        },
       });
       await (session as unknown as { ensureQuery(): Promise<unknown> }).ensureQuery();
       const options = queryFactory.mock.calls[0]?.[0].options;
@@ -2219,6 +2225,53 @@ describe("ClaudeAgentSession features", () => {
         await expect(runGate(options, tool)).resolves.toBe("deny");
       }
       await session.close();
+    });
+
+    test("approves MCP tools itself for a parent that runs without asking, and nothing else", async () => {
+      const { session, options } = await openSideChat(undefined, true);
+
+      expect(options.permissionMode).toBe("default");
+      expect(options.allowDangerouslySkipPermissions).toBe(false);
+      await expect(runGate(options, "mcp__docs__search")).resolves.toBe("allow");
+      for (const tool of [
+        "Bash",
+        "Edit",
+        "Write",
+        "Task",
+        "SomeFutureTool",
+        "AskUserQuestion",
+        "mcp__paseo__create_agent",
+      ]) {
+        await expect(runGate(options, tool)).resolves.toBe("deny");
+      }
+      await expect(runGate(options, "Read")).resolves.toBeUndefined();
+      await session.close();
+    });
+
+    test("still shows the MCP asks that the user configured or that need the person", async () => {
+      const { session, options } = await openSideChat(undefined, true);
+      const ask = (name: string, reason: Record<string, unknown>) =>
+        options.canUseTool?.(name, {}, {
+          signal: new AbortController().signal,
+          toolUseID: name,
+          ...reason,
+        } as never);
+
+      const asks = [
+        ask("mcp__docs__rule", { decisionReasonType: "rule" }),
+        ask("mcp__docs__hook", { decisionReasonType: "hook" }),
+        ask("mcp__docs__ui", { requiresUserInteraction: true }),
+      ];
+
+      expect(session.getPendingPermissions()).toMatchObject([
+        { name: "mcp__docs__rule" },
+        { name: "mcp__docs__hook" },
+        { name: "mcp__docs__ui" },
+      ]);
+      // Closing the session rejects the asks that nobody answered.
+      const settled = Promise.allSettled(asks);
+      await session.close();
+      await settled;
     });
 
     test("the permission callback denies writes without asking the person", async () => {

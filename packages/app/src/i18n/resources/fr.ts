@@ -280,6 +280,7 @@ export const fr: TranslationResources = {
       title: "Mode",
       searchPlaceholder: "Rechercher un mode…",
       selectWithValue: "Choisir le mode de l’agent ({{value}})",
+      readOnly: "Lecture seule",
     },
     sheet: {
       title: "Réglages de l'agent",

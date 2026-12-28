@@ -275,6 +275,7 @@ export const en = {
       title: "Mode",
       searchPlaceholder: "Search modes...",
       selectWithValue: "Select agent mode ({{value}})",
+      readOnly: "Read-only",
     },
     sheet: {
       title: "Agent settings",

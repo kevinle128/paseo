@@ -277,6 +277,7 @@ export const ar: TranslationResources = {
       title: "وضع",
       searchPlaceholder: "أوضاع البحث...",
       selectWithValue: "حدد وضع الوكيل ({{value}})",
+      readOnly: "للقراءة فقط",
     },
     sheet: {
       title: "إعدادات الوكيل",
