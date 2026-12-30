@@ -196,8 +196,22 @@ queued provider switch keeps its hold instead. An agent sender on the same host 
 notice that its discarded message was not delivered, also after a restart.
 
 Shutdown does not send the queue. It waits only for dispatches already in flight, and everything
-else stays saved, held messages included. Closing an idle runtime keeps the queue. Archiving or
-deleting the agent clears it.
+else stays saved, held messages included. Closing an idle runtime keeps the queue. Deleting the agent
+clears it. Archiving the agent clears it too, except for the messages described next.
+
+A send normally takes an archived agent out of the archive. `paseo send --behavior queue --no-unarchive`
+(`unarchive: false` on the request, `server_info.features.agentMessageUnarchiveGuard`) refuses
+instead, with `agent_archived`. A message a person sent that way, once saved, is kept: if the agent
+is archived before it reads it, the message stays in the store, out of the queue in memory, and is
+queued again when the agent leaves the archive. It is sent alone, is never run as a command beside a
+turn, and counts toward the limit of 100. Deleting the agent deletes it.
+
+Two boundaries order such a message against an archive, and neither waits for the other:
+
+- **Saving** runs in the agent's lifecycle lane, after the record there reads as not archived. The
+  step in the lane never waits for a dispatch, because loading the agent needs the same lane.
+- **Starting a turn** holds no lane. The manager remembers the agents being archived, and checks
+  directly before the provider's start, with nothing awaited between.
 
 Bootstrap restores queues before restart recovery resumes agents, and before finish subscriptions,
 change-request watches, and ingress start. A held queue stays held. Other queues are sent, after the

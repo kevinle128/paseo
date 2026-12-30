@@ -1704,6 +1704,8 @@ export const SendAgentMessageRequestSchema = z.object({
   messageId: z.string().optional(), // Client-provided ID for deduplication
   /** Non-agent senders default to interrupt; agent senders default to queue. */
   activeTurnBehavior: AgentActiveTurnBehaviorSchema.optional(),
+  /** False, with `queue`: refuse an archived agent instead of taking it out of the archive. */
+  unarchive: z.boolean().optional(),
   images: z.array(ImageAttachmentSchema).optional(),
   attachments: AgentAttachmentsSchema,
 });
@@ -4646,6 +4648,8 @@ export const ServerInfoStatusPayloadSchema = z
         nonAgentMessageQueue: z.boolean().optional(),
         // COMPAT(agentMessageQueue): added in v0.18.2, remove gate after 2027-06-01.
         agentMessageQueue: z.boolean().optional(),
+        // COMPAT(agentMessageUnarchiveGuard): added in v0.20.2-mf.23, remove gate after 2027-07-01.
+        agentMessageUnarchiveGuard: z.boolean().optional(),
         // COMPAT(agentTurnIdentity): accept peers that observed pre-release v0.2.6 through 2027-01-31.
         agentTurnIdentity: z.boolean().optional(),
         // COMPAT(stableProjectIdentity): added in v0.1.109, remove gate after 2027-01-15.
@@ -6115,6 +6119,8 @@ export const SendAgentMessageResponseMessageSchema = z.object({
     /** What happens to a queued agent message, and how the sender can change it. */
     guidance: z.string().optional(),
     error: z.string().nullable(),
+    /** Why the message was refused, for a sender that acts on the reason. */
+    errorCode: z.string().optional(),
   }),
 });
 

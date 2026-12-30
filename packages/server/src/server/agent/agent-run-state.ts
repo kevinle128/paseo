@@ -422,6 +422,8 @@ export class ForegroundPromptStart {
     private readonly agentId: string,
     readonly admit?: () => boolean,
     readonly switchReservationToken?: string,
+    /** No turn may start once the agent is being archived. */
+    readonly guardArchived?: boolean,
   ) {
     this.started = new Promise<void>((resolve, reject) => {
       this.resolveStarted = resolve;
@@ -437,6 +439,12 @@ export class ForegroundPromptStart {
     void Promise.race([run.turnStartedPromise, run.settledPromise]).then(() =>
       this.settle(run, { ended: false }),
     );
+  }
+
+  /** No turn starts for this prompt, for the reason the dispatcher reads from `started`. */
+  refuse(error: Error): void {
+    this.done = true;
+    this.rejectStarted(error);
   }
 
   /** The prompt's dispatch is over; no further run will be created for it. */

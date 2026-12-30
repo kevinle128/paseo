@@ -12775,3 +12775,26 @@ describe("agent queue RPCs and observation", () => {
     );
   });
 });
+
+test("a send that must leave an archived agent alone is not sent to a host without that guard", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_unit_test",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen({ features: { nonAgentMessageQueue: true } });
+  await connected;
+
+  await expect(
+    client.sendAgentMessage("agent-1", "answer", {
+      activeTurnBehavior: "queue",
+      unarchive: false,
+    }),
+  ).rejects.toMatchObject({ name: "DaemonRpcError", code: "host_update_required" });
+  expect(mock.sent).toEqual([]);
+});

@@ -93,7 +93,11 @@ import {
   RewindAppliedError,
   RewindNotAppliedError,
 } from "./agent-sdk-types.js";
-import { buildArchivedAgentRecord, type ArchivedStoredAgentRecord } from "./agent-archive.js";
+import {
+  AgentArchivedError,
+  buildArchivedAgentRecord,
+  type ArchivedStoredAgentRecord,
+} from "./agent-archive.js";
 import type { JsonValue, ProviderOptions, UploadedImage } from "@getpaseo/protocol/agent-types";
 import { toStoredAgentRecord } from "./agent-projections.js";
 import { sanitizeAgentMetrics, withModelMetric } from "./agent-metrics.js";
@@ -1352,6 +1356,12 @@ export class AgentManager {
   private appendSystemPrompt: string;
   private onAgentAttention?: AgentAttentionCallback;
   private onAgentArchived?: AgentArchivedCallback;
+  private onAgentUnarchived?: (agentId: string) => void;
+  /**
+   * Agents being archived, or archived since this daemon started. Known before the record says so,
+   * so a dispatch already on its way can still be stopped short of its turn.
+   */
+  private readonly archivedAgentIds = new Set<string>();
   private onWorkspaceStateMayHaveChanged?: (params: { cwd: string }) => void;
   private logger: Logger;
   private readonly rescueTimeouts: Required<AgentManagerRescueTimeouts>;
@@ -1477,6 +1487,21 @@ export class AgentManager {
 
   setAgentArchivedCallback(callback: AgentArchivedCallback): void {
     this.onAgentArchived = callback;
+  }
+
+  setAgentUnarchivedCallback(callback: (agentId: string) => void): void {
+    this.onAgentUnarchived = callback;
+  }
+
+  /**
+   * Run `action` while no archive or unarchive of the agent can run, after finding it not archived.
+   * The action must not wait for anything that needs the agent's lifecycle lane.
+   */
+  async runUnlessArchived<T>(agentId: string, action: () => Promise<T>): Promise<T> {
+    return this.runLifecycleMutation(agentId, async () => {
+      if ((await this.registry?.get(agentId))?.archivedAt) throw new AgentArchivedError(agentId);
+      return action();
+    });
   }
 
   setMcpBaseUrl(url: string | null): void {
@@ -3675,7 +3700,26 @@ export class AgentManager {
     return result;
   }
 
+  private async markArchived<T>(agentId: string, archive: () => Promise<T>): Promise<T> {
+    this.archivedAgentIds.add(agentId);
+    try {
+      return await archive();
+    } catch (error) {
+      this.archivedAgentIds.delete(agentId);
+      throw error;
+    }
+  }
+
   private async archiveAgentUnlocked(
+    agentId: string,
+    requestedArchivedAt?: string,
+  ): Promise<{ archivedAt: string }> {
+    return this.markArchived(agentId, () =>
+      this.archiveLoadedOrStoredAgent(agentId, requestedArchivedAt),
+    );
+  }
+
+  private async archiveLoadedOrStoredAgent(
     agentId: string,
     requestedArchivedAt?: string,
   ): Promise<{ archivedAt: string }> {
@@ -4441,6 +4485,13 @@ export class AgentManager {
     agentId: string,
     archivedAt: string,
   ): Promise<StoredAgentRecord> {
+    return this.markArchived(agentId, () => this.archiveStoredSnapshot(agentId, archivedAt));
+  }
+
+  private async archiveStoredSnapshot(
+    agentId: string,
+    archivedAt: string,
+  ): Promise<StoredAgentRecord> {
     const registry = this.requireRegistry();
     // A stored-only archive can have waited behind a persisted resume. Reuse the
     // live archive transition so its newly acquired runtime is closed as well.
@@ -4519,6 +4570,8 @@ export class AgentManager {
       }
       throw error;
     }
+    this.archivedAgentIds.delete(agentId);
+    this.onAgentUnarchived?.(agentId);
 
     if (this.getAgent(agentId)) {
       this.notifyAgentState(agentId);
@@ -4884,6 +4937,19 @@ export class AgentManager {
     promptStart?: ForegroundPromptStart;
   }): Promise<{ turnId: string; effectivePrompt: AgentPromptInput } | null> {
     const { agent, agentId, pendingRun, prompt, options, promptStart } = params;
+    const refuseArchived = (): boolean => {
+      if (!promptStart?.guardArchived) return false;
+      const archived = this.archivedAgentIds.has(agentId);
+      // A canceled run was reported undelivered, so it must not reach the provider either, even
+      // when the agent is back from the archive by now.
+      if (!archived && !pendingRun.settled) return false;
+      this.clearPendingSubmittedPrompt(options);
+      // Before the run settles, which would report a canceled start instead of this reason.
+      if (archived) promptStart.refuse(new AgentArchivedError(agentId));
+      this.runs.settleForegroundRun(agentId, pendingRun.token);
+      return true;
+    };
+    if (refuseArchived()) return null;
     if (promptStart?.admit?.() === false) {
       this.runs.settleForegroundRun(agentId, pendingRun.token);
       return null;
@@ -4897,6 +4963,8 @@ export class AgentManager {
       this.trackPendingSubmittedPrompt(options, effectivePrompt);
       // Taken before the provider starts, so its first write is already inside the window.
       const startSnapshot = await this.snapshotForTurnStart(agent);
+      // Nothing is awaited between this check and the provider's start.
+      if (refuseArchived()) return null;
       const result = await agent.session.startTurn(
         effectivePrompt,
         this.withTurnContextResolver(agent, prompt, toProviderRunOptions(options)),

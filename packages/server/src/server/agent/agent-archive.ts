@@ -8,6 +8,14 @@ interface BuildArchivedAgentRecordOptions {
   updatedAt: string;
 }
 
+/** The send asked to leave an archived agent alone, and the agent is archived. */
+export class AgentArchivedError extends Error {
+  constructor(readonly agentId: string) {
+    super(`Agent ${agentId} is archived`);
+    this.name = "AgentArchivedError";
+  }
+}
+
 export function buildArchivedAgentRecord(
   record: StoredAgentRecord,
   options: BuildArchivedAgentRecordOptions,

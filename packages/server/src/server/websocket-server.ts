@@ -970,6 +970,7 @@ export class VoiceAssistantWebSocketServer {
           admit: batch.admit,
           clearPendingPermissions: batch.clearPendingPermissions,
           unarchive: batch.unarchive,
+          guardArchived: batch.guardArchived,
           logger: this.logger,
         };
         const dispatch = batch.providerSwitch
@@ -2745,6 +2746,8 @@ export class VoiceAssistantWebSocketServer {
         nonAgentMessageQueue: true,
         // COMPAT(agentMessageQueue): added in v0.18.2, remove gate after 2027-06-01.
         agentMessageQueue: true,
+        // COMPAT(agentMessageUnarchiveGuard): added in v0.20.2-mf.23, remove gate after 2027-07-01.
+        agentMessageUnarchiveGuard: true,
         // COMPAT(stableProjectIdentity): added in v0.1.109, remove gate after 2027-01-15.
         stableProjectIdentity: true,
         // COMPAT(workspaceScriptManagement): added in v0.1.105, remove gate after 2027-01-10.
