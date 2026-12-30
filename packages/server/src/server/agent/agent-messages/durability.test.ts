@@ -646,6 +646,8 @@ async function openDaemonWithAgent(options: { running?: boolean } = {}) {
   };
 
   return {
+    agentManager,
+    tick,
     delivery,
     store,
     recipientId,
@@ -798,4 +800,137 @@ test("a message that cannot be delivered changes nothing about its recipient", a
   await daemon.expectTold({ S1: ["B"], S2: ["B2"] });
   expect(await daemon.outcome()).toEqual({ received: [], queued: [], held: false });
   expect(await daemon.recipientState()).toEqual(before);
+});
+
+/** A message only the send that leaves an archived agent alone makes: from a person, never unarchiving. */
+const kept = { source: undefined, unarchive: false };
+
+/** A running recipient with one kept message and one agent's message waiting. */
+async function openWithKeptAndOther() {
+  const status: Record<string, "active" | "archived"> = {};
+  const daemon = openDaemon(await createHome(), { running: true, status });
+  await queue(daemon.delivery, "answer", kept);
+  await queue(daemon.delivery, "report");
+  return { ...daemon, status };
+}
+
+test("archiving a recipient deletes its other messages and parks the kept ones without announcing them", async () => {
+  const daemon = await openWithKeptAndOther();
+  await daemon.stop();
+
+  daemon.status.parent = "archived";
+  await daemon.delivery.archiveRecipient("parent");
+  await daemon.tick();
+
+  expect(await daemon.saved("parent")).toEqual([{ id: "answer", state: "queued", held: false }]);
+  expect(await daemon.delivery.list("parent")).toMatchObject({ held: false });
+  expect(daemon.withdrawn).toEqual(["report"]);
+  expect(daemon.delivery.hasPending("parent")).toBe(false);
+  expect(daemon.sent).toEqual([]);
+  await daemon.delivery.close();
+});
+
+test("a wait for a parked message ends without its delivery", async () => {
+  const daemon = openDaemon(await createHome(), { running: true });
+  await queue(daemon.delivery, "answer", kept);
+  const waiting = daemon.delivery.waitForDispatch("parent", new AbortController().signal);
+
+  await daemon.delivery.archiveRecipient("parent");
+
+  await expect(waiting).resolves.toBeUndefined();
+  await daemon.delivery.close();
+});
+
+test("resuming a recipient twice sends its parked message once", async () => {
+  const daemon = await openWithKeptAndOther();
+  await daemon.delivery.archiveRecipient("parent");
+  await daemon.endTurn();
+
+  daemon.delivery.resumeRecipient("parent");
+  daemon.delivery.resumeRecipient("parent");
+  await daemon.settle();
+  await daemon.tick();
+  await daemon.endTurn();
+  await daemon.tick();
+
+  expect(daemon.ids()).toEqual([["answer"]]);
+  expect(await daemon.saved("parent")).toEqual([]);
+  await daemon.delivery.close();
+});
+
+test("parked messages count toward the queue limit, and deleting the recipient deletes them", async () => {
+  const daemon = openDaemon(await createHome(), { running: true });
+  for (let index = 0; index < MAX_AGENT_QUEUE_DEPTH; index++)
+    await queue(daemon.delivery, `m${index}`, kept);
+  await daemon.delivery.archiveRecipient("parent");
+
+  await expect(queue(daemon.delivery, "overflow")).rejects.toThrow(
+    `already has ${MAX_AGENT_QUEUE_DEPTH} queued messages`,
+  );
+  await daemon.delivery.clearRecipient("parent");
+  expect(await daemon.saved("parent")).toEqual([]);
+  await daemon.delivery.close();
+});
+
+test("a restart neither deletes nor sends the kept message of an archived recipient", async () => {
+  const home = await createHome();
+  const first = openDaemon(home, { running: true });
+  await queue(first.delivery, "answer", kept);
+  await queue(first.delivery, "report", { unarchive: false });
+  await first.delivery.close();
+
+  const second = openDaemon(home, { status: { parent: "archived" } });
+  await second.delivery.start();
+  await second.settle();
+  await second.tick();
+
+  expect(second.sent).toEqual([]);
+  expect(second.withdrawn).toEqual(["report"]);
+  expect(await second.saved("parent")).toEqual([{ id: "answer", state: "queued", held: false }]);
+  await second.delivery.close();
+});
+
+test("a kept message and another one leave as two prompts", async () => {
+  const daemon = await openWithKeptAndOther();
+  await daemon.endTurn();
+  await daemon.tick();
+  await daemon.endTurn();
+  await daemon.tick();
+
+  expect(daemon.ids()).toEqual([["answer"], ["report"]]);
+  await daemon.delivery.close();
+});
+
+test("after the recipient is back, a Stop holds its kept and its other message alike", async () => {
+  const daemon = openDaemon(await createHome(), { running: true });
+  await queue(daemon.delivery, "answer", kept);
+  await daemon.delivery.archiveRecipient("parent");
+  daemon.delivery.resumeRecipient("parent");
+  await daemon.settle();
+  await queue(daemon.delivery, "report");
+
+  await daemon.stop();
+
+  expect(await daemon.saved("parent")).toEqual([
+    { id: "answer", state: "queued", held: true },
+    { id: "report", state: "queued", held: true },
+  ]);
+  await daemon.delivery.close();
+});
+
+test("a finish notice to an archived agent is still dropped", async () => {
+  const { agentManager, delivery, recipientId, received, tick } = await openDaemonWithAgent();
+  await agentManager.archiveAgent(recipientId);
+
+  const receipt = await delivery.enqueue({
+    recipientId,
+    source: { kind: "agent-notification", agentId: "child", event: "finished" },
+    text: "Child finished",
+    unarchive: false,
+  });
+  await tick();
+  await receipt.dispatched;
+
+  await expect.poll(() => delivery.list(recipientId)).toEqual({ held: false, items: [] });
+  expect(received).toEqual([]);
 });

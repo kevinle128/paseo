@@ -61,6 +61,7 @@ export function createTestAgentMessages(params: {
         ...(request.uploadedImages.length > 0 ? { uploadedImages: request.uploadedImages } : {}),
         sessionMode: request.sessionMode,
         unarchive: request.unarchive,
+        guardArchived: request.guardArchived,
         activeTurnBehavior: request.activeTurnBehavior,
         idleOnly: request.idleOnly,
         admit: request.admit,

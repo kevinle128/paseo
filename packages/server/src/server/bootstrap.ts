@@ -1616,7 +1616,7 @@ async function assemblePaseoDaemon({
 
   agentManager.setAgentArchivedCallback(async (agentId) => {
     await wsServer?.agentMessages
-      .clearRecipient(agentId)
+      .archiveRecipient(agentId)
       .catch((err) => logger.warn({ err, agentId }, "Could not clear archived agent's queue"));
     wsServer?.agentQueue.evict({ agentId });
     await changeRequestWatches
@@ -1629,6 +1629,10 @@ async function assemblePaseoDaemon({
     } catch (error) {
       logger.warn({ err: error, agentId }, "Failed to complete schedules for archived agent");
     }
+  });
+  // Not awaited: the unarchive holds the agent's lifecycle lane, which a delivery may need.
+  agentManager.setAgentUnarchivedCallback((agentId) => {
+    wsServer?.agentMessages.resumeRecipient(agentId);
   });
   logger.info({ elapsed: elapsed() }, "Schedule service initialized");
   logger.info({ elapsed: elapsed() }, "Loading persisted agent registry");

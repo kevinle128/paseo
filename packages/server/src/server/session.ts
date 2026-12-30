@@ -109,6 +109,7 @@ import {
   waitForAgentRunStartWithTimeout,
   unarchiveAgentState,
 } from "./agent/agent-prompt.js";
+import { AgentArchivedError } from "./agent/agent-archive.js";
 import {
   resolveCreateAgentTitles,
   resolveFirstAgentPromptTitle,
@@ -10384,6 +10385,7 @@ export class Session {
           agentId: msg.agentId,
           accepted: false,
           error: resolved.error,
+          ...(resolved.notFound ? { errorCode: "agent_not_found" } : {}),
         },
       });
       return;
@@ -10421,8 +10423,12 @@ export class Session {
       let queuedReceipt:
         | { messageId: string; activeTurnBehavior: AgentMessageBehavior; guidance: string }
         | undefined;
+      const leaveArchived = msg.unarchive === false && requested === "queue";
       const enqueue = async () => {
-        if (!msg.sourceAgentId) await this.prepareAgentMessage(agentId, msg.text);
+        // Preparing loads the agent, and a guarded save already holds the lane loading needs.
+        if (!msg.sourceAgentId && !leaveArchived) {
+          await this.prepareAgentMessage(agentId, msg.text);
+        }
         const receipt = await this.agentMessages.enqueue({
           recipientId: agentId,
           messageId: msg.messageId,
@@ -10444,6 +10450,7 @@ export class Session {
           activeTurnBehavior: msg.sourceAgentId ? this.agentSenderBehavior(requested) : "queue",
           sessionMode: msg.sessionMode,
           clearPendingPermissions: false,
+          ...(leaveArchived ? { unarchive: false } : {}),
         });
         queuedReceipt = receipt;
         void receipt.dispatched.catch((error) => {
@@ -10489,6 +10496,9 @@ export class Session {
           );
         }
       };
+      const admit = leaveArchived
+        ? () => this.agentManager.runUnlessArchived(agentId, enqueue)
+        : enqueue;
       if (msg.sourceAgentId || requested === "queue") {
         // The queue owns the message until it is delivered, so a retry is answered at once.
         if (msg.messageId)
@@ -10496,9 +10506,9 @@ export class Session {
             agentId,
             messageId: msg.messageId,
             request,
-            admit: enqueue,
+            admit,
           });
-        else await enqueue();
+        else await admit();
         await this.agentQueue.flush({ agentId });
       } else if (msg.messageId) {
         await this.messageReceipts.send({ agentId, messageId: msg.messageId, request, send });
@@ -10533,6 +10543,7 @@ export class Session {
           agentId: resolved.agentId,
           accepted: false,
           error: errorToFriendlyMessage(error),
+          ...(error instanceof AgentArchivedError ? { errorCode: "agent_archived" } : {}),
         },
       });
     }

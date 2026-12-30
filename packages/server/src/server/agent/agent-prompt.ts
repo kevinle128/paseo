@@ -14,6 +14,7 @@ import { ForegroundPromptStart } from "./agent-run-state.js";
 import type { AgentStorage } from "./agent-storage.js";
 import { ensureAgentLoaded } from "./agent-loading.js";
 import { isStaleProviderSessionError } from "./stale-provider-session-error.js";
+import { AgentArchivedError } from "./agent-archive.js";
 
 export type AgentUnarchiveController = Pick<AgentManager, "notifyAgentState" | "unarchiveSnapshot">;
 
@@ -100,6 +101,11 @@ export interface StartAgentRunOptions {
   clearPendingPermissions?: boolean;
   /** Exclusive switch reservation token handed off from `switchAgentProvider` into `streamAgent`. */
   switchReservationToken?: string;
+  /**
+   * For a message that must not take its agent out of the archive: it is never run as a command
+   * beside a turn, and no turn starts once the agent is being archived.
+   */
+  guardArchived?: boolean;
 }
 
 function toSubmissionOptions(
@@ -213,6 +219,31 @@ async function startAgentRunWithPluginRecovery(
   }
 }
 
+/**
+ * Out-of-band commands (e.g. /goal pause) must run WITHOUT canceling an in-flight turn, which
+ * replaceAgentRun would do. The intercept lives at this layer so it covers every prompt entrypoint.
+ */
+async function runAsCommand(
+  agentManager: AgentRunController,
+  agentId: string,
+  prompt: AgentPromptInput,
+  options: StartAgentRunOptions | undefined,
+): Promise<boolean> {
+  if (options?.guardArchived) return false;
+  const admit = options?.admit;
+  const admitCommand = admit
+    ? () => {
+        if (!admit()) throw new Error("Queued agent message was withdrawn");
+      }
+    : undefined;
+  return agentManager.tryRunOutOfBand(
+    agentId,
+    prompt,
+    toSubmissionOptions(options?.runOptions, options?.uploadedImages),
+    admitCommand,
+  );
+}
+
 export async function startAgentRun(
   agentManager: AgentRunController,
   agentId: string,
@@ -233,27 +264,17 @@ export async function startAgentRun(
     },
     "agent.session.start_stream.request",
   );
-  // Out-of-band commands (e.g. /goal pause) must run WITHOUT canceling an
-  // in-flight turn — replaceAgentRun would interrupt the running turn. The
-  // intercept lives at this layer so it covers every prompt entrypoint.
   const admit = options?.admit;
-  const admitCommand = admit
-    ? () => {
-        if (!admit()) throw new Error("Queued agent message was withdrawn");
-      }
-    : undefined;
-  if (
-    await agentManager.tryRunOutOfBand(
-      agentId,
-      prompt,
-      toSubmissionOptions(options?.runOptions, options?.uploadedImages),
-      admitCommand,
-    )
-  ) {
+  if (await runAsCommand(agentManager, agentId, prompt, options)) {
     options?.onDispatch?.("out_of_band");
     return { disposition: "out_of_band" };
   }
-  const promptStart = new ForegroundPromptStart(agentId, admit, options?.switchReservationToken);
+  const promptStart = new ForegroundPromptStart(
+    agentId,
+    admit,
+    options?.switchReservationToken,
+    options?.guardArchived,
+  );
   try {
     return await startAgentRunWithPluginRecovery(
       agentManager,
@@ -390,6 +411,11 @@ export interface SendPromptToAgentParams {
    * schedule fires, notify-on-finish).
    */
   unarchive?: boolean;
+  /**
+   * See {@link StartAgentRunOptions.guardArchived}. An archived agent then throws
+   * `AgentArchivedError`, so the caller keeps the message.
+   */
+  guardArchived?: boolean;
   /** See {@link StartAgentRunOptions.clearPendingPermissions}. */
   clearPendingPermissions?: boolean;
   logger: Logger;
@@ -477,6 +503,7 @@ export async function waitForQueuedRunStart(
     await waitForAgentRunStartWithTimeout(agentManager, agentId, started);
   } catch (error) {
     if (!(error instanceof Error) || error.name === "AbortError") throw error;
+    if (error instanceof AgentArchivedError) throw error;
     throw new AgentTurnStartRejectedError(error.message, { cause: error });
   }
 }
@@ -570,6 +597,7 @@ export async function sendPreparedPromptToAgent(
   let archivedAtToRestore: string | null = null;
   if (record?.archivedAt) {
     if (!unarchive) {
+      if (params.guardArchived) throw new AgentArchivedError(params.agentId);
       return { disposition: "turn_started", started: Promise.resolve() };
     }
     if (await unarchiveAgentState(params.agentStorage, params.agentManager, params.agentId)) {
@@ -612,6 +640,7 @@ export async function sendPreparedPromptToAgent(
     clearPendingPermissions: params.clearPendingPermissions,
     runOptions: params.runOptions,
     uploadedImages: params.uploadedImages,
+    guardArchived: params.guardArchived,
   });
 }
 

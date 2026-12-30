@@ -163,6 +163,7 @@ import type {
   SessionInboundMessage,
   SessionOutboundMessage,
   SendAgentMessageRequest,
+  SendAgentMessageResponseMessage,
   PaseoConfigRaw,
   PaseoConfigRevision,
   WorkspaceCreateRequest,
@@ -723,6 +724,8 @@ export interface SendMessageOptions {
    * interrupt and may also pass steer or queue.
    */
   activeTurnBehavior?: AgentActiveTurnBehavior;
+  /** False, with `queue`: an archived agent refuses the message and stays archived. */
+  unarchive?: boolean;
   images?: Array<{ data: string; mimeType: string }>;
   attachments?: SendAgentMessageRequest["attachments"];
 }
@@ -1785,6 +1788,13 @@ function buildFetchAgentsRequest(
       ? { includeBackground: options.includeBackground }
       : {}),
   });
+}
+
+/** A refused send. It carries a code when the host gave the reason as one. */
+function sendRefusal(payload: SendAgentMessageResponseMessage["payload"]): Error {
+  const error = payload.error ?? "sendAgentMessage rejected";
+  if (!payload.errorCode) return new Error(error);
+  return new DaemonRpcError({ requestId: payload.requestId, error, code: payload.errorCode });
 }
 
 export class DaemonClientCore {
@@ -4922,6 +4932,7 @@ export class DaemonClientCore {
     }
     const activeTurnBehavior = this.activeTurnBehaviorForHost(options);
     const requestId = this.createRequestId();
+    if (options.unarchive === false) this.assertUnarchiveGuardSupported(requestId);
     const messageId = options.messageId ?? crypto.randomUUID();
     const message = this.codec.parseInbound({
       type: "send_agent_message_request",
@@ -4933,6 +4944,7 @@ export class DaemonClientCore {
       sessionMode: options.sessionMode,
       ...(messageId ? { messageId } : {}),
       activeTurnBehavior,
+      unarchive: options.unarchive,
       images: options.images,
       attachments: options.attachments,
     });
@@ -4951,9 +4963,7 @@ export class DaemonClientCore {
         return msg.payload;
       },
     });
-    if (!payload.accepted) {
-      throw new Error(payload.error ?? "sendAgentMessage rejected");
-    }
+    if (!payload.accepted) throw sendRefusal(payload);
     return {
       ...(payload.deliveryStatus ? { deliveryStatus: payload.deliveryStatus } : {}),
       ...(payload.activeTurnBehavior ? { activeTurnBehavior: payload.activeTurnBehavior } : {}),
@@ -5016,6 +5026,18 @@ export class DaemonClientCore {
       ...(payload.agent ? { agent: payload.agent } : {}),
       ...(payload.deliveryStatus ? { deliveryStatus: payload.deliveryStatus } : {}),
     };
+  }
+
+  private assertUnarchiveGuardSupported(requestId: string): void {
+    // COMPAT(agentMessageUnarchiveGuard): added in v0.20.2-mf.23, remove after 2027-07-01 once
+    // daemon floor >= v0.20.2-mf.23. Older hosts drop `unarchive` and take the agent out of the
+    // archive.
+    if (this.lastServerInfoMessage?.features?.agentMessageUnarchiveGuard === true) return;
+    throw new DaemonRpcError({
+      requestId,
+      error: "Update the Paseo host to send a message that leaves an archived agent archived.",
+      code: "host_update_required",
+    });
   }
 
   /** The behavior to put on the wire for this host. */

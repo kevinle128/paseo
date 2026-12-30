@@ -2,7 +2,7 @@ import { type Command, Option } from "commander";
 import type { AgentActiveTurnBehavior } from "@getpaseo/protocol/messages";
 import { collectMultiple } from "../../utils/command-options.js";
 import { connectToDaemon } from "../../utils/client.js";
-import type { AgentMessageReceipt } from "@getpaseo/client/internal/daemon-client";
+import { DaemonRpcError, type AgentMessageReceipt } from "@getpaseo/client/internal/daemon-client";
 import type {
   CommandOptions,
   SingleResult,
@@ -37,7 +37,17 @@ export interface AgentSendOptions extends CommandOptions {
   image?: string[];
   prompt?: string;
   promptFile?: string;
+  messageId?: string;
+  /** False under --no-unarchive. */
+  unarchive?: boolean;
 }
+
+/** The refusals a script acts on. Every other failure is SEND_FAILED. */
+const REFUSAL_CODES: Record<string, string> = {
+  agent_archived: "AGENT_ARCHIVED",
+  agent_not_found: "AGENT_NOT_FOUND",
+  host_update_required: "HOST_UPDATE_REQUIRED",
+};
 
 export function addSendOptions(cmd: Command): Command {
   return cmd
@@ -53,7 +63,12 @@ export function addSendOptions(cmd: Command): Command {
         "From an agent (PASEO_AGENT_ID set): steer (default) joins the running turn or waits until it ends if the provider cannot steer, queue waits for the running turn to end, interrupt replaces it. From a person: interrupt (default), steer, or queue",
       ).choices(["queue", "steer", "interrupt"]),
     )
-    .option("--no-wait", "Return immediately without waiting for completion");
+    .option("--no-wait", "Return immediately without waiting for completion")
+    .option("--message-id <id>", "Your ID for the message, so sending it again delivers it once")
+    .option(
+      "--no-unarchive",
+      "With --behavior queue: refuse an archived agent instead of taking it out of the archive",
+    );
 }
 
 /**
@@ -205,6 +220,14 @@ export async function runSendCommand(
     throw error;
   }
 
+  if (options.unarchive === false && options.behavior !== "queue") {
+    const error: CommandError = {
+      code: "INVALID_OPTIONS",
+      message: "--no-unarchive needs --behavior queue",
+    };
+    throw error;
+  }
+
   const promptInput = await resolvePromptInput({
     promptArgument: prompt,
     promptOption: options.prompt,
@@ -224,6 +247,8 @@ export async function runSendCommand(
       images,
       sourceAgentId,
       activeTurnBehavior: options.behavior,
+      messageId: options.messageId,
+      ...(options.unarchive === false ? { unarchive: false } : {}),
     });
 
     // If --no-wait, return immediately
@@ -247,6 +272,15 @@ export async function runSendCommand(
     };
   } catch (err) {
     await client.close().catch(() => {});
+
+    const refusal = err instanceof DaemonRpcError ? REFUSAL_CODES[err.code ?? ""] : undefined;
+    if (err instanceof DaemonRpcError && refusal) {
+      const error: CommandError = {
+        code: refusal,
+        message: `Failed to send message: ${err.userMessage}`,
+      };
+      throw error;
+    }
 
     // Re-throw CommandError as-is
     if (err && typeof err === "object" && "code" in err) {

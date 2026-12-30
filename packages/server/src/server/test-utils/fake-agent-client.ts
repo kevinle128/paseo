@@ -116,6 +116,7 @@ interface FakeAgentSessionOptions {
   onStartTurn?: (prompt: AgentPromptInput, config: AgentSessionConfig) => void;
   beforeTurnComplete?: (prompt: AgentPromptInput) => Promise<void>;
   steerActiveTurn?: AgentSession["steerActiveTurn"];
+  tryHandleOutOfBand?: AgentSession["tryHandleOutOfBand"];
   onInterrupt?: () => void;
   beforeSetMode?: (modeId: string) => Promise<void>;
   historyEvents?: readonly AgentStreamEvent[];
@@ -129,6 +130,7 @@ export interface TestAgentClientOptions {
   closeSession?: () => Promise<void>;
   onStartTurn?: (prompt: AgentPromptInput, config: AgentSessionConfig) => void;
   beforeTurnComplete?: (prompt: AgentPromptInput) => Promise<void>;
+  tryHandleOutOfBand?: AgentSession["tryHandleOutOfBand"];
   steerActiveTurn?: AgentSession["steerActiveTurn"];
   onInterrupt?: () => void;
   beforeSetMode?: (modeId: string) => Promise<void>;
@@ -405,6 +407,7 @@ class FakeAgentSession implements AgentSession {
   private activeForegroundTurnId: string | null = null;
 
   readonly steerActiveTurn: AgentSession["steerActiveTurn"];
+  readonly tryHandleOutOfBand: AgentSession["tryHandleOutOfBand"];
   readonly settableModeIds?: readonly string[];
   private readonly onInterrupt: (() => void) | undefined;
   private readonly beforeSetMode: ((modeId: string) => Promise<void>) | undefined;
@@ -423,6 +426,7 @@ class FakeAgentSession implements AgentSession {
     this.id = options.sessionId ?? randomUUID();
     this.memoryMarker = options.memoryMarker ?? null;
     this.steerActiveTurn = options.steerActiveTurn;
+    this.tryHandleOutOfBand = options.tryHandleOutOfBand;
     this.settableModeIds = options.settableModeIds;
     this.onInterrupt = options.onInterrupt;
     this.beforeSetMode = options.beforeSetMode;
@@ -1356,6 +1360,7 @@ class FakeAgentClient implements AgentClient {
       onStartTurn: this.options.onStartTurn,
       beforeTurnComplete: this.options.beforeTurnComplete,
       steerActiveTurn: this.options.steerActiveTurn,
+      tryHandleOutOfBand: this.options.tryHandleOutOfBand,
       onInterrupt: this.options.onInterrupt,
       beforeSetMode: this.options.beforeSetMode,
       historyEvents: this.options.historyEvents,
@@ -1388,6 +1393,7 @@ class FakeAgentClient implements AgentClient {
       onStartTurn: this.options.onStartTurn,
       beforeTurnComplete: this.options.beforeTurnComplete,
       steerActiveTurn: this.options.steerActiveTurn,
+      tryHandleOutOfBand: this.options.tryHandleOutOfBand,
       onInterrupt: this.options.onInterrupt,
       beforeSetMode: this.options.beforeSetMode,
       historyEvents: this.options.historyEvents,

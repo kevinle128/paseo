@@ -5,6 +5,7 @@ import {
   type PromptDispatchDisposition,
   type PromptDispatchResult,
 } from "../agent-prompt.js";
+import { AgentArchivedError } from "../agent-archive.js";
 import { randomUUID } from "node:crypto";
 import type { UploadedImage } from "@getpaseo/protocol/agent-types";
 import type {
@@ -134,6 +135,8 @@ interface DispatchRequest {
   providerSwitch?: QueuedProviderSwitch;
   clearPendingPermissions: boolean;
   unarchive: boolean;
+  /** The batch is one kept message: see `isKept`. */
+  guardArchived: boolean;
 }
 /** A prompt that does not wait its turn: a person's, or the daemon's own. */
 interface DirectPrompt {
@@ -241,8 +244,15 @@ export interface AgentMessageDelivery {
     messageId: string,
     urgency: QueuedMessageUrgency,
   ): Promise<"promoted" | "not_found" | "already_dispatching">;
-  /** Drop the recipient's queue because the recipient is archived or deleted. */
+  /** Drop the recipient's queue because the recipient is deleted. */
   clearRecipient(recipientId: string): Promise<void>;
+  /**
+   * The recipient is archived: drop its queue, but park the kept messages, which stay saved and are
+   * not sent. Waits for no dispatch, so the archive can await it.
+   */
+  archiveRecipient(recipientId: string): Promise<void>;
+  /** The recipient left the archive: queue its parked messages again. */
+  resumeRecipient(recipientId: string): void;
   /** Remove matching messages that the queue still owns before dispatcher handoff. */
   withdrawPending(recipientId: string, matches: (source: AgentPromptSource) => boolean): number;
   /** The recipient's saved queue changed. */
@@ -272,6 +282,12 @@ export interface AgentMessageDelivery {
 
 const isQueued = (message: Admitted): boolean => message.state === "queued";
 const isWithdrawn = (message: Admitted): boolean => message.state === "withdrawn";
+/**
+ * A person's message that must not take its recipient out of the archive. Paseo keeps it while the
+ * recipient is archived, and sends it alone.
+ */
+const isKept = (message: Pick<EnqueueStoreInput, "unarchive" | "source">): boolean =>
+  !message.unarchive && message.source === null;
 const isUrgent = (message: Admitted): boolean => isQueued(message) && message.urgency !== null;
 const isHumanQueued = (message: Admitted): boolean =>
   message.source === null && message.urgency === null;
@@ -281,6 +297,7 @@ const canInterruptOrDirectSteer = (message: Admitted): boolean =>
   isUrgent(message) && (message.urgency === "interrupt" || isDirectUrgent(message));
 const isOfferable = (message: Admitted): boolean =>
   isQueued(message) &&
+  !isKept(message) &&
   !message.outOfBandDeclined &&
   message.sessionMode === undefined &&
   message.providerSwitch === undefined;
@@ -333,10 +350,11 @@ interface DispatchBoundary {
   readonly source: AgentPromptSource | null | undefined;
   readonly sessionMode?: string;
   readonly providerSwitch?: QueuedProviderSwitch;
+  readonly kept: boolean;
 }
 
 function travelsAlone(entry: DispatchBoundary): boolean {
-  return Boolean(entry.providerSwitch) || (!entry.source && isCommand(entry.prompt));
+  return Boolean(entry.providerSwitch) || entry.kept || (!entry.source && isCommand(entry.prompt));
 }
 
 function hasConflictingSessionMode(input: {
@@ -391,6 +409,7 @@ function boundaryOfAdmitted(message: Admitted): DispatchBoundary {
     source: message.source,
     sessionMode: message.sessionMode,
     providerSwitch: message.providerSwitch,
+    kept: isKept(message),
   };
 }
 
@@ -566,6 +585,7 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
       providerSwitch: messages[0]?.providerSwitch,
       clearPendingPermissions: messages.some((message) => message.clearPendingPermissions),
       unarchive: messages.some((message) => message.unarchive),
+      guardArchived: messages.some(isKept),
     };
   }
 
@@ -610,6 +630,12 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
   function withdrawFromInbox(message: Admitted): void {
     settle(message, "withdrawn");
     message.reject(new DOMException("Agent message withdrawn", "AbortError"));
+  }
+
+  /** Out of the queue in memory, still saved. Whoever waits for its delivery stops waiting. */
+  function park(message: Admitted): void {
+    settle(message, "withdrawn");
+    message.reject(new DOMException("Agent message kept for an archived agent", "AbortError"));
   }
 
   /** The provider may receive these from here on. Returns the ones that are still saved. */
@@ -765,6 +791,18 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
     stopped: () => boolean;
   }): Promise<"retry" | "discarded" | "done"> {
     const { error, recipientId, messages, request, stopped } = input;
+    // An archive surfaces as any of several errors, so the record decides too.
+    if (
+      request.guardArchived &&
+      (error instanceof AgentArchivedError ||
+        (await dependencies.recipientStatus?.(recipientId)) === "archived")
+    ) {
+      await handBack(recipientId, messages);
+      messages.forEach(park);
+      // A Stop from before the archive must not hold it once the recipient is back.
+      await write(store.clearHeld(recipientId), recipientId);
+      return "done";
+    }
     // A Stop reached the recipient before the provider admitted the prompt.
     if (stopped()) {
       await handBack(recipientId, messages);
@@ -1411,8 +1449,12 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
       }
       for (const [recipientId, records] of queues) {
         const status = (await dependencies.recipientStatus?.(recipientId)) ?? "active";
+        // Kept messages of an archived recipient stay saved until it is back.
+        const parked = status === "archived" ? records.filter(isKept) : [];
         const purged = records.filter(
-          (record) => status === "deleted" || (status === "archived" && !record.unarchive),
+          (record) =>
+            status === "deleted" ||
+            (status === "archived" && !record.unarchive && !parked.includes(record)),
         );
         if (purged.length) {
           await store.remove(
@@ -1423,7 +1465,7 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
         }
         restore(
           recipientId,
-          records.filter((record) => !purged.includes(record)),
+          records.filter((record) => !purged.includes(record) && !parked.includes(record)),
           waitForResume,
         );
       }
@@ -1556,6 +1598,31 @@ export function createAgentMessageDelivery(dependencies: Dependencies): AgentMes
       if (!removed.length) return;
       changed(recipientId);
       for (const record of removed) await announceWithdrawn(recipientId, record.id);
+    },
+    async archiveRecipient(recipientId) {
+      for (const message of inboxes.get(recipientId)?.messages.slice() ?? []) {
+        if (!isKept(message)) withdrawFromInbox(message);
+        // One that a dispatch already has stays: that dispatch parks it if it is refused.
+        else if (isQueued(message)) park(message);
+      }
+      const records = await store.listByRecipient(recipientId);
+      if (!records.length) return;
+      const removed = records.filter((record) => !isKept(record)).map((record) => record.id);
+      if (removed.length) await store.remove(recipientId, removed);
+      await store.clearHeld(recipientId);
+      changed(recipientId);
+      for (const id of removed) await announceWithdrawn(recipientId, id);
+    },
+    resumeRecipient(recipientId) {
+      // In the recipient's line, so a dispatch on its way has ended and parked what it had.
+      run(recipientId, async () => {
+        try {
+          const records = await store.listByRecipient(recipientId);
+          if (!closed) restore(recipientId, records.filter(isKept), undefined);
+        } catch (error) {
+          report(error, recipientId);
+        }
+      });
     },
     withdrawPending(recipientId, matches) {
       const withdrawn = (inboxes.get(recipientId)?.messages ?? []).filter(

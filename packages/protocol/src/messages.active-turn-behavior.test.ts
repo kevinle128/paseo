@@ -136,3 +136,21 @@ describe("legacy daemon send request schema compatibility", () => {
     expect("activeTurnBehavior" in legacyRequest).toBe(false);
   });
 });
+
+describe("send_agent_message without the archive guard", () => {
+  it("still reads the request and the answer of a peer that predates it", () => {
+    const request = SendAgentMessageRequestSchema.parse({
+      type: "send_agent_message_request",
+      requestId: "request-1",
+      agentId: "agent-1",
+      text: "Hello",
+    });
+    const response = SendAgentMessageResponseMessageSchema.parse({
+      type: "send_agent_message_response",
+      payload: { requestId: "request-1", agentId: "agent-1", accepted: false, error: "No" },
+    });
+
+    expect(request.unarchive).toBeUndefined();
+    expect(response.payload.errorCode).toBeUndefined();
+  });
+});
