@@ -8,6 +8,7 @@ import type { PluginLifecycleRegistration } from "./lifecycle.js";
 import type { PluginNotifications } from "./notifications.js";
 import type { TunnelProviderRegistration } from "./tunnel.js";
 import type { WorktreeManagerRegistration } from "./worktree.js";
+import type { ChangeRequestEventSourceRegistration } from "./change-request-events.js";
 
 export interface PluginHandlerContext {
   paseo: PaseoApi;
@@ -69,6 +70,11 @@ export interface PluginServerContext extends PluginLifecycleRegistration {
   registerUsageSource(source: UsageSourceRegistration): void;
   registerWorktreeManager(manager: WorktreeManagerRegistration): () => void;
   registerTunnelProvider(provider: TunnelProviderRegistration): () => void;
+  /**
+   * Runs a background source of change request events. One source serves the daemon at a time.
+   * The returned function ends the source while the plugin continues.
+   */
+  registerChangeRequestEventSource(source: ChangeRequestEventSourceRegistration): () => void;
   notifications: PluginNotifications;
 }
 

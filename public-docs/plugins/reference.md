@@ -1015,6 +1015,33 @@ export default function contribute(server: PluginServerContext) {
 
 See the complete [tunnel-provider example](https://github.com/getpaseo/paseo/tree/main/plugin-examples/tunnel-provider).
 
+## Change request event sources {#change-request-event-sources}
+
+A server plugin can tell Paseo when a pull or merge request changes, for example from a webhook relay. Paseo then stops reading the status of those projects on a timer and reads once for each event.
+
+```ts
+import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { connectHub } from "./server/hub";
+
+export default function contribute(server: PluginServerContext) {
+  return server.registerChangeRequestEventSource({
+    async run({ paseo, signal, setProjects, changed }) {
+      setProjects([{ forge: "github", repos: ["acme/*"] }]);
+      await connectHub({ signal, onChange: (repo) => changed({ forge: "github", repo }) });
+    },
+  });
+}
+```
+
+- The source lives while the `run` promise is pending. It ends when `run` settles, when you call the function that `registerChangeRequestEventSource` returns, or when the plugin stops. `signal` then aborts, calls from that source are ignored, and the timed reads start again.
+- `setProjects([{ forge, repos }])` replaces the connected list. `forge` is a forge ID such as `github` or `gitlab`. `repos` are globs over the repository path without a host: `*` stops at `/`, `**` does not, case is ignored, and every other character stands for itself. A project matches on forge and path, whatever its host.
+- Timed reads run as usual until the first `setProjects`. If your event service can be unreachable when the daemon starts, store the last list and send it before you connect.
+- `changed({ forge, repo })` reads the status once for each open workspace of that repository. Events that arrive while a read runs share one more read after it. Paseo also reads once when a connected workspace opens, and once when it opens again, because an event from the time nobody watched it was not read.
+- When a status read of a connected project fails, Paseo polls that workspace as it does without events, and stops at the first success. An event, a branch change, or a refresh reads at once. The last loaded status stays on screen after a failed background read.
+- While a source is active, Paseo observes no agent change request watches and refuses new subscriptions. Saved watches resume when the source ends.
+- One source serves the daemon. A second registration in the same plugin throws. A source from another plugin is ignored, with a line in that plugin's log, until it registers again after the first source ends.
+- `paseo` is the same [Paseo SDK](#use-the-paseo-sdk) that handlers receive.
+
 ## Entry point and cleanup
 
 Each present entry default-exports one contribution function and returns cleanup. Client entries

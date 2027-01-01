@@ -751,6 +751,33 @@ export default function contribute(server: PluginServerContext) {
 
 完整插件见 [tunnel-provider 示例](https://github.com/getpaseo/paseo/tree/main/plugin-examples/tunnel-provider)。
 
+## 变更请求事件源 {#change-request-event-sources}
+
+服务端插件可以在 PR 或 MR（合并请求）发生变化时告知 Paseo，例如由 Webhook 中继服务转发的事件。之后 Paseo 不再按定时器读取这些项目的状态，而是每个事件读取一次。
+
+```ts
+import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { connectHub } from "./server/hub";
+
+export default function contribute(server: PluginServerContext) {
+  return server.registerChangeRequestEventSource({
+    async run({ paseo, signal, setProjects, changed }) {
+      setProjects([{ forge: "github", repos: ["acme/*"] }]);
+      await connectHub({ signal, onChange: (repo) => changed({ forge: "github", repo }) });
+    },
+  });
+}
+```
+
+- `run` 返回的 promise 处于挂起状态期间，事件源一直存在。当 `run` 结束、调用 `registerChangeRequestEventSource` 返回的函数，或插件停止时，事件源结束。此时 `signal` 中止，来自该事件源的调用会被忽略，定时读取重新开始。
+- `setProjects([{ forge, repos }])` 替换已连接项目列表。`forge` 是代码托管平台 ID，例如 `github` 或 `gitlab`。`repos` 是针对不含主机的仓库路径的 glob：`*` 不跨越 `/`，`**` 可以跨越，忽略大小写，其他字符均按字面匹配。项目按代码托管平台和路径匹配，与主机无关。
+- 在首次调用 `setProjects` 之前，定时读取照常运行。如果 daemon 启动时你的事件服务可能无法访问，请保存上一次的列表，并在连接之前先发送它。
+- `changed({ forge, repo })` 为该仓库的每个已打开工作区读取一次状态。读取进行期间到达的事件，在其后合并为一次读取。已连接的工作区打开时，Paseo 也会读取一次；再次打开时也读取一次，因为无人查看期间到达的事件没有触发读取。
+- 当已连接项目的状态读取失败时，Paseo 会像没有事件源时那样轮询该工作区，并在首次成功后停止。事件、分支变化或刷新会立即读取。后台读取失败后，屏幕上保留上一次加载到的状态。
+- 事件源处于活动状态时，Paseo 不观察任何 Agent 变更请求监视，并拒绝新的订阅。事件源结束后，已保存的监视恢复。
+- 一个 daemon 只使用一个事件源。同一插件中的第二次注册会抛出错误。来自另一个插件的事件源会被忽略，并在该插件的日志中写入一行记录；只有在第一个事件源结束后该插件重新注册，它才会生效。
+- `paseo` 与处理函数收到的 [Paseo SDK](#use-the-paseo-sdk) 相同。
+
 ## 入口与清理 {#entry-point-and-cleanup}
 
 每个存在的入口都默认导出一个贡献函数，并返回清理函数。客户端入口接收 `PluginClientContext`；服务端入口接收 `PluginServerContext`。客户端注册方法返回幂等的移除函数，但标题栏按钮和 Composer 标签除外，它们返回 `{ update, remove }` 句柄。入口的清理函数会在 Paseo 移除剩余的注册之前运行。

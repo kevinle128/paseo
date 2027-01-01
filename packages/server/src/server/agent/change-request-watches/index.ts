@@ -10,6 +10,7 @@ import {
   type ChangeRequestSnapshot,
 } from "../../../services/change-request-source.js";
 import type { AgentMessageDelivery } from "../agent-messages/index.js";
+import type { ChangeRequestEvents } from "../../change-request-events/index.js";
 import type {
   DaemonBackgroundWorkInput,
   DaemonBackgroundWorkKey,
@@ -70,6 +71,8 @@ interface Dependencies {
   isActive(agentId: string): Promise<boolean>;
   messages(): AgentMessageDelivery;
   receipts?(): Pick<MessageReceipts, "accept">;
+  /** While a plugin delivers change request events, Paseo keeps its watches but observes none. */
+  events?: Pick<ChangeRequestEvents, "isActive" | "subscribe">;
   backgroundWork: {
     setDaemonBackgroundWork(input: DaemonBackgroundWorkInput): void;
     removeDaemonBackgroundWork(key: DaemonBackgroundWorkKey): void;
@@ -594,6 +597,36 @@ export function createChangeRequestWatches(deps: Dependencies) {
     return observation;
   }
 
+  function eventSourceRefusal(): Error | null {
+    if (!deps.events?.isActive()) return null;
+    return new Error(
+      "A plugin delivers change request events, so Paseo does not watch pull requests now.",
+    );
+  }
+
+  /** Observes every saved watch. Runs at daemon start and again when an event source ends. */
+  function observeSavedWatches(): void {
+    if (deps.events?.isActive()) return;
+    for (const group of groups.values()) {
+      if (!group.watchers.length) continue;
+      try {
+        observe(group.forge, group.url);
+      } catch (err) {
+        deps.logger.warn(
+          { err, forge: group.forge, url: group.url },
+          "Could not start observing restored change request watch",
+        );
+      }
+    }
+  }
+
+  const unsubscribeFromEvents = deps.events?.subscribe({
+    activeChanged(active) {
+      if (!active) return observeSavedWatches();
+      for (const url of observations.keys()) stopObserving(url);
+    },
+  });
+
   function matchActiveGroup(input: string): { forge: string; url: string } | null {
     const trimmed = input.trim();
     const direct = groups.get(trimmed);
@@ -634,6 +667,8 @@ export function createChangeRequestWatches(deps: Dependencies) {
   }
 
   function subscribeResolved(agentId: string, forge: string, url: string) {
+    const refusal = eventSourceRefusal();
+    if (refusal) return Promise.reject(refusal);
     registrations.set(url, (registrations.get(url) ?? 0) + 1);
     const existing = groups.get(url);
     const finish = () => {
@@ -651,6 +686,8 @@ export function createChangeRequestWatches(deps: Dependencies) {
     const commitSubscription = (initial: ChangeRequestSnapshot) =>
       serialize(async () => {
         if (closed || !(await deps.isActive(agentId))) throw new Error("Agent is no longer active");
+        const refused = eventSourceRefusal();
+        if (refused) throw refused;
         const group = groups.get(url);
         const { activity, ...initialStatus } = initial;
         const snapshot = group?.snapshot ?? initialStatus;
@@ -874,15 +911,8 @@ export function createChangeRequestWatches(deps: Dependencies) {
       if (closed) return;
       for (const group of state.active) {
         syncBackgroundWork(group);
-        try {
-          observe(group.forge, group.url);
-        } catch (error) {
-          deps.logger.warn(
-            { err: error, forge: group.forge, url: group.url },
-            "Could not start observing restored change request watch",
-          );
-        }
       }
+      observeSavedWatches();
     },
     subscribe,
     async unsubscribe(agentId: string, input: string) {
@@ -896,6 +926,7 @@ export function createChangeRequestWatches(deps: Dependencies) {
     archive,
     async close() {
       closed = true;
+      unsubscribeFromEvents?.();
       for (const window of windows.values()) {
         if (window.timer) {
           clearTimeout(window.timer);

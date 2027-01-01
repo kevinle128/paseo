@@ -13,12 +13,17 @@ import { readGitmodules, type GitmodulesRead } from "./workspace-submodules.js";
 import { createForgeResolver, type ForgeResolver } from "../services/forge-resolver.js";
 import { isPlatform } from "../test-utils/platform.js";
 import type { ForgeService } from "../services/forge-service.js";
-import { createGitHubService } from "../services/github-service.js";
-import type {
-  CheckoutSnapshotFacts,
-  CheckoutStatusGit,
-  PullRequestStatusResult,
+import { createGitHubService, GitHubCommandError } from "../services/github-service.js";
+import {
+  getPullRequestStatus as readPullRequestStatus,
+  type CheckoutSnapshotFacts,
+  type CheckoutStatusGit,
+  type PullRequestStatusResult,
 } from "../utils/checkout-git.js";
+import {
+  createChangeRequestEvents,
+  type ChangeRequestEvents,
+} from "./change-request-events/index.js";
 import {
   BACKGROUND_GIT_FETCH_INTERVAL_MS,
   BACKGROUND_GIT_FETCH_MAX_BACKOFF_MS,
@@ -287,6 +292,7 @@ interface CreateServiceTestOptions {
   workspaceFolderExists?: (cwd: string) => Promise<boolean>;
   readGitmodules?: (worktreeRoot: string) => Promise<GitmodulesRead>;
   now?: () => Date;
+  changeRequestEvents?: ChangeRequestEvents;
 }
 
 function buildDefaultTestServiceDeps() {
@@ -350,6 +356,7 @@ function createService(options?: CreateServiceTestOptions) {
     logger: (options?.logger ?? createLogger()) as unknown as pino.Logger,
     paseoHome: "/tmp/paseo-test",
     deps,
+    changeRequestEvents: options?.changeRequestEvents,
   });
 }
 
@@ -4441,4 +4448,1047 @@ describe("WorkspaceGitServiceImpl submodules", () => {
       await service.dispose();
     },
   );
+});
+
+const GITHUB_REMOTE = "https://github.com/acme/repo.git";
+const GITLAB_REMOTE = "https://gitlab.com/Org/Sub/app.git";
+
+/** A workspace whose two forges count every read that core can start on its own. */
+function createForgeWorkspace(options?: {
+  remoteUrl?: string;
+  branch?: () => string;
+  forgeResolver?: ForgeResolver;
+  getPullRequestStatus?: ReturnType<typeof vi.fn>;
+}) {
+  const remoteUrl = options?.remoteUrl ?? GITLAB_REMOTE;
+  const branch = options?.branch ?? (() => "feature");
+  const timedReads = vi.fn(async () => {
+    const { status } = createPullRequestStatusResult();
+    return { ...status!, checksStatus: "pending" as "pending" | "success" };
+  });
+  /** GitHub polls that the service holds now; the adapter owns their 20 s and 120 s timers. */
+  const heldPolls = new Set<{ cwd: string }>();
+  const github: ForgeService = {
+    ...createGitHubServiceStub(),
+    retainCurrentPullRequestStatusPoll: (input) => {
+      heldPolls.add(input);
+      return { unsubscribe: () => void heldPolls.delete(input) };
+    },
+  };
+  const gitlab: ForgeService = {
+    ...createGitHubServiceStub(),
+    authProbeCanThrow: undefined,
+    getCurrentPullRequestStatus: timedReads,
+  };
+  const eventReads =
+    options?.getPullRequestStatus ?? vi.fn(async () => createPullRequestStatusResult());
+  const serviceOptions: CreateServiceTestOptions & { forgeOverrides: object } = {
+    getCheckoutStatus: vi.fn(async (cwd: string) =>
+      createCheckoutStatus(cwd, { currentBranch: branch(), remoteUrl }),
+    ),
+    getCheckoutSnapshotFacts: vi.fn(async (cwd: string) => ({
+      ...createCheckoutSnapshotFacts(cwd),
+      currentBranch: branch(),
+      remoteUrl,
+      pullRequestLookupTarget: { headRef: branch() },
+    })),
+    getPullRequestStatus: eventReads,
+    forgeOverrides: { github, gitlab },
+    ...(options?.forgeResolver ? { forgeResolver: options.forgeResolver } : {}),
+  };
+  return { serviceOptions, timedReads, eventReads, heldPolls, gitlab };
+}
+
+describe("WorkspaceGitServiceImpl pull request status timers", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("without an event source reads every 20 s while checks are pending, then every 120 s", async () => {
+    const workspace = createForgeWorkspace();
+    const service = createService(workspace.serviceOptions);
+    service.registerWorkspace({ cwd: REPO_CWD }, () => {});
+    await settle(() => {
+      expect(workspace.timedReads).toHaveBeenCalledTimes(1);
+    });
+    const { status } = createPullRequestStatusResult();
+    workspace.timedReads.mockResolvedValue({ ...status!, checksStatus: "success" });
+
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(workspace.timedReads).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(workspace.timedReads).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(119_999);
+    expect(workspace.timedReads).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(workspace.timedReads).toHaveBeenCalledTimes(3);
+
+    await service.dispose();
+  });
+
+  test("without an event source holds the GitHub status poll for an open workspace", async () => {
+    const workspace = createForgeWorkspace({ remoteUrl: GITHUB_REMOTE });
+    const service = createService(workspace.serviceOptions);
+    const subscription = service.registerWorkspace({ cwd: REPO_CWD }, () => {});
+    await settle(() => {
+      expect(workspace.heldPolls.size).toBe(1);
+    });
+
+    subscription.unsubscribe();
+    expect(workspace.heldPolls.size).toBe(0);
+    await service.dispose();
+  });
+});
+
+describe("WorkspaceGitServiceImpl with a change request event source", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function openSource(repos = ["Org/**", "acme/*"]) {
+    const events = createChangeRequestEvents();
+    const source = events.open()!;
+    const connect = (list = repos) =>
+      source.setProjects([
+        { forge: "gitlab", repos: list },
+        { forge: "github", repos: list },
+      ]);
+    return { events, source, connect };
+  }
+
+  const remotes = [
+    { forge: "gitlab", remoteUrl: GITLAB_REMOTE },
+    { forge: "github", remoteUrl: GITHUB_REMOTE },
+  ];
+
+  /** A GitHub poll reports through its callback; without one no status is loaded. */
+  function deliverHeldPolls(heldPolls: Set<{ cwd: string }>): void {
+    for (const poll of heldPolls) {
+      (poll as { cwd: string; onStatus(status: null): void }).onStatus(null);
+    }
+  }
+
+  test.each(remotes)(
+    "stops a running $forge timer when the source connects the project",
+    async ({ remoteUrl }) => {
+      const { events, connect } = openSource();
+      const workspace = createForgeWorkspace({ remoteUrl });
+      const service = createService({ ...workspace.serviceOptions, changeRequestEvents: events });
+      service.registerWorkspace({ cwd: REPO_CWD }, () => {});
+      await settle(() => {
+        expect(workspace.timedReads.mock.calls.length + workspace.heldPolls.size).toBe(1);
+      });
+      deliverHeldPolls(workspace.heldPolls);
+
+      connect();
+      await vi.advanceTimersByTimeAsync(600_000);
+
+      expect(workspace.heldPolls.size).toBe(0);
+      expect(workspace.timedReads.mock.calls.length).toBeLessThanOrEqual(1);
+      expect(workspace.eventReads).not.toHaveBeenCalled();
+      await service.dispose();
+    },
+  );
+
+  test.each(
+    remotes.flatMap((remote) => [
+      { ...remote, change: "leaves the list", end: false },
+      { ...remote, change: "loses its source", end: true },
+    ]),
+  )("starts the $forge timer again when the project $change", async ({ remoteUrl, end }) => {
+    const { events, source, connect } = openSource();
+    connect();
+    const workspace = createForgeWorkspace({ remoteUrl });
+    const service = createService({ ...workspace.serviceOptions, changeRequestEvents: events });
+    service.registerWorkspace({ cwd: REPO_CWD }, () => {});
+    await settle(() => {
+      expect(workspace.eventReads).toHaveBeenCalledTimes(1);
+    });
+    expect(workspace.timedReads.mock.calls.length + workspace.heldPolls.size).toBe(0);
+
+    if (end) source.end();
+    else source.setProjects([]);
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(workspace.timedReads.mock.calls.length + workspace.heldPolls.size).toBe(1);
+    await service.dispose();
+  });
+
+  test.each(remotes)(
+    "reads a connected $forge workspace once when it opens, then once for each event",
+    async ({ forge, remoteUrl }) => {
+      const { events, source, connect } = openSource();
+      connect();
+      const workspace = createForgeWorkspace({ remoteUrl });
+      const service = createService({ ...workspace.serviceOptions, changeRequestEvents: events });
+      const snapshots: WorkspaceGitRuntimeSnapshot[] = [];
+      service.registerWorkspace({ cwd: REPO_CWD }, (snapshot) => snapshots.push(snapshot));
+      await settle(() => {
+        expect(workspace.eventReads).toHaveBeenCalledTimes(1);
+      });
+      const repo = forge === "gitlab" ? "org/sub/app" : "acme/repo";
+
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(workspace.eventReads).toHaveBeenCalledTimes(1);
+
+      const { status } = createPullRequestStatusResult();
+      workspace.eventReads.mockResolvedValue(
+        createPullRequestStatusResult({ status: { ...status!, state: "merged", isMerged: true } }),
+      );
+      for (const expected of [2, 3]) {
+        source.changed({ forge, repo });
+        await waitForRefreshesToSettle(service);
+        await vi.advanceTimersByTimeAsync(600_000);
+        expect(workspace.eventReads).toHaveBeenCalledTimes(expected);
+      }
+      expect(workspace.eventReads.mock.calls.at(-1)?.[2]).toEqual({
+        force: true,
+        reason: "change-request-event",
+      });
+      expect(workspace.timedReads).not.toHaveBeenCalled();
+      expect(workspace.heldPolls.size).toBe(0);
+      expect(snapshots.at(-1)?.forge.pullRequest?.isMerged).toBe(true);
+      await service.dispose();
+    },
+  );
+
+  test("reads every open workspace of the repository in an event, and no other", async () => {
+    const { events, source, connect } = openSource();
+    connect();
+    const first = path.resolve("/tmp/repo");
+    const second = path.resolve("/tmp/repo-worktree");
+    const other = path.resolve("/tmp/other");
+    const workspace = createForgeWorkspace();
+    const remoteOf = (cwd: string) =>
+      cwd === other ? "https://gitlab.com/Org/other.git" : GITLAB_REMOTE;
+    const service = createService({
+      ...workspace.serviceOptions,
+      getCheckoutStatus: vi.fn(async (cwd: string) =>
+        createCheckoutStatus(cwd, { currentBranch: "feature", remoteUrl: remoteOf(cwd) }),
+      ),
+      getCheckoutSnapshotFacts: vi.fn(async (cwd: string) => ({
+        ...createCheckoutSnapshotFacts(cwd),
+        currentBranch: "feature",
+        remoteUrl: remoteOf(cwd),
+        pullRequestLookupTarget: { headRef: "feature" },
+      })),
+      resolveAbsoluteGitDir: vi.fn(async (cwd: string) => join(cwd, ".git")),
+      changeRequestEvents: events,
+    });
+    const readWorkspaces = () => workspace.eventReads.mock.calls.map((call) => call[0]).sort();
+    for (const cwd of [first, second, other]) {
+      service.registerWorkspace({ cwd }, () => {});
+    }
+    await settle(() => {
+      expect(readWorkspaces()).toEqual([other, first, second]);
+    });
+    await waitForRefreshesToSettle(service);
+    workspace.eventReads.mockClear();
+
+    source.changed({ forge: "gitlab", repo: "org/sub/app" });
+    await waitForRefreshesToSettle(service);
+    await vi.advanceTimersByTimeAsync(600_000);
+
+    expect(readWorkspaces()).toEqual([first, second]);
+    expect(workspace.timedReads).not.toHaveBeenCalled();
+    await service.dispose();
+  });
+
+  test("keeps the timer for a project that is not connected and ignores other events", async () => {
+    const { events, source, connect } = openSource();
+    connect(["other/*"]);
+    const workspace = createForgeWorkspace();
+    const service = createService({ ...workspace.serviceOptions, changeRequestEvents: events });
+    service.registerWorkspace({ cwd: REPO_CWD }, () => {});
+    await settle(() => {
+      expect(workspace.timedReads).toHaveBeenCalledTimes(1);
+    });
+
+    source.changed({ forge: "gitlab", repo: "other/app" });
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    expect(workspace.timedReads).toHaveBeenCalledTimes(2);
+    expect(workspace.eventReads).not.toHaveBeenCalled();
+    await service.dispose();
+  });
+
+  test("reads a connected workspace once more when its branch changes", async () => {
+    const { events, connect } = openSource();
+    connect();
+    let branch = "feature";
+    const workspace = createForgeWorkspace({ branch: () => branch });
+    const service = createService({ ...workspace.serviceOptions, changeRequestEvents: events });
+    service.registerWorkspace({ cwd: REPO_CWD }, () => {});
+    await settle(() => {
+      expect(workspace.eventReads).toHaveBeenCalledTimes(1);
+    });
+
+    branch = "next";
+    await service.getSnapshot(REPO_CWD, { force: true, includeForge: false, reason: "test" });
+    await waitForRefreshesToSettle(service);
+    await vi.advanceTimersByTimeAsync(600_000);
+
+    expect(workspace.eventReads).toHaveBeenCalledTimes(2);
+    expect(workspace.timedReads).not.toHaveBeenCalled();
+    await service.dispose();
+  });
+
+  test("reads once and starts no timer when only the host probe knows the forge", async () => {
+    const { events, connect } = openSource();
+    connect();
+    const workspace = createForgeWorkspace({
+      remoteUrl: "https://git.example.com/Org/Sub/app.git",
+    });
+    const forgeResolver = createForgeResolver({
+      createService: () => workspace.gitlab,
+      probeForge: async () => "gitlab",
+    });
+    const service = createService({
+      ...workspace.serviceOptions,
+      forgeResolver,
+      changeRequestEvents: events,
+    });
+    service.registerWorkspace({ cwd: REPO_CWD }, () => {});
+    await settle(() => {
+      expect(workspace.eventReads).toHaveBeenCalledTimes(1);
+    });
+    await vi.advanceTimersByTimeAsync(600_000);
+
+    expect(workspace.eventReads).toHaveBeenCalledTimes(1);
+    expect(workspace.timedReads).not.toHaveBeenCalled();
+    await service.dispose();
+  });
+
+  test("does not start a second first read while one is running", async () => {
+    const { events, connect } = openSource();
+    connect();
+    const read = createDeferred<PullRequestStatusResult>();
+    const workspace = createForgeWorkspace({ getPullRequestStatus: vi.fn(() => read.promise) });
+    const service = createService({ ...workspace.serviceOptions, changeRequestEvents: events });
+    service.registerWorkspace({ cwd: REPO_CWD }, () => {});
+    await settle(() => {
+      expect(workspace.eventReads).toHaveBeenCalledTimes(1);
+    });
+
+    connect();
+    connect();
+    read.resolve(createPullRequestStatusResult());
+    await waitForRefreshesToSettle(service);
+
+    expect(workspace.eventReads).toHaveBeenCalledTimes(1);
+    await service.dispose();
+  });
+
+  test.each([1, 2])(
+    "reads once more, and no more than that, after %i events during a running read",
+    async (eventCount) => {
+      const { events, source, connect } = openSource();
+      connect();
+      const first = createDeferred<PullRequestStatusResult>();
+      const { status } = createPullRequestStatusResult();
+      const reads = vi.fn(async () =>
+        createPullRequestStatusResult({ status: { ...status!, state: "merged", isMerged: true } }),
+      );
+      reads.mockImplementationOnce(() => first.promise);
+      const workspace = createForgeWorkspace({ getPullRequestStatus: reads });
+      const service = createService({ ...workspace.serviceOptions, changeRequestEvents: events });
+      const snapshots: WorkspaceGitRuntimeSnapshot[] = [];
+      service.registerWorkspace({ cwd: REPO_CWD }, (snapshot) => snapshots.push(snapshot));
+      await settle(() => {
+        expect(reads).toHaveBeenCalledTimes(1);
+      });
+
+      for (let event = 0; event < eventCount; event++) {
+        source.changed({ forge: "gitlab", repo: "org/sub/app" });
+      }
+      first.resolve(createPullRequestStatusResult());
+      await waitForRefreshesToSettle(service);
+
+      expect(reads).toHaveBeenCalledTimes(2);
+      expect(snapshots.at(-1)?.forge.pullRequest?.state).toBe("merged");
+      await service.dispose();
+    },
+  );
+
+  test("reads the first status once when a Git refresh runs beside it", async () => {
+    const { events, connect } = openSource();
+    connect();
+    const first = createDeferred<PullRequestStatusResult>();
+    const workspace = createForgeWorkspace({ getPullRequestStatus: vi.fn(() => first.promise) });
+    const service = createService({ ...workspace.serviceOptions, changeRequestEvents: events });
+    service.registerWorkspace({ cwd: REPO_CWD }, () => {});
+    await settle(() => {
+      expect(workspace.eventReads).toHaveBeenCalledTimes(1);
+    });
+
+    const refresh = service.getSnapshot(REPO_CWD, {
+      force: true,
+      includeForge: false,
+      reason: "test",
+    });
+    first.resolve(createPullRequestStatusResult());
+    await refresh;
+    await waitForRefreshesToSettle(service);
+
+    expect(workspace.eventReads).toHaveBeenCalledTimes(1);
+    await service.dispose();
+  });
+
+  /** A real GitHub adapter over a fake `gh`, so the adapter's 30 s cache is in play. */
+  async function openConnectedPullRequest(branch: string) {
+    const { events, connect } = openSource();
+    connect();
+    let merged = false;
+    const github = createGitHubService({
+      resolveGhPath: async () => "/usr/bin/gh",
+      resolveRepoHost: async () => "github.com",
+      resolveRepoSlug: async () => "acme/repo",
+      runner: async (args) => {
+        const pullRequest = {
+          number: 7,
+          url: "https://github.com/acme/repo/pull/7",
+          title: "Reopened",
+          state: merged ? "MERGED" : "OPEN",
+          mergedAt: merged ? "2026-04-12T00:00:00Z" : null,
+          baseRefName: "main",
+          headRefName: branch,
+          headRefOid: REPO_CWD,
+          headRepositoryOwner: { login: "acme" },
+        };
+        const answers: Record<string, unknown> = {
+          "pr view": pullRequest,
+          "pr list": [pullRequest],
+          "repo view": {
+            name: "repo",
+            owner: { login: "acme" },
+            defaultBranchRef: { name: "main" },
+          },
+        };
+        return { stdout: JSON.stringify(answers[`${args[0]} ${args[1]}`] ?? {}), stderr: "" };
+      },
+    });
+    const reads = vi.fn(readPullRequestStatus);
+    const workspace = createForgeWorkspace({
+      remoteUrl: GITHUB_REMOTE,
+      branch: () => branch,
+      getPullRequestStatus: reads,
+    });
+    const service = createService({
+      ...workspace.serviceOptions,
+      forgeOverrides: { github },
+      changeRequestEvents: events,
+    });
+    const snapshots: WorkspaceGitRuntimeSnapshot[] = [];
+    const view = () =>
+      service.registerWorkspace({ cwd: REPO_CWD }, (snapshot) => snapshots.push(snapshot));
+    const viewer = view();
+    const state = () => snapshots.at(-1)?.forge.pullRequest?.state;
+    await settle(() => {
+      expect(state()).toBe("open");
+    });
+    await waitForObservationToSettle(service, 1);
+    reads.mockClear();
+    return {
+      service,
+      reads,
+      view,
+      viewer,
+      state,
+      merge: () => {
+        merged = true;
+      },
+    };
+  }
+
+  test.each([
+    { moment: "inside the release grace", awayMs: 1_000 },
+    { moment: "after the release grace", awayMs: 95_000 },
+  ])("reads once when a viewer returns $moment and then no more", async ({ awayMs }) => {
+    const opened = await openConnectedPullRequest(`reopen-${awayMs}`);
+    opened.viewer.unsubscribe();
+    opened.merge();
+    await vi.advanceTimersByTimeAsync(awayMs);
+
+    opened.view();
+    await settle(() => {
+      expect(opened.state()).toBe("merged");
+    });
+    await waitForRefreshesToSettle(opened.service);
+    expect(opened.reads).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(600_000);
+    await opened.service.getSnapshot(REPO_CWD, {
+      force: true,
+      includeForge: false,
+      reason: "test",
+    });
+    await waitForRefreshesToSettle(opened.service);
+    expect(opened.reads).toHaveBeenCalledTimes(1);
+    await opened.service.dispose();
+  });
+
+  test("does not read when a second viewer joins an open workspace", async () => {
+    const opened = await openConnectedPullRequest("second-viewer");
+
+    opened.view();
+    await waitForRefreshesToSettle(opened.service);
+    await vi.advanceTimersByTimeAsync(600_000);
+
+    expect(opened.reads).not.toHaveBeenCalled();
+    await opened.service.dispose();
+  });
+
+  test("an event reaches the forge although the adapter holds a fresh cached answer", async () => {
+    const { events, source, connect } = openSource();
+    connect();
+    let pullRequestViews = 0;
+    const github = createGitHubService({
+      resolveGhPath: async () => "/usr/bin/gh",
+      resolveRepoHost: async () => "github.com",
+      resolveRepoSlug: async () => "acme/repo",
+      runner: async (args, { cwd }) => {
+        if (args[0] === "pr") {
+          pullRequestViews += 1;
+          throw new GitHubCommandError({
+            args,
+            cwd,
+            exitCode: 1,
+            stderr: "no pull requests found",
+          });
+        }
+        if (args[0] === "repo") {
+          return { stdout: JSON.stringify({ name: "repo", owner: { login: "acme" } }), stderr: "" };
+        }
+        return { stdout: "{}", stderr: "" };
+      },
+    });
+    const workspace = createForgeWorkspace({
+      remoteUrl: GITHUB_REMOTE,
+      branch: () => "adapter-cache",
+    });
+    const service = createService({
+      ...workspace.serviceOptions,
+      getPullRequestStatus: vi.fn(readPullRequestStatus),
+      forgeOverrides: { github },
+      changeRequestEvents: events,
+    });
+    service.registerWorkspace({ cwd: REPO_CWD }, () => {});
+    await settle(() => {
+      expect(pullRequestViews).toBeGreaterThan(0);
+    });
+    await waitForRefreshesToSettle(service);
+    // One status read is more than one `gh` call, so count the calls of the first read.
+    const viewsPerRead = pullRequestViews;
+
+    source.changed({ forge: "github", repo: "acme/repo" });
+    await waitForRefreshesToSettle(service);
+
+    expect(pullRequestViews).toBe(2 * viewsPerRead);
+    await service.dispose();
+  });
+
+  /** A forge that a test breaks, holds and changes, behind the real status readers. */
+  function openFlakyForge(options: {
+    kind: "github" | "gitlab";
+    branch: string;
+    connected?: boolean;
+  }) {
+    const { kind, branch } = options;
+    const { events, source, connect } = openSource();
+    if (options.connected !== false) connect();
+    const forge = {
+      failure: null as "network" | "auth" | "rate_limit" | null,
+      state: "open" as "open" | "merged",
+      checks: "success" as "pending" | "success",
+      /** Status reads that reached the forge. */
+      reads: 0,
+      /** The next read waits for this, and answers as the forge was when it started. */
+      hold: null as Promise<void> | null,
+      resetAtMs: 0,
+    };
+
+    async function readForge<T>(answer: T, fail: (failure: string) => Error): Promise<T> {
+      forge.reads += 1;
+      const { failure, hold } = forge;
+      forge.hold = null;
+      if (hold) await hold;
+      if (failure) throw fail(failure);
+      return answer;
+    }
+
+    const pullRequest = () => ({
+      number: 7,
+      url: "https://github.com/acme/repo/pull/7",
+      title: "Flaky",
+      state: forge.state === "open" ? "OPEN" : "MERGED",
+      mergedAt: forge.state === "open" ? null : "2026-04-12T00:00:00Z",
+      baseRefName: "main",
+      headRefName: branch,
+      headRefOid: REPO_CWD,
+      headRepositoryOwner: { login: "acme" },
+      statusCheckRollup: [
+        {
+          __typename: "StatusContext",
+          context: "ci",
+          state: forge.checks === "pending" ? "PENDING" : "SUCCESS",
+        },
+      ],
+    });
+    const github = createGitHubService({
+      resolveGhPath: async () => "/usr/bin/gh",
+      resolveRepoHost: async () => "github.com",
+      // No origin slug: the poll reads each target by itself, without the batch.
+      resolveRepoSlug: async () => null,
+      runner: async (args, { cwd }) => {
+        const command = `${args[0]} ${args[1]}`;
+        if (command === "pr view") {
+          const stdout = await readForge(JSON.stringify(pullRequest()), (failure) => {
+            const stderr =
+              failure === "rate_limit"
+                ? "API rate limit exceeded for user"
+                : "could not resolve host: api.github.com";
+            return new GitHubCommandError({ args, cwd, exitCode: 1, stderr });
+          });
+          return { stdout, stderr: "" };
+        }
+        const answers: Record<string, unknown> = {
+          "pr list": [pullRequest()],
+          "repo view": { name: "repo", owner: { login: "acme" }, defaultBranchRef: null },
+          "api rate_limit": {
+            resources: { graphql: { remaining: 0, reset: forge.resetAtMs / 1000 } },
+          },
+        };
+        return { stdout: JSON.stringify(answers[command] ?? {}), stderr: "" };
+      },
+    });
+    const gitlab: ForgeService = {
+      ...createGitHubServiceStub(),
+      authProbeCanThrow: undefined,
+      getCurrentPullRequestStatus: () =>
+        readForge(
+          {
+            url: "https://gitlab.com/Org/Sub/app/-/merge_requests/7",
+            title: "Flaky",
+            state: forge.state,
+            baseRefName: "main",
+            headRefName: branch,
+            isMerged: forge.state === "merged",
+            checksStatus: forge.checks,
+            checks: [],
+          },
+          (failure) =>
+            failure === "auth"
+              ? new ForgeAuthenticationError("signed out", { stderr: "glab auth login" })
+              : new Error("connect ETIMEDOUT"),
+        ),
+    };
+    const workspace = createForgeWorkspace({
+      remoteUrl: kind === "github" ? GITHUB_REMOTE : GITLAB_REMOTE,
+      branch: () => branch,
+      getPullRequestStatus: vi.fn(readPullRequestStatus),
+    });
+    const service = createService({
+      ...workspace.serviceOptions,
+      forgeOverrides: { github, gitlab },
+      changeRequestEvents: events,
+    });
+    const snapshots: WorkspaceGitRuntimeSnapshot[] = [];
+    const view = () =>
+      service.registerWorkspace({ cwd: REPO_CWD }, (snapshot) => snapshots.push(snapshot));
+    const latest = () => snapshots.at(-1)?.forge;
+    const pass = async (ms: number) => {
+      await vi.advanceTimersByTimeAsync(ms);
+      await waitForRefreshesToSettle(service);
+    };
+
+    return {
+      forge,
+      events,
+      source,
+      connect,
+      service,
+      view,
+      pass,
+      state: () => latest()?.pullRequest?.state,
+      authState: () => latest()?.authState,
+      error: () => latest()?.error,
+      changed: async () => {
+        source.changed(
+          kind === "github"
+            ? { forge: "github", repo: "acme/repo" }
+            : { forge: "gitlab", repo: "org/sub/app" },
+        );
+        await pass(0);
+      },
+      gitRefresh: async () => {
+        await service.getSnapshot(REPO_CWD, { force: true, includeForge: false, reason: "test" });
+        await pass(0);
+      },
+      manualRefresh: async () => {
+        await service.getSnapshot(REPO_CWD, { force: true, reason: "manual" });
+        await pass(0);
+      },
+      /** Opens the workspace and waits until its first read has been made. */
+      async open() {
+        const viewer = view();
+        await settle(() => {
+          expect(forge.reads).toBeGreaterThan(0);
+        });
+        await waitForObservationToSettle(service, 1);
+        return viewer;
+      },
+      /** No read in 10 simulated minutes, also when Git refreshes run in that time. */
+      async expectNoMoreReads() {
+        const reads = forge.reads;
+        for (let minute = 0; minute < 10; minute++) {
+          await pass(60_000);
+        }
+        await this.gitRefresh();
+        expect(forge.reads).toBe(reads);
+      },
+    };
+  }
+
+  const kinds = ["github", "gitlab"] as const;
+  /** Longer than any single delay of the poll while the reads fail once or twice. */
+  const ONE_RETRY_MS = 310_000;
+
+  test.each(kinds)(
+    "reads the %s status again after the read on opening failed, until it succeeds",
+    async (kind) => {
+      const flaky = openFlakyForge({ kind, branch: `open-fails-${kind}` });
+      flaky.forge.failure = "network";
+      await flaky.open();
+      expect(flaky.state()).toBeUndefined();
+
+      flaky.forge.failure = null;
+      flaky.forge.state = "merged";
+      await flaky.pass(ONE_RETRY_MS);
+
+      expect(flaky.state()).toBe("merged");
+      await flaky.expectNoMoreReads();
+      await flaky.service.dispose();
+    },
+  );
+
+  test("retries after 120, 120, 240, 300 and 300 s while the reads keep failing", async () => {
+    const flaky = openFlakyForge({ kind: "gitlab", branch: "backoff" });
+    flaky.forge.failure = "network";
+    await flaky.open();
+
+    let reads = flaky.forge.reads;
+    for (const delayMs of [120_000, 120_000, 240_000, 300_000, 300_000]) {
+      await flaky.pass(delayMs - 1);
+      expect(flaky.forge.reads).toBe(reads);
+      await flaky.pass(1);
+      expect(flaky.forge.reads).toBe(++reads);
+    }
+    await flaky.service.dispose();
+  });
+
+  test("keeps a pending status after a failed event read and retries after 20 s", async () => {
+    const flaky = openFlakyForge({ kind: "gitlab", branch: "keep-pending" });
+    flaky.forge.checks = "pending";
+    await flaky.open();
+    expect(flaky.state()).toBe("open");
+
+    flaky.forge.failure = "network";
+    await flaky.changed();
+    expect(flaky.state()).toBe("open");
+    expect(flaky.error()).toBeNull();
+    const reads = flaky.forge.reads;
+
+    await flaky.pass(19_999);
+    expect(flaky.forge.reads).toBe(reads);
+    await flaky.pass(1);
+    expect(flaky.forge.reads).toBe(reads + 1);
+    await flaky.service.dispose();
+  });
+
+  test("does not retry before a GitHub rate limit resets, then reads once", async () => {
+    const flaky = openFlakyForge({ kind: "github", branch: "rate-limit" });
+    await flaky.open();
+    flaky.forge.failure = "rate_limit";
+    flaky.forge.resetAtMs = Date.now() + 900_000;
+    await flaky.changed();
+    await flaky.pass(1_000);
+    const reads = flaky.forge.reads;
+
+    flaky.forge.failure = null;
+    flaky.forge.state = "merged";
+    await flaky.pass(890_000);
+    expect(flaky.forge.reads).toBe(reads);
+
+    await flaky.pass(30_000);
+    expect(flaky.forge.reads).toBe(reads + 1);
+    expect(flaky.state()).toBe("merged");
+    await flaky.expectNoMoreReads();
+    await flaky.service.dispose();
+  });
+
+  test.each(kinds)(
+    "reads %s at once for an event during a retry, and retries again if that fails",
+    async (kind) => {
+      const flaky = openFlakyForge({ kind, branch: `event-in-retry-${kind}` });
+      await flaky.open();
+      flaky.forge.failure = "network";
+      await flaky.changed();
+      await flaky.pass(1_000);
+
+      let reads = flaky.forge.reads;
+      await flaky.changed();
+      expect(flaky.forge.reads).toBeGreaterThan(reads);
+      reads = flaky.forge.reads;
+      await flaky.pass(ONE_RETRY_MS);
+      expect(flaky.forge.reads).toBeGreaterThan(reads);
+
+      flaky.forge.failure = null;
+      flaky.forge.state = "merged";
+      reads = flaky.forge.reads;
+      await flaky.changed();
+      expect(flaky.forge.reads).toBe(reads + 1);
+      expect(flaky.state()).toBe("merged");
+      await flaky.expectNoMoreReads();
+      await flaky.service.dispose();
+    },
+  );
+
+  test("ends the retry when a manual refresh succeeds", async () => {
+    const flaky = openFlakyForge({ kind: "gitlab", branch: "manual-ends-retry" });
+    flaky.forge.failure = "network";
+    await flaky.open();
+
+    flaky.forge.failure = null;
+    await flaky.manualRefresh();
+
+    expect(flaky.state()).toBe("open");
+    await flaky.expectNoMoreReads();
+    await flaky.service.dispose();
+  });
+
+  test("keeps one retry through Git refreshes and a repeated list, with no status yet", async () => {
+    const flaky = openFlakyForge({ kind: "gitlab", branch: "one-retry" });
+    flaky.forge.failure = "network";
+    await flaky.open();
+    const reads = flaky.forge.reads;
+
+    await flaky.gitRefresh();
+    flaky.connect();
+    await flaky.gitRefresh();
+    flaky.connect();
+    await flaky.pass(0);
+    expect(flaky.forge.reads).toBe(reads);
+
+    await flaky.pass(120_000);
+    expect(flaky.forge.reads).toBe(reads + 1);
+    await flaky.service.dispose();
+  });
+
+  test("stops the retry with the last viewer and reads once on the next opening", async () => {
+    const flaky = openFlakyForge({ kind: "gitlab", branch: "retry-unwatched" });
+    flaky.forge.failure = "network";
+    const viewer = await flaky.open();
+    const reads = flaky.forge.reads;
+
+    viewer.unsubscribe();
+    await vi.advanceTimersByTimeAsync(60_000);
+    flaky.forge.failure = null;
+    expect(flaky.forge.reads).toBe(reads);
+
+    flaky.view();
+    await flaky.pass(0);
+    expect(flaky.forge.reads).toBe(reads + 1);
+    await flaky.expectNoMoreReads();
+    await flaky.service.dispose();
+  });
+
+  test.each(
+    kinds.flatMap((kind) => [
+      { kind, change: "leaves the list", end: false },
+      { kind, change: "loses its source", end: true },
+    ]),
+  )(
+    "turns a $kind retry into the usual timer when the project $change, and back",
+    async ({ kind, end }) => {
+      const flaky = openFlakyForge({ kind, branch: `retry-to-timer-${kind}-${String(end)}` });
+      flaky.forge.failure = "network";
+      await flaky.open();
+
+      if (end) flaky.source.end();
+      else flaky.source.setProjects([]);
+      await flaky.pass(1_000);
+      flaky.forge.failure = null;
+      await flaky.pass(ONE_RETRY_MS);
+      expect(flaky.state()).toBe("open");
+      const afterFirstSuccess = flaky.forge.reads;
+      await flaky.pass(ONE_RETRY_MS);
+      expect(flaky.forge.reads).toBeGreaterThan(afterFirstSuccess);
+
+      if (end) flaky.events.open()!.setProjects([{ forge: kind, repos: ["**"] }]);
+      else flaky.connect();
+      await flaky.pass(0);
+      await flaky.expectNoMoreReads();
+      await flaky.service.dispose();
+    },
+  );
+
+  test.each(["a Git action", "a manual refresh"])(
+    "retries after %s failed to read the status, until it is back",
+    async (action) => {
+      const flaky = openFlakyForge({ kind: "gitlab", branch: `failed-${action.length}` });
+      await flaky.open();
+
+      flaky.forge.failure = "network";
+      if (action === "a manual refresh") {
+        await flaky.manualRefresh();
+      } else {
+        flaky.service.onWorkspaceStateMayHaveChanged(REPO_CWD);
+        await flaky.pass(2_000);
+      }
+      // A failure that the user asked for shows as it does without events.
+      expect(flaky.error()).toEqual({ message: "connect ETIMEDOUT" });
+
+      flaky.forge.failure = null;
+      await flaky.pass(ONE_RETRY_MS);
+      expect(flaky.state()).toBe("open");
+      expect(flaky.error()).toBeNull();
+      await flaky.expectNoMoreReads();
+      await flaky.service.dispose();
+    },
+  );
+
+  test("shows the failure of a manual refresh that waits together with an event read", async () => {
+    const flaky = openFlakyForge({ kind: "gitlab", branch: "merged-manual" });
+    await flaky.open();
+    const slow = createDeferred<void>();
+    flaky.forge.hold = slow.promise;
+    const reads = flaky.forge.reads;
+    flaky.source.changed({ forge: "gitlab", repo: "org/sub/app" });
+    await settle(() => {
+      expect(flaky.forge.reads).toBe(reads + 1);
+    });
+    flaky.source.changed({ forge: "gitlab", repo: "org/sub/app" });
+    const manual = flaky.service.getSnapshot(REPO_CWD, { force: true, reason: "manual" });
+    flaky.forge.failure = "network";
+    slow.resolve();
+    await manual;
+    await flaky.pass(0);
+
+    expect(flaky.error()).toEqual({ message: "connect ETIMEDOUT" });
+    await flaky.service.dispose();
+  });
+
+  test.each(["auth", "network"] as const)(
+    "keeps polling a project that connects after a %s error, until the first success",
+    async (failure) => {
+      const flaky = openFlakyForge({
+        kind: "gitlab",
+        branch: `connects-after-${failure}`,
+        connected: false,
+      });
+      await flaky.open();
+      flaky.forge.failure = failure;
+      await flaky.pass(120_000);
+      expect(flaky.authState()).toBe(failure === "auth" ? "unauthenticated" : "authenticated");
+
+      flaky.connect();
+      let reads = flaky.forge.reads;
+      await flaky.pass(ONE_RETRY_MS);
+      expect(flaky.forge.reads).toBeGreaterThan(reads);
+
+      flaky.forge.failure = null;
+      flaky.forge.state = "merged";
+      await flaky.pass(ONE_RETRY_MS);
+      expect(flaky.state()).toBe("merged");
+      reads = flaky.forge.reads;
+      await flaky.expectNoMoreReads();
+      await flaky.service.dispose();
+    },
+  );
+
+  test.each(kinds)("drops the late %s result of a retry that an event replaced", async (kind) => {
+    const flaky = openFlakyForge({ kind, branch: `late-retry-${kind}` });
+    await flaky.open();
+    flaky.forge.failure = "network";
+    await flaky.changed();
+    flaky.forge.failure = null;
+    const slow = createDeferred<void>();
+    flaky.forge.hold = slow.promise;
+    await flaky.pass(ONE_RETRY_MS);
+    expect(flaky.forge.hold).toBeNull();
+
+    flaky.forge.state = "merged";
+    await flaky.changed();
+    expect(flaky.state()).toBe("merged");
+    slow.resolve();
+    await flaky.pass(0);
+
+    expect(flaky.state()).toBe("merged");
+    await flaky.expectNoMoreReads();
+    await flaky.service.dispose();
+  });
+
+  test("keeps the late result of an old GitHub retry away from the next retry", async () => {
+    const flaky = openFlakyForge({ kind: "github", branch: "old-retry" });
+    await flaky.open();
+    flaky.forge.failure = "network";
+    await flaky.changed();
+    flaky.forge.failure = null;
+    const slow = createDeferred<void>();
+    flaky.forge.hold = slow.promise;
+    await flaky.pass(ONE_RETRY_MS);
+    expect(flaky.forge.hold).toBeNull();
+
+    // The event read fails, so a new retry starts while the old read is still out.
+    flaky.forge.failure = "network";
+    await flaky.changed();
+    flaky.forge.failure = null;
+    flaky.forge.state = "merged";
+    slow.resolve();
+    await flaky.pass(ONE_RETRY_MS);
+
+    expect(flaky.state()).toBe("merged");
+    await flaky.expectNoMoreReads();
+    await flaky.service.dispose();
+  });
+
+  test("gives an event its own read before a retry for an older failed read", async () => {
+    const flaky = openFlakyForge({ kind: "gitlab", branch: "event-before-retry" });
+    const slow = createDeferred<void>();
+    flaky.forge.hold = slow.promise;
+    flaky.forge.failure = "network";
+    flaky.view();
+    await settle(() => {
+      expect(flaky.forge.reads).toBe(1);
+    });
+
+    flaky.forge.failure = null;
+    flaky.source.changed({ forge: "gitlab", repo: "org/sub/app" });
+    // The event's read is slow too, so a retry would have time to read beside it.
+    const own = createDeferred<void>();
+    flaky.forge.hold = own.promise;
+    slow.resolve();
+    await settle(() => {
+      expect(flaky.forge.reads).toBeGreaterThan(1);
+    });
+    // Longer than the first delay of a retry, so one would read beside the event's read.
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(flaky.forge.reads).toBe(2);
+
+    own.resolve();
+    await flaky.pass(0);
+    expect(flaky.forge.reads).toBe(2);
+    expect(flaky.state()).toBe("open");
+    await flaky.expectNoMoreReads();
+    await flaky.service.dispose();
+  });
 });

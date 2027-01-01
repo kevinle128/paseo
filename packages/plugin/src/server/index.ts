@@ -49,6 +49,12 @@ export type {
   PluginNotificationOpenTarget,
 } from "./notifications.js";
 export type {
+  ChangeRequestEventSourceContext,
+  ChangeRequestEventSourceRegistration,
+  ChangeRequestProject,
+  ChangeRequestProjects,
+} from "./change-request-events.js";
+export type {
   TunnelEvent,
   TunnelOpenContext,
   TunnelProviderRegistration,

@@ -564,6 +564,20 @@ change requests; `remove` and `restore` fall back to built-in Git when the plugi
 [worktree managers reference](../public-docs/plugins/reference.md#worktree-managers) and
 `plugin-examples/worktrunk`.
 
+`server.registerChangeRequestEventSource({ run })` lets a plugin replace the timed change request status
+reads. `packages/server/src/server/change-request-events/` holds the one source, its connected list, and
+the glob match; `WorkspaceGitService` and the change request watches subscribe to it. The plugin process
+calls `run` at registration, so the runtime routes its `change_request_events.*` messages from the child
+itself, also before `ready` and before the plugin is published; a list sent at the top of `run` must not
+be lost. The child's `close` ends the source, which covers stop, reload, crash, and a failed start.
+
+A connected project has no second timer for a failed read. `updateForgePrStatusPollForTarget` starts the
+forge's usual poll while the last read of the current poll key has failed, and the first success ends it,
+so rate limit pauses and GitHub batching apply without new code. Because a late result of an ended poll
+must not end its successor, `runGitHubPoll` gives a result only to the target that it read for. The
+author contract is in the
+[change request event sources reference](../public-docs/plugins/reference.md#change-request-event-sources).
+
 `terminal.create.before` runs in `withTerminalCreateHook`, which wraps the daemon's one terminal manager, so every creation path is covered and adopted terminals are not; callers pass an `origin` to name the source. `command.run.before` runs inside the setup and teardown runners through `commandRunHook`. Setup and archive dependencies take `lifecycle` as a required field so a new caller cannot skip the hook by omission; pass `null` only where no plugins run.
 
 Both hooks change only `env` and a [launch wrap](#launch-wrap); `keepSelectedWrap` in the lifecycle

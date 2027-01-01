@@ -3,6 +3,7 @@ import { unarchiveWorkspaceAgents } from "./workspace-archive-service.js";
 import { createRestartRecovery } from "./agent/restart-recovery/index.js";
 import { sendPromptToAgent, unarchiveAgentState } from "./agent/agent-prompt.js";
 import { createChangeRequestWatches } from "./agent/change-request-watches/index.js";
+import { createChangeRequestEvents } from "./change-request-events/index.js";
 import { createIdleRuntimeCleanup } from "./agent/idle-runtime-cleanup/index.js";
 import { sweepTurnSnapshots } from "./agent/turn-snapshot.js";
 import {
@@ -721,8 +722,10 @@ async function assemblePaseoDaemon({
   const browserToolsPolicy = new DaemonConfigBrowserToolsPolicy(daemonConfigStore);
   const browserToolsBroker = new BrowserToolsBroker({});
   const tunnelManager = new TunnelManager({ logger });
+  const changeRequestEvents = createChangeRequestEvents();
   const pluginRuntime: PluginService = new PluginService(logger, daemonConfigStore, daemonVersion, {
     tunnelManager,
+    changeRequestEvents,
     usageAgents: {
       hasAgent: (id) => agentManager.getAgent(id) !== null,
       hasStoredAgent: async (id) => {
@@ -1030,6 +1033,7 @@ async function assemblePaseoDaemon({
     deps: {
       forgeResolver,
     },
+    changeRequestEvents,
   });
   const workspaceRuntimeStore = createWorkspaceRuntimeStore();
   workspaceGitService.onSnapshotUpdated((snapshot) => workspaceRuntimeStore.set(snapshot));
@@ -1597,6 +1601,7 @@ async function assemblePaseoDaemon({
 
   const changeRequestWatches = createChangeRequestWatches({
     router: createChangeRequestRouter({ forgeResolver }),
+    events: changeRequestEvents,
     backgroundWork: agentManager,
     paseoHome: config.paseoHome,
     logger,

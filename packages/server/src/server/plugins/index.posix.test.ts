@@ -22,6 +22,7 @@ import { PluginService } from "./index.js";
 import { PluginAgentClientRegistry } from "../agent/plugin-provider.js";
 import { BuiltinPluginLoader } from "./builtin/index.js";
 import { ManagedPluginSources } from "./managed-source.js";
+import { createChangeRequestEvents } from "../change-request-events/index.js";
 import type { PluginProviderMetadata } from "./plugin-process-protocol.js";
 import {
   startNpmRegistry,
@@ -2240,3 +2241,250 @@ async function applyReviewedUpdate(service: PluginService, pluginId: string) {
   expect(preview?.outcome).toBe("update");
   return service.applyUpdates([preview!.proposal!]);
 }
+
+const GITHUB_ACME = "https://github.com/acme/repo.git";
+
+/** A plugin that drives its event source from RPCs, so a test decides each step. */
+function eventSourcePlugin(options: { registerAtStart: boolean }): string {
+  return `import { defineRpc } from "@getpaseo/plugin";
+import type { ChangeRequestEventSourceContext, PluginServerContext } from "@getpaseo/plugin/server";
+import { z } from "zod";
+
+const step = defineRpc({ name: "step", input: z.string(), output: z.string() });
+
+export default function contribute(server: PluginServerContext) {
+  let context: ChangeRequestEventSourceContext;
+  let end: () => void;
+  let settle: { resolve(): void; reject(error: Error): void };
+  const register = () => {
+    end = server.registerChangeRequestEventSource({
+      run(next) {
+        context = next;
+        // The first statement of run, before the plugin process reports that it is ready.
+        next.setProjects([{ forge: "github", repos: ["acme/*"] }]);
+        return new Promise<void>((resolve, reject) => {
+          settle = { resolve, reject };
+        });
+      },
+    });
+  };
+  ${options.registerAtStart ? "register();" : ""}
+  server.handle(step, async (action) => {
+    if (action === "register") register();
+    if (action === "end") end();
+    if (action === "resolve") settle.resolve();
+    if (action === "reject") settle.reject(new Error("hub went away"));
+    if (action === "changed") context.changed({ forge: "github", repo: "acme/repo" });
+    if (action === "late") {
+      context.setProjects([{ forge: "github", repos: ["acme/*"] }]);
+      context.changed({ forge: "github", repo: "acme/repo" });
+    }
+    if (action === "invalid-list") context.setProjects([{ forge: "github", repos: [""] }]);
+    if (action === "invalid-event") context.changed({ forge: "github", repo: "" });
+    if (action === "late-invalid") {
+      context.setProjects([{ forge: "github", repos: [""] }]);
+      context.setProjects(undefined as never);
+      context.changed({ forge: "github", repo: "" });
+      context.changed(undefined as never);
+    }
+    if (action === "aborted") return String(context.signal.aborted);
+    if (action === "pid") return String(process.pid);
+    return "done";
+  });
+  return () => {};
+}
+`;
+}
+
+function logLines(service: PluginService, pluginId: string): string[] {
+  return service.getLogs(pluginId).map((entry) => entry.message);
+}
+
+describe("PluginService change request event source", () => {
+  async function startSourcePlugins(
+    plugins: Array<{ id: string; source?: string; builtin?: boolean }>,
+  ) {
+    const events = createChangeRequestEvents();
+    let changes = 0;
+    events.subscribe({ changed: () => void (changes += 1) });
+    /** Whether the project was connected after each change of the list, from before any start. */
+    const lists: boolean[] = [];
+    events.subscribe({
+      projectsChanged: () => void lists.push(events.isConnected("github", GITHUB_ACME)),
+    });
+    const home = await mkdtemp(path.join(tmpdir(), "paseo-plugin-events-"));
+    const builtinRoot = await mkdtemp(path.join(tmpdir(), "paseo-plugin-events-builtin-"));
+    roots.push(home, builtinRoot);
+    const configured: Record<string, { source: "directory"; path: string }> = {};
+    for (const plugin of plugins) {
+      const source = plugin.source ?? eventSourcePlugin({ registerAtStart: true });
+      const directory = await createPlugin(plugin.id, source);
+      if (plugin.builtin) {
+        await cp(directory, path.join(builtinRoot, plugin.id), { recursive: true });
+      } else {
+        configured[plugin.id] = { source: "directory", path: directory };
+      }
+    }
+    const builtinIds = plugins.filter((plugin) => plugin.builtin).map((plugin) => plugin.id);
+    const service = createService(home, configured, {
+      builtinPlugins: new BuiltinPluginLoader(builtinRoot, builtinIds),
+      changeRequestEvents: events,
+    });
+    await service.start();
+    const step = (id: string, action: string) => service.invokePluginRpc(id, "step", action);
+    return { events, service, step, changes: () => changes, lists };
+  }
+
+  const connected = (events: ReturnType<typeof createChangeRequestEvents>) =>
+    events.isConnected("github", GITHUB_ACME);
+
+  it.each([
+    { runtime: "a subprocess", builtin: false },
+    { runtime: "the daemon process", builtin: true },
+  ])("honours a list sent as the plugin in $runtime starts", async ({ builtin }) => {
+    const { events, service, step, changes } = await startSourcePlugins([{ id: "hub", builtin }]);
+    try {
+      expect(events.isActive()).toBe(true);
+      expect(connected(events)).toBe(true);
+
+      await step("hub", "changed");
+      await expect.poll(changes).toBe(1);
+    } finally {
+      await service.stopAllPlugins();
+    }
+    expect(events.isActive()).toBe(false);
+    expect(connected(events)).toBe(false);
+  });
+
+  it.each(["end", "resolve", "reject"])(
+    "ends the source on %s while the plugin continues, and takes a new one",
+    async (ending) => {
+      const { events, service, step, changes } = await startSourcePlugins([
+        { id: "hub", source: eventSourcePlugin({ registerAtStart: false }) },
+      ]);
+      try {
+        expect(events.isActive()).toBe(false);
+        await step("hub", "register");
+        await expect.poll(() => connected(events)).toBe(true);
+
+        await step("hub", ending);
+        await expect.poll(() => events.isActive()).toBe(false);
+        expect(connected(events)).toBe(false);
+        await expect(step("hub", "aborted")).resolves.toBe("true");
+        await step("hub", "late");
+        await expect(step("hub", "late-invalid")).resolves.toBe("done");
+        expect(events.isActive()).toBe(false);
+        expect(connected(events)).toBe(false);
+
+        await step("hub", "register");
+        await expect.poll(() => connected(events)).toBe(true);
+        expect(changes()).toBe(0);
+      } finally {
+        await service.stopAllPlugins();
+      }
+    },
+  );
+
+  it.each([
+    { runtime: "a subprocess", builtin: false },
+    { runtime: "the daemon process", builtin: true },
+  ])(
+    "ends the source of a plugin in $runtime that fails to start after it sent a list",
+    async ({ builtin }) => {
+      const failing = eventSourcePlugin({ registerAtStart: true }).replace(
+        "return () => {};",
+        'throw new Error("hub settings are missing");',
+      );
+      const { events, service, step, lists } = await startSourcePlugins([
+        { id: "broken", source: failing, builtin },
+        { id: "working", source: eventSourcePlugin({ registerAtStart: false }) },
+      ]);
+      try {
+        // The list arrived, and then left with the source.
+        await expect.poll(() => lists).toEqual([true, false]);
+        expect(events.isActive()).toBe(false);
+        expect(connected(events)).toBe(false);
+
+        await step("working", "register");
+        await expect.poll(() => connected(events)).toBe(true);
+      } finally {
+        await service.stopAllPlugins();
+      }
+    },
+  );
+
+  it("ends the source when the plugin process is killed", async () => {
+    const { events, service, step } = await startSourcePlugins([{ id: "hub" }]);
+    try {
+      expect(connected(events)).toBe(true);
+
+      process.kill(Number(await step("hub", "pid")), "SIGKILL");
+
+      await expect.poll(() => events.isActive()).toBe(false);
+      expect(connected(events)).toBe(false);
+    } finally {
+      await service.stopAllPlugins();
+    }
+  });
+
+  it("starts the source again after a reload", async () => {
+    const { events, service } = await startSourcePlugins([{ id: "hub" }]);
+    const activity: boolean[] = [];
+    events.subscribe({ activeChanged: (active) => void activity.push(active) });
+    try {
+      await service.reloadPlugin("hub");
+
+      expect(activity).toEqual([false, true]);
+      expect(connected(events)).toBe(true);
+    } finally {
+      await service.stopAllPlugins();
+    }
+  });
+
+  it("refuses a second source in one plugin", async () => {
+    const { events, service, step } = await startSourcePlugins([{ id: "hub" }]);
+    try {
+      await expect(step("hub", "register")).rejects.toThrow(
+        "Plugin already registered a change request event source",
+      );
+      expect(connected(events)).toBe(true);
+    } finally {
+      await service.stopAllPlugins();
+    }
+  });
+
+  it("ignores the source of a second plugin and says so in its log", async () => {
+    const { events, service, step, changes } = await startSourcePlugins([
+      { id: "first" },
+      { id: "second", source: eventSourcePlugin({ registerAtStart: false }) },
+    ]);
+    try {
+      await step("second", "register");
+      await step("second", "changed");
+      await step("second", "end");
+
+      await expect
+        .poll(() => logLines(service, "second"))
+        .toContain(
+          "[paseo] Ignored a change request event source: another plugin already provides one",
+        );
+      expect(changes()).toBe(0);
+      expect(connected(events)).toBe(true);
+    } finally {
+      await service.stopAllPlugins();
+    }
+  });
+
+  it("throws wrong input back to the plugin and keeps the source", async () => {
+    const { events, service, step, changes } = await startSourcePlugins([{ id: "hub" }]);
+    try {
+      await expect(step("hub", "invalid-list")).rejects.toThrow();
+      await expect(step("hub", "invalid-event")).rejects.toThrow();
+      expect(changes()).toBe(0);
+      await expect(step("hub", "aborted")).resolves.toBe("false");
+      expect(connected(events)).toBe(true);
+    } finally {
+      await service.stopAllPlugins();
+    }
+  });
+});

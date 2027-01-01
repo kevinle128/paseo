@@ -53,6 +53,11 @@ import type { PluginLogEntry } from "@getpaseo/protocol/messages";
 import { compileDirectoryPlugin } from "./compiler.js";
 import type { PluginRequirements } from "@getpaseo/protocol/messages";
 import type {
+  ChangeRequestEventSource,
+  ChangeRequestEvents,
+} from "../change-request-events/index.js";
+import type {
+  ChangeRequestEventMessage,
   PluginProcessMessage,
   PluginProcessRequest,
   PluginProviderMetadata,
@@ -221,8 +226,13 @@ interface PluginRuntimeDependencies {
   settingsDirectory?: string;
   onSettingsChanged?: (pluginId: string, settingsId: string) => void;
   onTunnelProvidersChanged?: (pluginId: string) => void;
+  changeRequestEvents?: ChangeRequestEvents;
   spawnChild?: () => PluginChild;
   sessionHost?: PluginPaseoSessionHost;
+}
+
+interface EventSourceSlot {
+  source: ChangeRequestEventSource | null;
 }
 
 interface PluginLogTail {
@@ -1275,6 +1285,8 @@ export class PluginRuntime {
       plugin: null,
     };
     const pending = new Map<string, PendingInvocation>();
+    // Held per child, not per loaded plugin: a source may speak before the child reports ready.
+    const eventSource: EventSourceSlot = { source: null };
     const sessionAttachment = await sessionHost
       .attachPluginSocket(pluginId, session.socket)
       .catch((error) => {
@@ -1326,12 +1338,15 @@ export class PluginRuntime {
               resolve(message);
             } else if (message.type === "fatal") {
               fail(new Error(message.error));
+            } else if (isChangeRequestEventMessage(message)) {
+              this.handleChangeRequestEventMessage(pluginId, eventSource, message);
             } else if (loaded) {
               this.handleChildMessage(loaded, message);
             }
           });
           child.on("close", () => {
             session.socket.peerClosed();
+            eventSource.source?.end();
             if (!loaded) {
               fail(new Error(`Plugin ${pluginId} exited during initialization`));
               return;
@@ -1489,6 +1504,34 @@ export class PluginRuntime {
     clearTimeout(pending.timeout);
     if (message.type === "result") pending.resolve(message.output);
     else pending.reject(new Error(message.error));
+  }
+
+  private handleChangeRequestEventMessage(
+    pluginId: string,
+    slot: EventSourceSlot,
+    message: ChangeRequestEventMessage,
+  ): void {
+    const events = this.dependencies.changeRequestEvents;
+    if (message.type === "change_request_events.registered") {
+      slot.source = events?.open() ?? null;
+      // One source serves the daemon. A later one is ignored until it registers again.
+      if (events && !slot.source) {
+        this.appendLog(
+          pluginId,
+          "stderr",
+          "[paseo] Ignored a change request event source: another plugin already provides one",
+        );
+      }
+      return;
+    }
+    if (message.type === "change_request_events.projects") {
+      slot.source?.setProjects(message.projects);
+    } else if (message.type === "change_request_events.changed") {
+      slot.source?.changed(message.project);
+    } else {
+      slot.source?.end();
+      slot.source = null;
+    }
   }
 
   private handleTunnelMessage(loaded: LoadedPlugin, message: PluginProcessMessage): boolean {
@@ -1933,6 +1976,12 @@ export class PluginRuntime {
   private notify(pluginId: string, error?: string): void {
     for (const listener of this.listeners) listener(pluginId, error);
   }
+}
+
+function isChangeRequestEventMessage(
+  message: PluginProcessMessage,
+): message is ChangeRequestEventMessage {
+  return message.type.startsWith("change_request_events.");
 }
 
 function isSessionHelloFrame(input: { frame: string | Uint8Array; isBinary: boolean }): boolean {
