@@ -11,6 +11,7 @@ import type {
   WorkspaceSubmodule,
 } from "@getpaseo/protocol/messages";
 import { parseGitRemoteLocation } from "@getpaseo/protocol/git-remote";
+import type { ChangedProjectMatch, ChangeRequestEvents } from "./change-request-events/index.js";
 import type { CheckoutReadSession } from "../utils/checkout-read-session.js";
 import type { CheckoutContext, UpstreamState } from "../utils/checkout-git.js";
 import {
@@ -531,6 +532,18 @@ function mergeRefreshOrigins(
   return refreshOriginPriority(pending) <= refreshOriginPriority(request) ? pending : request;
 }
 
+// A forge read that the user or a Git action asked for shows its failure, also when merged.
+function mergedKeepsStatusOnFailure(
+  pending: WorkspaceGitRefreshRequest,
+  request: WorkspaceGitRefreshRequest,
+): boolean {
+  return (
+    (pending.includeForge || request.includeForge) &&
+    (!pending.includeForge || pending.keepsStatusOnFailure === true) &&
+    (!request.includeForge || request.keepsStatusOnFailure === true)
+  );
+}
+
 function refreshRequestAddsWork(
   active: WorkspaceGitRefreshRequest,
   request: WorkspaceGitRefreshRequest,
@@ -573,6 +586,8 @@ interface WorkspaceGitRefreshRequest {
   refreshStructure: boolean;
   refreshWorktree: boolean;
   includeForge: boolean;
+  /** A forge read that stands in for the timer keeps the loaded status when it fails. */
+  keepsStatusOnFailure?: boolean;
   emitUnchanged?: boolean;
   reason: string;
   queueIfBusy: boolean;
@@ -651,6 +666,11 @@ interface WorkspaceGitServiceOptions {
   deps?: Partial<WorkspaceGitServiceDependencies>;
   /** How long a workspace target outlives its last listener; 0 releases it immediately. */
   releaseGraceMs?: number;
+  /**
+   * Projects that send change request events are read per event instead of on a timer. After a
+   * failed read they poll until one succeeds.
+   */
+  changeRequestEvents?: ChangeRequestEvents;
 }
 
 class WorkspaceGitServiceDisposedError extends Error {
@@ -680,6 +700,8 @@ interface WorkspaceGitTarget {
   observationReensureTimer: NodeJS.Timeout | null;
   forgePrStatusPollSubscription: { unsubscribe: () => void } | null;
   forgePrStatusPollKey: string | null;
+  /** The poll key whose last status read failed; a connected project then polls until success. */
+  forgeReadFailedKey: string | null;
   probingForgeRemoteUrl: string | null;
   refreshState: WorkspaceGitRefreshState;
   latestGit: WorkspaceGitRuntimeSnapshot["git"] | null;
@@ -924,6 +946,8 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
   private readonly fileObserver: FileObserver;
   private readonly deps: WorkspaceGitServiceDependencies;
   private readonly forgeResolver: ForgeResolver;
+  private readonly changeRequestEvents: ChangeRequestEvents | undefined;
+  private readonly unsubscribeChangeRequestEvents: (() => void) | undefined;
   private readonly workspaceRefreshLimit = new PriorityConcurrencyLimit<string>(
     WORKSPACE_GIT_REFRESH_CONCURRENCY,
   );
@@ -989,6 +1013,15 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
         createService: (forge) => this.deps.forgeOverrides?.[forge] ?? createForgeService(forge),
         resolveSshHostname: this.deps.resolveSshHostname,
       });
+    this.changeRequestEvents = options.changeRequestEvents;
+    this.unsubscribeChangeRequestEvents = this.changeRequestEvents?.subscribe({
+      projectsChanged: () => {
+        for (const target of this.workspaceTargets.values()) {
+          this.updateForgePrStatusPollForTarget(target);
+        }
+      },
+      changed: (matches) => this.readChangedForgeStatuses(matches),
+    });
   }
 
   resolveForge(cwd: string): Promise<ForgeResolution | null> {
@@ -1457,6 +1490,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
   dispose(): Promise<void> {
     if (this.disposePromise) return this.disposePromise;
     this.disposed = true;
+    this.unsubscribeChangeRequestEvents?.();
     this.disposeController.abort(new WorkspaceGitServiceDisposedError());
     this.workspaceRefreshLimit.clearQueue();
     this.workspaceObservationSetupLimit.clearQueue();
@@ -1641,6 +1675,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       observationReensureTimer: null,
       forgePrStatusPollSubscription: null,
       forgePrStatusPollKey: null,
+      forgeReadFailedKey: null,
       probingForgeRemoteUrl: null,
       refreshState: { status: "idle" },
       latestGit: null,
@@ -3579,15 +3614,27 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       target: pollTarget,
     });
     const previousPollKey = target.forgePrStatusPollKey;
-    if (target.forgePrStatusPollKey === pollKey && target.forgePrStatusPollSubscription) {
+    const connected = this.isConnectedProject(resolution.forge, remoteUrl);
+    const readFailed = target.forgeReadFailedKey === pollKey;
+    // One poll serves both: the timer of a project without events, and the retry of a connected
+    // one after a failed read.
+    if (
+      previousPollKey === pollKey &&
+      target.forgePrStatusPollSubscription &&
+      (!connected || readFailed)
+    ) {
       return;
     }
     const pollImmediately =
       target.latestForgeLoadedAtMs === null ||
       (previousPollKey !== null && previousPollKey !== pollKey);
 
-    this.stopForgePrStatusPollForTarget(target);
+    this.endForgePrStatusSubscription(target);
     target.forgePrStatusPollKey = pollKey;
+    const keyChanged = previousPollKey !== pollKey;
+    if (connected && !this.connectedTargetNeedsPoll(target, { keyChanged, readFailed })) {
+      return;
+    }
     if (resolution.service.retainCurrentPullRequestStatusPoll) {
       target.forgePrStatusPollSubscription = resolution.service.retainCurrentPullRequestStatusPoll({
         cwd: target.cwd,
@@ -3615,6 +3662,9 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
             },
             "Failed to run forge PR status self-heal refresh",
           );
+          if (this.isActiveObservedWorkspaceTarget(target)) {
+            target.forgeReadFailedKey = target.forgePrStatusPollKey;
+          }
           if (this.isActiveObservedWorkspaceTarget(target) && isForgeAuthError(error)) {
             this.rememberForgePrStatusSnapshot(
               target,
@@ -3634,7 +3684,70 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       target,
       resolution,
       pollTarget,
-      pollImmediately,
+      // A retry waits for the first delay: the read just failed.
+      pollImmediately: pollImmediately && !connected,
+    });
+  }
+
+  private readChangedForgeStatuses(matches: ChangedProjectMatch): void {
+    for (const target of this.workspaceTargets.values()) {
+      const remoteUrl = target.latestGit?.remoteUrl;
+      if (!remoteUrl || !this.isActiveObservedWorkspaceTarget(target)) {
+        continue;
+      }
+      const forge = this.forgeResolver.resolveFromRemoteUrl(remoteUrl)?.forge;
+      if (!forge || !matches(forge, remoteUrl)) {
+        continue;
+      }
+      if (this.isConnectedProject(forge, remoteUrl)) {
+        // The event's read replaces a retry. If it fails too, a new retry starts.
+        this.endForgePrStatusSubscription(target);
+        target.forgeReadFailedKey = null;
+      }
+      this.readConnectedForgeStatus(target, { afterRunningRead: true });
+    }
+  }
+
+  private isConnectedProject(forge: string, remoteUrl: string): boolean {
+    return this.changeRequestEvents?.isConnected(forge, remoteUrl) === true;
+  }
+
+  // A connected project keeps the poll key, so a branch change is still seen, and polls only
+  // after a failed read. No stored key also means nobody watched: an event from that time was not
+  // read.
+  private connectedTargetNeedsPoll(
+    target: WorkspaceGitTarget,
+    { keyChanged, readFailed }: { keyChanged: boolean; readFailed: boolean },
+  ): boolean {
+    if (!readFailed) {
+      if (keyChanged || target.latestForgeLoadedAtMs === null) {
+        this.readConnectedForgeStatus(target, { afterRunningRead: false });
+      }
+      return false;
+    }
+    // A forge read that is already waiting decides whether a retry is needed.
+    return !(
+      target.refreshState.status === "in-flight" && target.refreshState.queued?.includeForge
+    );
+  }
+
+  // The one-time status read of a connected project. It is forced, because the adapter can hold an
+  // answer that is older than the event. An event queues behind a running read, which can have
+  // left before the event; the check after a snapshot joins the forced read that is running.
+  private readConnectedForgeStatus(
+    target: WorkspaceGitTarget,
+    { afterRunningRead }: { afterRunningRead: boolean },
+  ): void {
+    void this.refreshWorkspaceTarget(target, {
+      origin: "observation",
+      force: true,
+      refreshStructure: false,
+      refreshWorktree: false,
+      includeForge: true,
+      keepsStatusOnFailure: true,
+      reason: "change-request-event",
+      queueIfBusy: afterRunningRead,
+      movedRemoteRefs: new Set(),
     });
   }
 
@@ -3721,6 +3834,9 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
         }
       } catch (error) {
         consecutiveErrors += 1;
+        if (!closed) {
+          target.forgeReadFailedKey = target.forgePrStatusPollKey;
+        }
         this.logger.warn(
           {
             err: error,
@@ -3784,10 +3900,15 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     return { headRef: git.currentBranch };
   }
 
-  private stopForgePrStatusPollForTarget(target: WorkspaceGitTarget): void {
+  private endForgePrStatusSubscription(target: WorkspaceGitTarget): void {
     target.forgePrStatusPollSubscription?.unsubscribe();
     target.forgePrStatusPollSubscription = null;
+  }
+
+  private stopForgePrStatusPollForTarget(target: WorkspaceGitTarget): void {
+    this.endForgePrStatusSubscription(target);
     target.forgePrStatusPollKey = null;
+    target.forgeReadFailedKey = null;
   }
 
   /**
@@ -3975,6 +4096,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     );
     return {
       origin: mergeRefreshOrigins(pending.origin, request.origin),
+      keepsStatusOnFailure: mergedKeepsStatusOnFailure(pending, request),
       force,
       refreshStructure: pending.refreshStructure || request.refreshStructure,
       refreshWorktree: pending.refreshWorktree || request.refreshWorktree,
@@ -4551,6 +4673,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       forgeService.invalidate({ cwd: target.cwd });
     }
 
+    let readError: unknown;
     const forgeSnapshot = await loadForgeSnapshot({
       cwd: target.cwd,
       forgeService,
@@ -4560,10 +4683,32 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       reason: request.reason,
       facts,
       runGitCommand: runRefreshGitCommand,
+      onError: (error) => {
+        readError = error;
+      },
     });
-    // Carry the resolved forge (probe-aware) so the wire projection labels
-    // self-managed GitLab hosts correctly instead of falling back to "github".
-    target.latestForge = { ...forgeSnapshot, forge: resolution.forge };
+    target.forgeReadFailedKey =
+      isFailedForgeRead(forgeSnapshot) && this.isActiveObservedWorkspaceTarget(target)
+        ? this.getForgePrStatusPollKey(target)
+        : null;
+    // The timer keeps the loaded status after an error that is not about sign-in. So does a read
+    // that stands in for it. A key change has already cleared the status of the old key.
+    const keepsLoadedStatus =
+      request.keepsStatusOnFailure &&
+      readError !== undefined &&
+      !isForgeAuthError(readError) &&
+      target.latestForge?.authState === "authenticated" &&
+      target.latestForge.error === null;
+    if (keepsLoadedStatus) {
+      this.logger.warn(
+        { err: readError, cwd: target.cwd, forge: resolution.forge, reason: request.reason },
+        "Failed to read forge PR status; keeping the last one",
+      );
+    } else {
+      // Carry the resolved forge (probe-aware) so the wire projection labels
+      // self-managed GitLab hosts correctly instead of falling back to "github".
+      target.latestForge = { ...forgeSnapshot, forge: resolution.forge };
+    }
     // Publish the host with the snapshot; the parent lookup finishes in the background. Read the
     // previous entry after the wait: a lookup for the old entry may have completed meanwhile.
     target.latestForgeWeb = forgeWebForResolution({
@@ -4634,6 +4779,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     const nowMs = this.deps.now().getTime();
     target.latestForge = github;
     target.latestForgeLoadedAtMs = nowMs;
+    target.forgeReadFailedKey = isFailedForgeRead(github) ? target.forgePrStatusPollKey : null;
     const remoteUrl = target.latestGit?.remoteUrl ?? null;
     if (resolution && remoteUrl) {
       target.forgeRefreshedForRemote = { remoteUrl };
@@ -4649,6 +4795,8 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     });
     this.queueForgeWebReferenceLookup(target);
     // The status poll is an idle workspace's only periodic work, so it retries failed probes too.
+    // A project with an event source polls only after a failed status read. Without a poll, the
+    // next event or git refresh retries the probes.
     this.queueSubmoduleResolutionIfDue(target);
   }
 
@@ -4675,7 +4823,9 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
   }
 
   // The status poll is the only periodic work an idle workspace has, so it also
-  // retries a parent lookup that failed or ran before the forge CLI was signed in.
+  // retries a parent lookup that failed or ran before the forge CLI was signed in. A project
+  // with an event source polls only after a failed status read, so otherwise only an event or
+  // git refresh retries it.
   private async resolveForgeWebReferenceIfDue(target: WorkspaceGitTarget): Promise<void> {
     const entry = target.latestForgeWeb;
     const remoteUrl = target.latestGit?.remoteUrl ?? null;
@@ -5316,6 +5466,8 @@ async function loadForgeSnapshot(options: {
   reason?: string;
   facts?: CheckoutSnapshotFacts;
   runGitCommand: RunGitCommand;
+  /** The result carries a message or a sign-in state; the retry logic needs the error itself. */
+  onError?: (error: unknown) => void;
 }): Promise<WorkspaceGitRuntimeSnapshot["forge"]> {
   const forgeService = options.forgeService;
   if (!forgeService) {
@@ -5330,6 +5482,7 @@ async function loadForgeSnapshot(options: {
     try {
       await forgeService.isAuthenticated({ cwd: options.cwd });
     } catch (error) {
+      options.onError?.(error);
       return buildForgeSnapshot(forgeAuthStateFromError(error), null, null);
     }
   }
@@ -5346,12 +5499,17 @@ async function loadForgeSnapshot(options: {
     );
     return buildForgeSnapshot(result.authState, result.status, null);
   } catch (error) {
+    options.onError?.(error);
     // The auth probe succeeded, so a failure here is a command error, not an
     // auth problem — surface it as an error while keeping features enabled.
     return buildForgeSnapshot("authenticated", null, {
       message: error instanceof Error ? error.message : String(error),
     });
   }
+}
+
+function isFailedForgeRead({ authState, error }: WorkspaceGitRuntimeSnapshot["forge"]): boolean {
+  return error !== null || authState === "unauthenticated" || authState === "cli_missing";
 }
 
 function buildForgeSnapshot(

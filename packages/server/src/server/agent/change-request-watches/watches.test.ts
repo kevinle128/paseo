@@ -3,6 +3,10 @@ import { join } from "node:path";
 import pino from "pino";
 import { afterEach, expect, test, vi } from "vitest";
 import { createChangeRequestWatches } from "./index.js";
+import {
+  createChangeRequestEvents,
+  type ChangeRequestEvents,
+} from "../../change-request-events/index.js";
 import { AgentBackgroundWorkStore } from "../background-work/index.js";
 import {
   createAgentMessageDelivery,
@@ -44,6 +48,7 @@ function createHarness(
     resolveFails = false,
     extraSources = {} as Record<string, ChangeRequestSource>,
     messageStore = createMemoryAgentMessageQueueStore(),
+    events = undefined as ChangeRequestEvents | undefined,
   } = {},
 ) {
   const observations = new Map<string, Parameters<ChangeRequestSource["observe"]>[1]>();
@@ -125,6 +130,7 @@ function createHarness(
     messages: () => messages,
     receipts: () => receipts,
     backgroundWork,
+    events,
   });
   return {
     observations,
@@ -1023,6 +1029,111 @@ test("watches multiple forges concurrently with forge-native descriptions and cu
     ]);
   } finally {
     await h.close();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("stops observing saved watches while a source delivers events and resumes after it", async () => {
+  const home = await createTestHome();
+  const events = createChangeRequestEvents();
+  const h = createHarness(home, { events });
+  try {
+    await h.watches.start();
+    await h.watches.subscribe("agent", url);
+    expect(h.observations.size).toBe(1);
+
+    const source = events.open()!;
+    expect(h.observations.size).toBe(0);
+    expect(h.backgroundWork.list("agent")).toHaveLength(1);
+    await expect(h.watches.subscribe("agent", gitlabUrl)).rejects.toThrow(
+      "A plugin delivers change request events",
+    );
+    await expect(h.watches.subscribe("other", url)).rejects.toThrow(
+      "A plugin delivers change request events",
+    );
+    expect(h.observations.size).toBe(0);
+
+    source.end();
+    expect([...h.observations.keys()]).toEqual([url]);
+    await expect(h.watches.subscribe("agent", gitlabUrl)).resolves.toMatchObject({
+      subscribed: true,
+    });
+  } finally {
+    await h.close();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("leaves a subscription that was starting out when a source starts", async () => {
+  const home = await createTestHome();
+  const events = createChangeRequestEvents();
+  // The agent check runs while the subscription is being committed.
+  const h = createHarness(home, {
+    events,
+    isActive: async () => {
+      events.open();
+      return true;
+    },
+  });
+  try {
+    await h.watches.start();
+
+    await expect(h.watches.subscribe("agent", url)).rejects.toThrow(
+      "A plugin delivers change request events",
+    );
+    expect(h.observations.size).toBe(0);
+    expect(h.backgroundWork.list("agent")).toEqual([]);
+  } finally {
+    await h.close();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test.each(["before", "during"])(
+  "keeps saved watches stopped when a source starts %s recovery",
+  async (moment) => {
+    const home = await createTestHome();
+    const first = createHarness(home);
+    await first.watches.start();
+    await first.watches.subscribe("agent", url);
+    await first.close();
+    const events = createChangeRequestEvents();
+    let source = moment === "before" ? events.open() : null;
+    const h = createHarness(home, {
+      events,
+      isActive: async () => {
+        source ??= events.open();
+        return true;
+      },
+    });
+    try {
+      await h.watches.start();
+      expect(h.observations.size).toBe(0);
+      expect(h.backgroundWork.list("agent")).toHaveLength(1);
+
+      source!.end();
+      expect([...h.observations.keys()]).toEqual([url]);
+    } finally {
+      await h.close();
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);
+
+test("does not observe again when a source ends after the watches closed", async () => {
+  const home = await createTestHome();
+  const events = createChangeRequestEvents();
+  const h = createHarness(home, { events });
+  try {
+    await h.watches.start();
+    await h.watches.subscribe("agent", url);
+    const source = events.open()!;
+    await h.close();
+
+    source.end();
+
+    expect(h.observations.size).toBe(0);
+  } finally {
     await rm(home, { recursive: true, force: true });
   }
 });

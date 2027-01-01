@@ -35,6 +35,7 @@ import type {
   PluginUsageSourceMetadata,
 } from "./plugin-process-protocol.js";
 import type { RegisteredTunnelProvider, TunnelManager } from "../tunnels/index.js";
+import type { ChangeRequestEvents } from "../change-request-events/index.js";
 import { readPluginProviderIcon } from "./provider-icon.js";
 import {
   type AgentUsageLookup,
@@ -89,6 +90,7 @@ interface PluginRuntimePort {
 interface PluginServiceDependencies {
   usageAgents?: AgentUsageLookup;
   tunnelManager?: TunnelManager;
+  changeRequestEvents?: ChangeRequestEvents;
   settingsDirectory?: string;
   runtime?: PluginRuntimePort;
   managedSources?: ManagedPluginSources;
@@ -150,6 +152,7 @@ export class PluginService {
     this.runtime =
       dependencies.runtime ??
       new PluginRuntime(logger, daemonVersion, {
+        changeRequestEvents: dependencies.changeRequestEvents,
         settingsDirectory: dependencies.settingsDirectory,
         onSettingsChanged: (pluginId, settingsId) => {
           for (const listener of this.settingsListeners) listener(pluginId, settingsId);

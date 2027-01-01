@@ -2440,7 +2440,7 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
     try {
       await queueHostPoll(host, async () => {
         try {
-          await api.getCurrentPullRequestStatus({
+          const status = await api.getCurrentPullRequestStatus({
             cwd,
             headRef: target.headRef,
             headSha: target.headSha,
@@ -2448,6 +2448,9 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
             currentBranch: target.currentBranch,
             reason: "self-heal-github",
           });
+          if (pollTargets.get(getPollTargetKey(target)) === target) {
+            updatePollTargetAfterSuccess({ ...target, status, notify: true });
+          }
         } catch (error) {
           if (isGitHubRateLimitError(error)) {
             await pauseGitHubPollAfterLimitError(host, () =>
@@ -2640,15 +2643,19 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
           return addCurrentPullRequestGithubFacts({ cwd: input.cwd, status, run });
         },
       }).then((status) => {
-        updatePollTargetAfterSuccess({
-          cwd: input.cwd,
-          headRef: input.headRef,
-          headSha: input.headSha,
-          headRepositoryOwner: input.headRepositoryOwner,
-          currentBranch: input.currentBranch,
-          status,
-          notify: input.reason === "self-heal-github",
-        });
+        // A poll hands its result to its own target in runGitHubPoll, so that the late result of
+        // an ended poll does not reach a newer poll with the same key.
+        if (input.reason !== "self-heal-github") {
+          updatePollTargetAfterSuccess({
+            cwd: input.cwd,
+            headRef: input.headRef,
+            headSha: input.headSha,
+            headRepositoryOwner: input.headRepositoryOwner,
+            currentBranch: input.currentBranch,
+            status,
+            notify: false,
+          });
+        }
         return status;
       });
     },

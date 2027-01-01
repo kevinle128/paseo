@@ -147,8 +147,11 @@ successful answer for as long as the remote stays the same. The first snapshot
 publishes `{ host }` immediately and the reference repository follows in a later
 update, so a slow or signed-out forge CLI never holds back the checkout's git
 state or pull request status. A failed lookup (signed out, network down) leaves
-links on `origin` and is retried by the next refresh or pull request status poll
-once a minute has passed.
+links on `origin` and is retried, once a minute has passed, by the next refresh or
+pull request status poll. A project that a
+[plugin event source](../public-docs/plugins/reference.md#change-request-event-sources) connects has a
+timed poll only after a failed status read, so otherwise the retry waits for the next event or git
+refresh.
 
 Daemons older than v0.16.0 omit the field; the app then derives the host from the
 remote and links `#N` to `origin`. That fallback is tagged `COMPAT(forgeWeb)` in

@@ -2,6 +2,8 @@ import { PluginAgentTools } from "./agent-tools.js";
 import { PluginHookHandlers } from "./lifecycle/index.js";
 import { evaluateBundle } from "./bundle-evaluator.js";
 import {
+  ChangeRequestProjectSchema,
+  ChangeRequestProjectsSchema,
   PluginProcessRequestSchema,
   TunnelEventSchema,
   TunnelProviderStatusSchema,
@@ -27,6 +29,7 @@ import type {
   PluginWorktreeRestoreRequest,
   TunnelProviderRegistration,
   WorktreeManagerRegistration,
+  ChangeRequestEventSourceRegistration,
 } from "@getpaseo/plugin/server";
 import { randomUUID } from "node:crypto";
 import { assertPluginWireValue } from "@getpaseo/protocol/binary-frames/index";
@@ -140,6 +143,7 @@ export function createPluginWorker(options: {
     }
   >();
   let worktreeManager: WorktreeManagerRegistration | null = null;
+  let changeRequestEventSource: AbortController | null = null;
   const worktreeRequests = new Map<string, AbortController>();
   let readySent = false;
   const providerConnections = new Map<
@@ -307,6 +311,49 @@ export function createPluginWorker(options: {
       worktreeManager = null;
       send({ type: "worktree_manager.changed", worktreeManager: null });
     };
+  }
+
+  function endChangeRequestEventSource(source: AbortController): void {
+    if (changeRequestEventSource !== source) return;
+    changeRequestEventSource = null;
+    source.abort();
+    send({ type: "change_request_events.ended" });
+  }
+
+  function registerChangeRequestEventSource(
+    registration: ChangeRequestEventSourceRegistration,
+  ): () => void {
+    if (!registration || typeof registration.run !== "function") {
+      throw new Error("Plugin change request event source must implement run()");
+    }
+    if (changeRequestEventSource !== null) {
+      throw new Error("Plugin already registered a change request event source");
+    }
+    const source = new AbortController();
+    changeRequestEventSource = source;
+    const end = () => endChangeRequestEventSource(source);
+    send({ type: "change_request_events.registered" });
+    void new Promise<void>((resolve) => {
+      resolve(
+        registration.run({
+          paseo: paseo!,
+          signal: source.signal,
+          setProjects(projects) {
+            if (source.signal.aborted) return;
+            const parsed = ChangeRequestProjectsSchema.parse(projects);
+            send({ type: "change_request_events.projects", projects: parsed });
+          },
+          changed(project) {
+            if (source.signal.aborted) return;
+            const parsed = ChangeRequestProjectSchema.parse(project);
+            send({ type: "change_request_events.changed", project: parsed });
+          },
+        }),
+      );
+    })
+      .catch((error) => console.error("Plugin change request event source failed", error))
+      .finally(end);
+    return end;
   }
 
   function tunnelProviderCatalog(): PluginTunnelProviderMetadata[] {
@@ -605,6 +652,7 @@ export function createPluginWorker(options: {
       registerUsageSource,
       registerWorktreeManager,
       registerTunnelProvider,
+      registerChangeRequestEventSource,
       registerSettings,
       notifications,
       addHook: hooks.addHook,
@@ -647,6 +695,7 @@ export function createPluginWorker(options: {
   async function shutdown(): Promise<void> {
     if (stopping) return;
     stopping = true;
+    if (changeRequestEventSource) endChangeRequestEventSource(changeRequestEventSource);
     const releaseApi = paseo
       ?.dispose()
       .catch((error) => console.error("Plugin API cleanup failed", error));

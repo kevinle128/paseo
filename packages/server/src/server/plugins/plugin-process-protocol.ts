@@ -4,6 +4,8 @@ import type {
   PluginNotificationSendResult,
   TunnelEvent,
   TunnelProviderStatus,
+  ChangeRequestProject,
+  ChangeRequestProjects,
   TunnelTarget,
 } from "@getpaseo/plugin/server";
 import { UsageScopeSchema, type UsageScope } from "@getpaseo/plugin/server/usage";
@@ -214,6 +216,21 @@ export type PluginProcessRequest =
   | { type: "paseo_frame"; data: string | Uint8Array; isBinary: boolean }
   | { type: "paseo_close" };
 
+/** What the plugin's change request event source tells the daemon. */
+export type ChangeRequestEventMessage =
+  | { type: "change_request_events.registered" }
+  | { type: "change_request_events.projects"; projects: readonly ChangeRequestProjects[] }
+  | { type: "change_request_events.changed"; project: ChangeRequestProject }
+  | { type: "change_request_events.ended" };
+
+export const ChangeRequestProjectsSchema = z.array(
+  z.object({ forge: z.string().min(1), repos: z.array(z.string().min(1)) }),
+);
+export const ChangeRequestProjectSchema = z.object({
+  forge: z.string().min(1),
+  repo: z.string().min(1),
+});
+
 export type PluginProcessMessage =
   | { type: "settings.changed"; settingsId: string }
   | { type: "hooks.changed"; hooks: string[] }
@@ -225,6 +242,7 @@ export type PluginProcessMessage =
       type: "tunnel_providers.changed";
       tunnelProviders: PluginTunnelProviderMetadata[];
     }
+  | ChangeRequestEventMessage
   | {
       type: "ready";
       methods: string[];
@@ -552,6 +570,20 @@ export const PluginProcessMessageSchema: z.ZodType<PluginProcessMessage> = z.dis
         tunnelProviders: z.array(tunnelProviderMetadataSchema),
       })
       .strict(),
+    z.object({ type: z.literal("change_request_events.registered") }).strict(),
+    z
+      .object({
+        type: z.literal("change_request_events.projects"),
+        projects: ChangeRequestProjectsSchema,
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal("change_request_events.changed"),
+        project: ChangeRequestProjectSchema,
+      })
+      .strict(),
+    z.object({ type: z.literal("change_request_events.ended") }).strict(),
     z
       .object({
         type: z.literal("ready"),
